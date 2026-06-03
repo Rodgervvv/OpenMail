@@ -21,9 +21,11 @@ import { SettingsSyncPage } from '@/pages/settings/sync'
 function GlobalShortcuts({ onNewMail }: { onNewMail: () => void }): null {
   const navigate = useNavigate()
   const location = useLocation()
+  const pathname = location.pathname
   const targetsRef = useRef<string[]>([])
 
   useEffect(() => {
+    void pathname
     let cancelled = false
     window.api.settings.get().then((s) => {
       if (cancelled) return
@@ -34,7 +36,7 @@ function GlobalShortcuts({ onNewMail }: { onNewMail: () => void }): null {
     return () => {
       cancelled = true
     }
-  }, [location.pathname])
+  }, [pathname])
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
@@ -126,6 +128,11 @@ function App(): React.JSX.Element {
             <Route path="/" element={<InboxPage />} />
             <Route path="/inbox/:accountId" element={<InboxPage accountScoped />} />
             <Route path="/others" element={<InboxPage otherScoped />} />
+            <Route path="/completed" element={<InboxPage completedScoped />} />
+            <Route
+              path="/completed/:accountId"
+              element={<InboxPage completedScoped accountScoped />}
+            />
             <Route path="/archive" element={<InboxPage archiveScoped />} />
             <Route path="/archive/:accountId" element={<InboxPage archiveScoped accountScoped />} />
             <Route path="/category/:id" element={<InboxPage categoryScoped />} />

@@ -18,6 +18,7 @@ import type {
   CloudApi,
   CloudConfig,
   CloudCredentials,
+  CompletedBatch,
   Contact,
   ContactsApi,
   ContactsQuery,
@@ -100,6 +101,10 @@ const messages: MessagesApi = {
     ipcRenderer.invoke('messages:archive', entries) as Promise<PendingArchiveBatch>,
   unarchive: (entries: { accountId: string; uid: number }[]) =>
     ipcRenderer.invoke('messages:unarchive', entries) as Promise<PendingArchiveBatch>,
+  complete: (entries: { accountId: string; uid: number }[]) =>
+    ipcRenderer.invoke('messages:complete', entries) as Promise<CompletedBatch>,
+  uncomplete: (entries: { accountId: string; uid: number }[]) =>
+    ipcRenderer.invoke('messages:uncomplete', entries) as Promise<CompletedBatch>,
   cancelPendingBatch: (batchId: number) =>
     ipcRenderer.invoke('messages:cancelPendingBatch', batchId) as Promise<void>,
   listPendingBatches: () =>

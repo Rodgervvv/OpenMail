@@ -1,7 +1,13 @@
 import { exec } from 'node:child_process'
 import type { Account, CategoryAction, Message, UiSettings } from '../shared/settings'
 import { archiveMessage, deleteMessageImap, moveMessageToFolder, setMessageSeen } from './imap-sync'
-import { deleteMessage, getMessage, setArchivedLocal, setSeenLocal } from './messages-store'
+import {
+  deleteMessage,
+  getMessage,
+  setArchivedLocal,
+  setCompletedLocal,
+  setSeenLocal
+} from './messages-store'
 
 /**
  * Resolve the action configured for a freshly categorized message. Returns
@@ -18,11 +24,11 @@ export function resolveCategoryAction(
 }
 
 /**
- * Execute the post-categorization action for a single message. Updates the
- * local cache optimistically and fires the IMAP side-effect in the background
- * (mirroring the manual `messages:archive` / `messages:setSeen` handlers).
- * Errors are logged but never thrown — the categorization itself has already
- * been persisted, and we don't want a flaky IMAP move to poison the AI pass.
+ * Execute the post-categorization action for a single message. Actions that
+ * explicitly target IMAP still do so; the local `complete` action only hides
+ * the message in Mail Samurai. Errors are logged but never thrown — the
+ * categorization itself has already been persisted, and we don't want a flaky
+ * IMAP move to poison the AI pass.
  */
 export async function applyCategoryAction(
   account: Account,
@@ -38,6 +44,11 @@ export async function applyCategoryAction(
       setMessageSeen(account, uid, true).catch((err) =>
         console.error(`[action] markRead uid=${uid} failed:`, err)
       )
+      return
+    }
+
+    case 'complete': {
+      setCompletedLocal(account.id, uid, Date.now())
       return
     }
 
