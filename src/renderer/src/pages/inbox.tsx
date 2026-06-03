@@ -2,15 +2,15 @@ import {
   type Account,
   accountDisplayName,
   type Category,
+  type CompletedBatch,
   type Message,
   type MessagesQuery,
   type MessageWithBody,
   type PendingArchiveBatch
 } from '@shared/settings'
 import {
-  ArchiveIcon,
   ArchiveRestoreIcon,
-  ArchiveXIcon,
+  CheckIcon,
   CornerUpLeftIcon,
   CornerUpRightIcon,
   FilterIcon,
@@ -43,7 +43,7 @@ const OTHER_CATEGORY_VALUE = '__other__'
 
 // Keep in sync with the `duration-200` on the list <li> below — the IPC call
 // is deferred by this amount so the collapse animation has time to play.
-const ARCHIVE_ANIMATION_MS = 200
+const COMPLETE_ANIMATION_MS = 200
 
 function isEditableTarget(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null
@@ -51,7 +51,8 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.isContentEditable
 }
 
-type ReaderShortcut = 'archive' | 'unarchive' | 'replyAll' | 'forward' | 'replyAllWithAi'
+type MessageAction = 'complete' | 'uncomplete' | 'unarchive'
+type ReaderShortcut = MessageAction | 'primaryAction' | 'replyAll' | 'forward' | 'replyAllWithAi'
 
 function formatDate(ms: number): string {
   const d = new Date(ms)
@@ -77,6 +78,14 @@ function senderLabel(message: Message): string {
   return '(unknown sender)'
 }
 
+function primaryActionForMessage(
+  message: Pick<Message, 'archivedAt' | 'completedAt'>
+): MessageAction {
+  if (message.completedAt !== null) return 'uncomplete'
+  if (message.archivedAt !== null) return 'unarchive'
+  return 'complete'
+}
+
 type Props = {
   accountScoped?: boolean
   /**
@@ -97,13 +106,19 @@ type Props = {
    * Combines with `accountScoped` for a per-account archive view.
    */
   archiveScoped?: boolean
+  /**
+   * The "Completed" bucket — locally completed messages with cached content
+   * still inside the recent-retention window.
+   */
+  completedScoped?: boolean
 }
 
 export function InboxPage({
   accountScoped = false,
   categoryScoped = false,
   otherScoped = false,
-  archiveScoped = false
+  archiveScoped = false,
+  completedScoped = false
 }: Props): React.JSX.Element {
   const params = useParams<{ accountId?: string; id?: string }>()
   const accountId = accountScoped ? params.accountId : undefined
@@ -155,13 +170,15 @@ export function InboxPage({
       query.other = true
     } else if (archiveScoped) {
       query.archived = true
+    } else if (completedScoped) {
+      query.completed = true
     } else {
       query.inbox = true
     }
     const list = await window.api.messages.list(query)
     if (!isMountedRef.current) return
     setMessages(list)
-  }, [accountId, categoryId, otherScoped, archiveScoped])
+  }, [accountId, categoryId, otherScoped, archiveScoped, completedScoped])
 
   // Refetch when the route changes.
   useEffect(() => {
@@ -202,17 +219,19 @@ export function InboxPage({
         ? accountId
           ? `${accountLabel} · Archive`
           : 'All Archived'
-        : accountId
-          ? `${accountLabel} · Inbox`
-          : 'All Inboxes'
-  // Pending archive/unarchive batches live in the main process (DB-backed),
-  // so the list and the sidebar both render the "as-if-applied" state via the
-  // same query. The renderer only tracks the currently-undoable batch id and
-  // its toast so Cmd+Z and the Undo button have something to target.
-  const activeBatchRef = useRef<{
-    batchId: number
+        : completedScoped
+          ? accountId
+            ? `${accountLabel} · Completed`
+            : 'Completed'
+          : accountId
+            ? `${accountLabel} · Inbox`
+            : 'All Inboxes'
+  // The renderer tracks the currently-undoable local/server action and its
+  // toast so Cmd+Z and the Undo button have a concrete inverse to fire.
+  const activeActionRef = useRef<{
     toastId: string | number
     selectionBefore: { accountId: string; uid: number } | null
+    undo: () => void
   } | null>(null)
 
   const visibleMessages = useMemo(() => {
@@ -256,45 +275,56 @@ export function InboxPage({
   )
 
   const undoActiveBatch = useCallback((): void => {
-    const active = activeBatchRef.current
+    const active = activeActionRef.current
     if (!active) return
-    activeBatchRef.current = null
+    activeActionRef.current = null
     toast.dismiss(active.toastId)
     if (active.selectionBefore) setSelected(active.selectionBefore)
     // Clear exit animations so the restored rows slide back in at full height
     // instead of being left in the collapsed state.
     setExitingKeys(new Set())
-    window.api.messages.cancelPendingBatch(active.batchId).catch((err) => {
-      console.error('cancelPendingBatch failed:', err)
-    })
+    active.undo()
   }, [])
 
-  const enqueueArchive = useCallback(
+  const enqueueMessageAction = useCallback(
     async (
-      mode: 'archive' | 'unarchive',
+      mode: MessageAction,
       entries: { accountId: string; uid: number; subject: string | null }[],
       selectionBefore: { accountId: string; uid: number } | null
     ): Promise<void> => {
       if (entries.length === 0) return
 
-      // Any previous toast becomes stale the moment a new batch lands — the
-      // main process auto-commits it on enqueue (single-batch model).
-      const previousToast = activeBatchRef.current?.toastId
-      activeBatchRef.current = null
+      const previousToast = activeActionRef.current?.toastId
+      activeActionRef.current = null
       if (previousToast !== undefined) toast.dismiss(previousToast)
 
       try {
         const entriesArg = entries.map((e) => ({ accountId: e.accountId, uid: e.uid }))
-        const call =
-          mode === 'archive'
-            ? window.api.messages.archive(entriesArg)
-            : window.api.messages.unarchive(entriesArg)
-        const batch: PendingArchiveBatch = await call
+        const batch: PendingArchiveBatch | CompletedBatch =
+          mode === 'unarchive'
+            ? await window.api.messages.unarchive(entriesArg)
+            : mode === 'complete'
+              ? await window.api.messages.complete(entriesArg)
+              : await window.api.messages.uncomplete(entriesArg)
 
-        const label = mode === 'archive' ? 'Archived' : 'Moved to inbox'
+        const label = mode === 'complete' ? 'Completed' : 'Moved to inbox'
         const description =
           entries.length === 1 ? entries[0].subject || '(no subject)' : `${entries.length} messages`
-        const duration = Math.max(1000, batch.scheduledAt - Date.now())
+        const duration =
+          'scheduledAt' in batch ? Math.max(1000, batch.scheduledAt - Date.now()) : 5000
+        const undo = (): void => {
+          if (mode === 'unarchive') {
+            window.api.messages.cancelPendingBatch(batch.id).catch((err) => {
+              console.error('cancelPendingBatch failed:', err)
+            })
+            return
+          }
+          const inverse =
+            mode === 'complete'
+              ? window.api.messages.uncomplete(entriesArg)
+              : window.api.messages.complete(entriesArg)
+          inverse.catch((err) => console.error(`${mode} undo failed:`, err))
+        }
         const toastId = toast(label, {
           description,
           duration,
@@ -303,31 +333,30 @@ export function InboxPage({
             onClick: () => undoActiveBatch()
           },
           onAutoClose: () => {
-            // The main-process timer has fired by now; clear the ref so a
-            // later Cmd+Z doesn't fire a no-op cancel for a committed batch.
-            if (activeBatchRef.current?.batchId === batch.id) {
-              activeBatchRef.current = null
+            if (activeActionRef.current?.toastId === toastId) {
+              activeActionRef.current = null
             }
           }
         })
 
-        activeBatchRef.current = { batchId: batch.id, toastId, selectionBefore }
+        activeActionRef.current = { toastId, selectionBefore, undo }
       } catch (err) {
         console.error(`${mode} enqueue failed:`, err)
-        toast.error(mode === 'archive' ? 'Archive failed' : 'Unarchive failed')
+        toast.error(mode === 'complete' ? 'Complete failed' : 'Move failed')
       }
     },
     [undoActiveBatch]
   )
 
-  const handleArchiveAction = useCallback(
+  const handleMessageAction = useCallback(
     (
-      action: 'archive' | 'unarchive',
-      message: Pick<Message, 'accountId' | 'uid' | 'subject' | 'archivedAt'>
+      action: MessageAction,
+      message: Pick<Message, 'accountId' | 'uid' | 'subject' | 'archivedAt' | 'completedAt'>
     ) => {
-      const wasArchived = message.archivedAt !== null
-      if (action === 'archive' && wasArchived) return
-      if (action === 'unarchive' && !wasArchived) return
+      if (action === 'complete' && (message.archivedAt !== null || message.completedAt !== null))
+        return
+      if (action === 'uncomplete' && message.completedAt === null) return
+      if (action === 'unarchive' && message.archivedAt === null) return
 
       // Move selection to a neighbor before the list refetch drops this
       // message, so the reader pane lands on something instead of going blank.
@@ -352,19 +381,19 @@ export function InboxPage({
       })
       window.setTimeout(() => {
         if (!isMountedRef.current) return
-        void enqueueArchive(
+        void enqueueMessageAction(
           action,
           [{ accountId: message.accountId, uid: message.uid, subject: message.subject ?? null }],
           selectionBefore
         )
-      }, ARCHIVE_ANIMATION_MS)
+      }, COMPLETE_ANIMATION_MS)
     },
-    [visibleMessages, selected, enqueueArchive]
+    [visibleMessages, selected, enqueueMessageAction]
   )
 
-  const handleArchiveAll = useCallback(() => {
+  const handleCompleteAll = useCallback(() => {
     if (!visibleMessages || visibleMessages.length === 0) return
-    const targets = visibleMessages.filter((m) => m.archivedAt === null)
+    const targets = visibleMessages.filter((m) => m.archivedAt === null && m.completedAt === null)
     if (targets.length === 0) return
     const selectionBefore = selected
     setSelected(null)
@@ -375,15 +404,15 @@ export function InboxPage({
     })
     window.setTimeout(() => {
       if (!isMountedRef.current) return
-      void enqueueArchive(
-        'archive',
+      void enqueueMessageAction(
+        'complete',
         targets.map((m) => ({ accountId: m.accountId, uid: m.uid, subject: m.subject })),
         selectionBefore
       )
-    }, ARCHIVE_ANIMATION_MS)
-  }, [visibleMessages, selected, enqueueArchive])
+    }, COMPLETE_ANIMATION_MS)
+  }, [visibleMessages, selected, enqueueMessageAction])
 
-  // Drop exiting keys for rows that are no longer in the list (archive
+  // Drop exiting keys for rows that are no longer in the list (action
   // committed, refetch dropped them) so the set doesn't grow unbounded.
   useEffect(() => {
     if (!messages) return
@@ -406,7 +435,7 @@ export function InboxPage({
       if (!(event.metaKey || event.ctrlKey)) return
       if (event.shiftKey || event.altKey) return
       if (isEditableTarget(event.target)) return
-      if (!activeBatchRef.current) return
+      if (!activeActionRef.current) return
       event.preventDefault()
       undoActiveBatch()
     }
@@ -459,11 +488,11 @@ export function InboxPage({
       const current = visibleMessages[selectedIndex]
       if (!current) return
       event.preventDefault()
-      handleArchiveAction(event.shiftKey ? 'unarchive' : 'archive', current)
+      handleMessageAction(primaryActionForMessage(current), current)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [visibleMessages, selectedIndex, handleArchiveAction])
+  }, [visibleMessages, selectedIndex, handleMessageAction])
 
   useEffect(() => {
     if (selected === null) {
@@ -520,14 +549,14 @@ export function InboxPage({
                   <TooltipTrigger asChild>
                     <button
                       type="button"
-                      onClick={handleArchiveAll}
+                      onClick={handleCompleteAll}
                       className="no-drag rounded p-1 text-muted-foreground hover:bg-muted"
-                      aria-label="Archive all"
+                      aria-label="Complete all"
                     >
-                      <ArchiveXIcon className="size-4" />
+                      <CheckIcon className="size-4" />
                     </button>
                   </TooltipTrigger>
-                  <TooltipContent>Archive all</TooltipContent>
+                  <TooltipContent>Complete all</TooltipContent>
                 </Tooltip>
               )}
               <Tooltip>
@@ -575,7 +604,9 @@ export function InboxPage({
                       ? 'No other messages.'
                       : archiveScoped
                         ? 'No archived messages yet.'
-                        : 'Inbox zero. Nice.'}
+                        : completedScoped
+                          ? 'No completed messages recently.'
+                          : 'Inbox zero. Nice.'}
               </div>
             ) : (
               <ul>
@@ -679,7 +710,7 @@ export function InboxPage({
       </ResizablePanel>
       <ResizableHandle />
       <ResizablePanel id="reader" defaultSize="65%" minSize="35%">
-        <MessageReader selected={selected} onArchiveAction={handleArchiveAction} />
+        <MessageReader selected={selected} onMessageAction={handleMessageAction} />
       </ResizablePanel>
     </ResizablePanelGroup>
   )
@@ -770,7 +801,7 @@ function MessageToolbar({
   categories,
   allowUncategorized,
   onSetCategory,
-  onArchiveToggle,
+  onPrimaryAction,
   onReply,
   onReplyAll,
   onForward,
@@ -781,7 +812,7 @@ function MessageToolbar({
   categories: Category[]
   allowUncategorized: boolean
   onSetCategory: (categoryId: string | null) => void
-  onArchiveToggle: () => void
+  onPrimaryAction: () => void
   onReply: () => void
   onReplyAll: () => void
   onForward: () => void
@@ -799,6 +830,8 @@ function MessageToolbar({
         ? OTHER_CATEGORY_VALUE
         : ''
   const isArchived = message.archivedAt !== null
+  const isCompleted = message.completedAt !== null
+  const returnToInbox = isArchived || isCompleted
 
   return (
     <div className="drag flex h-11 shrink-0 items-center gap-1 border-b px-3">
@@ -809,14 +842,14 @@ function MessageToolbar({
         {message.seen ? <MailIcon className="size-4" /> : <MailOpenIcon className="size-4" />}
       </ToolbarButton>
       <ToolbarButton
-        label={isArchived ? 'Move back to inbox' : 'Archive'}
-        hotkey={isArchived ? '⇧E' : 'E'}
-        onClick={onArchiveToggle}
+        label={returnToInbox ? 'Move back to inbox' : 'Complete'}
+        hotkey="E"
+        onClick={onPrimaryAction}
       >
-        {isArchived ? (
+        {returnToInbox ? (
           <ArchiveRestoreIcon className="size-4" />
         ) : (
-          <ArchiveIcon className="size-4" />
+          <CheckIcon className="size-4" />
         )}
       </ToolbarButton>
       <span className="mx-1 h-5 w-px bg-border" />
@@ -860,12 +893,12 @@ function MessageToolbar({
 
 function MessageReader({
   selected,
-  onArchiveAction
+  onMessageAction
 }: {
   selected: { accountId: string; uid: number } | null
-  onArchiveAction: (
-    action: 'archive' | 'unarchive',
-    message: Pick<MessageWithBody, 'accountId' | 'uid' | 'subject' | 'archivedAt'>
+  onMessageAction: (
+    action: MessageAction,
+    message: Pick<MessageWithBody, 'accountId' | 'uid' | 'subject' | 'archivedAt' | 'completedAt'>
   ) => void
 }): React.JSX.Element {
   const [message, setMessage] = useState<MessageWithBody | null>(null)
@@ -935,16 +968,10 @@ function MessageReader({
     }
   }, [selected])
 
-  const handleArchiveToggle = useCallback(
-    (forceUnarchive = false): void => {
-      if (!message) return
-      const wasArchived = message.archivedAt !== null
-      const action: 'archive' | 'unarchive' =
-        forceUnarchive || wasArchived ? 'unarchive' : 'archive'
-      onArchiveAction(action, message)
-    },
-    [message, onArchiveAction]
-  )
+  const handlePrimaryAction = useCallback((): void => {
+    if (!message) return
+    onMessageAction(primaryActionForMessage(message), message)
+  }, [message, onMessageAction])
 
   const runReaderShortcut = useCallback(
     (shortcut: ReaderShortcut) => {
@@ -960,9 +987,14 @@ function MessageReader({
         setCompose({ mode: 'replyAll', aiPromptOpen: true })
         return
       }
-      handleArchiveToggle(shortcut === 'unarchive')
+      if (!message) return
+      if (shortcut === 'primaryAction') {
+        onMessageAction(primaryActionForMessage(message), message)
+        return
+      }
+      onMessageAction(shortcut, message)
     },
-    [handleArchiveToggle]
+    [message, onMessageAction]
   )
 
   // R → Reply All, F → Forward, while a message is open and focus isn't in
@@ -1043,7 +1075,7 @@ function MessageReader({
         categories={categories}
         allowUncategorized={allowUncategorized}
         onSetCategory={handleSetCategory}
-        onArchiveToggle={handleArchiveToggle}
+        onPrimaryAction={handlePrimaryAction}
         onReply={() => setCompose({ mode: 'reply' })}
         onReplyAll={() => setCompose({ mode: 'replyAll' })}
         onForward={() => setCompose({ mode: 'forward' })}
@@ -1155,7 +1187,7 @@ function SandboxedHtmlFrame({
       }
       const key = event.data.key.toLowerCase()
       if (key === 'e') {
-        shortcutHandler(event.data.shiftKey ? 'unarchive' : 'archive')
+        shortcutHandler('primaryAction')
       } else if (key === 'r') {
         shortcutHandler('replyAll')
       } else if (key === 'f') {

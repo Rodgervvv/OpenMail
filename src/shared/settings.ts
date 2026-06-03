@@ -13,9 +13,14 @@ export type AiModel = {
 /**
  * How long an archived message (removed from INBOX upstream) lingers in the
  * local cache before being deleted. Non-archived messages newer than
- * `syncFromMs` are kept indefinitely — this only bounds archived copies.
+ * `syncFromMs` are kept indefinitely unless they're completed locally.
  */
 export const ARCHIVE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
+/**
+ * How long a completed message keeps its heavy cached row/body/attachments.
+ * The lightweight completion tombstone remains so IMAP does not re-show it.
+ */
+export const COMPLETED_CACHE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 export const PENDING_ARCHIVE_DEFER_MS = 5_000
 export const PENDING_ARCHIVE_STALE_MS = 20_000
 
@@ -69,6 +74,7 @@ export const THEME_DEFAULT: ThemePreference = 'system'
 export type CategoryAction =
   | { kind: 'none' }
   | { kind: 'markRead' }
+  | { kind: 'complete' }
   | { kind: 'archive' }
   | { kind: 'delete' }
   | { kind: 'moveToFolder'; folder: string }
@@ -79,9 +85,22 @@ export type CategoryActionKind = CategoryAction['kind']
 export const CATEGORY_ACTIONS: { value: CategoryActionKind; label: string; hint: string }[] = [
   { value: 'none', label: 'Do nothing', hint: 'Leave the message untouched in the inbox.' },
   { value: 'markRead', label: 'Mark as read', hint: 'Clear the unread flag.' },
-  { value: 'archive', label: 'Archive', hint: 'Move the message out of the inbox.' },
-  { value: 'delete', label: 'Delete', hint: 'Move the message to Trash.' },
-  { value: 'moveToFolder', label: 'Move to folder…', hint: 'Move into an IMAP folder you name.' },
+  {
+    value: 'complete',
+    label: 'Complete',
+    hint: 'Hide the message from Mail Samurai inboxes without touching the email server.'
+  },
+  {
+    value: 'archive',
+    label: 'Archive',
+    hint: 'Move the message out of INBOX on the email server.'
+  },
+  { value: 'delete', label: 'Delete', hint: 'Move the message to Trash on the email server.' },
+  {
+    value: 'moveToFolder',
+    label: 'Move to folder…',
+    hint: 'Move into an IMAP folder you name on the email server.'
+  },
   {
     value: 'runCommand',
     label: 'Run a command…',
@@ -384,9 +403,15 @@ export type Message = {
   categorizedAt: number | null
   /**
    * Epoch ms at which the message was archived (removed from INBOX upstream
-   * or archived from the app). Null means it's still in INBOX.
+   * by an explicit server-side action or another mail client). Null means it
+   * still exists in the synced INBOX window.
    */
   archivedAt: number | null
+  /**
+   * Epoch ms at which the message was marked completed in Mail Samurai. Null
+   * means it is still active locally. Completion never mutates the IMAP server.
+   */
+  completedAt: number | null
 }
 
 /** An inline attachment referenced by a `cid:` URL inside the HTML body. */
@@ -410,8 +435,8 @@ export type MessagesQuery = {
   accountId?: string
   limit?: number
   /**
-   * The Inbox bucket: every non-archived message, regardless of whether the
-   * AI has categorized it. Messages only leave the inbox once archived.
+   * The Inbox bucket: every non-archived, non-completed message, regardless of
+   * whether the AI has categorized it.
    */
   inbox?: boolean
   /** Only return categorized messages that didn't match any user category. */
@@ -420,17 +445,18 @@ export type MessagesQuery = {
   categoryId?: string
   /** Only return messages that have been archived (`archived_at_ms` set). */
   archived?: boolean
+  /** Only return recently completed messages that still have cached content. */
+  completed?: boolean
 }
 
 /**
- * Sidebar-badge counts. Inbox counts are unread non-archived messages
- * (matching what the inbox views actually show — messages stay in the inbox
- * until archived, regardless of AI categorization).
+ * Sidebar-badge counts. Inbox counts are unread active messages (not archived
+ * upstream and not completed locally).
  */
 export type MessageCounts = {
-  /** unread non-archived, keyed by account id. */
+  /** unread active messages, keyed by account id. */
   inboxUnread: Record<string, number>
-  /** unread non-archived across all accounts. */
+  /** unread active messages across all accounts. */
   inboxUnreadTotal: number
   /** unread messages per category id. */
   categoryUnread: Record<string, number>
@@ -444,6 +470,10 @@ export type MessageCounts = {
   archiveUnread: Record<string, number>
   /** unread archived messages across all accounts. */
   archiveUnreadTotal: number
+  /** recent completed messages, keyed by account id. */
+  completedRecent: Record<string, number>
+  /** recent completed messages across all accounts. */
+  completedRecentTotal: number
 }
 
 /**
@@ -480,6 +510,13 @@ export type PendingArchiveBatch = {
   entries: { accountId: string; uid: number; subject: string | null }[]
 }
 
+export type CompletedBatch = {
+  id: number
+  mode: 'complete' | 'uncomplete'
+  createdAt: number
+  entries: { accountId: string; uid: number; subject: string | null }[]
+}
+
 export type MessagesApi = {
   list: (query: MessagesQuery) => Promise<Message[]>
   get: (accountId: string, uid: number) => Promise<MessageWithBody | null>
@@ -491,11 +528,15 @@ export type MessagesApi = {
    * Enqueue an archive batch. Lists and counts treat the entries as archived
    * immediately; the real IMAP move fires when the defer window closes,
    * unless `cancelPendingBatch` lands first. Pass a single entry to archive
-   * one message; pass many for "Archive all" on a category.
+   * one message; pass many for a real server-side archive batch.
    */
   archive: (entries: { accountId: string; uid: number }[]) => Promise<PendingArchiveBatch>
   /** Enqueue an unarchive batch — symmetric to `archive`. */
   unarchive: (entries: { accountId: string; uid: number }[]) => Promise<PendingArchiveBatch>
+  /** Mark messages completed locally. This never mutates the email server. */
+  complete: (entries: { accountId: string; uid: number }[]) => Promise<CompletedBatch>
+  /** Remove the local completed marker so messages can show in active buckets again. */
+  uncomplete: (entries: { accountId: string; uid: number }[]) => Promise<CompletedBatch>
   /** Cancel a pending batch — removes its rows without touching IMAP. */
   cancelPendingBatch: (batchId: number) => Promise<void>
   /** Snapshot of batches currently waiting to commit (oldest → newest). */

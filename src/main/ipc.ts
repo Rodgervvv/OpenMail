@@ -342,6 +342,18 @@ export function registerIpcHandlers(): void {
     pendingArchive.enqueue(entries, 'unarchive')
   )
 
+  ipcMain.handle('messages:complete', (_event, entries: { accountId: string; uid: number }[]) => {
+    const batch = messages.completeMessages(entries)
+    notifyChanged()
+    return batch
+  })
+
+  ipcMain.handle('messages:uncomplete', (_event, entries: { accountId: string; uid: number }[]) => {
+    const batch = messages.uncompleteMessages(entries)
+    notifyChanged()
+    return batch
+  })
+
   ipcMain.handle('messages:cancelPendingBatch', (_event, batchId: number) =>
     pendingArchive.cancel(batchId)
   )

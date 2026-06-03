@@ -1,5 +1,6 @@
 import {
   ARCHIVE_RETENTION_MS,
+  COMPLETED_CACHE_RETENTION_MS,
   POLL_DEFAULT_MINUTES,
   POLL_MAX_MINUTES,
   POLL_MIN_MINUTES,
@@ -21,6 +22,7 @@ const POLL_PRESETS = [
 ]
 
 const ARCHIVE_RETENTION_DAYS = Math.round(ARCHIVE_RETENTION_MS / (24 * 60 * 60 * 1000))
+const COMPLETED_RETENTION_DAYS = Math.round(COMPLETED_CACHE_RETENTION_MS / (24 * 60 * 60 * 1000))
 
 type SaveState = 'idle' | 'loading' | 'error'
 
@@ -120,8 +122,10 @@ export function SettingsSyncPage(): React.JSX.Element {
         <p className="text-sm text-muted-foreground">
           Mail Samurai syncs and categorizes emails starting from <strong>{syncFromLabel}</strong>.
           Anything in your inbox from that date on stays cached locally until it's archived upstream
-          — archived copies are removed after {ARCHIVE_RETENTION_DAYS} days. New mail is watched
-          almost in real time with IMAP IDLE; the interval below is the fallback resync cadence.
+          or completed locally. Archived copies and completed message content are removed after{' '}
+          {ARCHIVE_RETENTION_DAYS} and {COMPLETED_RETENTION_DAYS} days respectively; completed
+          tombstones stay lightweight so those emails do not reappear. New mail is watched almost in
+          real time with IMAP IDLE; the interval below is the fallback resync cadence.
         </p>
       </div>
 

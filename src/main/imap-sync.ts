@@ -4,10 +4,13 @@ import { type Account, ARCHIVE_RETENTION_MS, type EmailAddress } from '../shared
 import { getPassword } from './accounts-store'
 import { recordMessageAddresses } from './contacts-store'
 import {
+  completedAtForMessageId,
   deleteAllForAccount,
   getSyncState,
+  listCompletedUids,
   listLocalUids,
   reconcileInbox,
+  recordCompletedMapping,
   setSyncState,
   type UpsertInlineAttachment,
   type UpsertMessage,
@@ -165,7 +168,7 @@ export async function syncAccount(account: Account, syncFromMs: number): Promise
       const state = getSyncState(account.id)
       if (state.uidValidity !== null && state.uidValidity !== uidValidity) {
         // UIDVALIDITY changed — wipe the cache for this account.
-        deleteAllForAccount(account.id)
+        deleteAllForAccount(account.id, { includeCompleted: false })
       }
 
       const since = new Date(syncFromMs)
@@ -174,9 +177,10 @@ export async function syncAccount(account: Account, syncFromMs: number): Promise
       const serverUids = serverUidsRaw.map((n) => Number(n))
 
       const localUids = new Set(listLocalUids(account.id, uidValidity))
+      const completedUids = new Set(listCompletedUids(account.id, uidValidity))
 
-      const newUids = serverUids.filter((uid) => !localUids.has(uid))
-      const existingUids = serverUids.filter((uid) => localUids.has(uid))
+      const newUids = serverUids.filter((uid) => !localUids.has(uid) && !completedUids.has(uid))
+      const existingUids = serverUids.filter((uid) => localUids.has(uid) && !completedUids.has(uid))
 
       // --- Fetch full content for new messages -------------------------------
       if (newUids.length > 0) {
@@ -222,11 +226,25 @@ export async function syncAccount(account: Account, syncFromMs: number): Promise
                   .map((a) => toAddress(a))
                   .filter((a): a is EmailAddress => a !== null)
 
+            const messageId = parsed?.messageId ?? envelope?.messageId ?? null
+            const completedAt = completedAtForMessageId(account.id, messageId)
+            if (completedAt !== null) {
+              recordCompletedMapping({
+                accountId: account.id,
+                uidValidity,
+                uid: Number(msg.uid),
+                messageId,
+                dateMs,
+                completedAt
+              })
+              continue
+            }
+
             batch.push({
               accountId: account.id,
               uidValidity,
               uid: Number(msg.uid),
-              messageId: parsed?.messageId ?? envelope?.messageId ?? null,
+              messageId,
               subject: parsed?.subject ?? envelope?.subject ?? null,
               from: fromAddress,
               to: toAddresses,
