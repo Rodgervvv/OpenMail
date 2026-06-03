@@ -31,6 +31,25 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS idx_messages_date ON messages(date_ms DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_account_date ON messages(account_id, date_ms DESC);
 
+CREATE TABLE IF NOT EXISTS completed_messages (
+  account_id      TEXT    NOT NULL,
+  uid_validity    INTEGER NOT NULL,
+  uid             INTEGER NOT NULL,
+  message_id      TEXT,
+  message_date_ms INTEGER NOT NULL,
+  completed_at_ms INTEGER NOT NULL,
+  last_seen_ms    INTEGER NOT NULL,
+  PRIMARY KEY (account_id, uid_validity, uid)
+);
+
+CREATE INDEX IF NOT EXISTS idx_completed_messages_account_completed
+  ON completed_messages(account_id, completed_at_ms DESC);
+CREATE INDEX IF NOT EXISTS idx_completed_messages_message_id
+  ON completed_messages(account_id, message_id)
+  WHERE message_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_completed_messages_date
+  ON completed_messages(message_date_ms);
+
 CREATE TABLE IF NOT EXISTS account_sync_state (
   account_id    TEXT PRIMARY KEY,
   uid_validity  INTEGER,
@@ -101,7 +120,7 @@ CREATE TABLE IF NOT EXISTS cloud_event_buffer (
 -- Pending user-initiated archive / unarchive batches. The message list and
 -- sidebar counts render as if each pending row had already been applied; the
 -- actual IMAP round-trip fires after the defer window (5s) unless the user
--- undoes the batch. One batch can hold many messages (e.g. "Archive all"),
+-- undoes the batch. One batch can hold many messages,
 -- all committed or cancelled as a unit.
 CREATE TABLE IF NOT EXISTS pending_action_batches (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -155,6 +174,31 @@ function migrate(instance: Database.Database): void {
   }
   instance.exec(`CREATE INDEX IF NOT EXISTS idx_messages_category ON messages(category_id)`)
   instance.exec(`CREATE INDEX IF NOT EXISTS idx_messages_archived ON messages(archived_at_ms)`)
+  instance.exec(`
+    CREATE TABLE IF NOT EXISTS completed_messages (
+      account_id      TEXT    NOT NULL,
+      uid_validity    INTEGER NOT NULL,
+      uid             INTEGER NOT NULL,
+      message_id      TEXT,
+      message_date_ms INTEGER NOT NULL,
+      completed_at_ms INTEGER NOT NULL,
+      last_seen_ms    INTEGER NOT NULL,
+      PRIMARY KEY (account_id, uid_validity, uid)
+    )
+  `)
+  instance.exec(`
+    CREATE INDEX IF NOT EXISTS idx_completed_messages_account_completed
+      ON completed_messages(account_id, completed_at_ms DESC)
+  `)
+  instance.exec(`
+    CREATE INDEX IF NOT EXISTS idx_completed_messages_message_id
+      ON completed_messages(account_id, message_id)
+      WHERE message_id IS NOT NULL
+  `)
+  instance.exec(`
+    CREATE INDEX IF NOT EXISTS idx_completed_messages_date
+      ON completed_messages(message_date_ms)
+  `)
 
   // Drop any stale view (its definition is tied to the pending tables), then
   // recreate so schema tweaks here are picked up without a manual wipe.
@@ -162,12 +206,17 @@ function migrate(instance: Database.Database): void {
   instance.exec(`
     CREATE VIEW messages_effective AS
     SELECT m.*,
+      COALESCE(cu.completed_at_ms, cm.completed_at_ms) AS completed_at_ms,
       CASE
         WHEN pab.mode = 'archive' THEN 1
         WHEN pab.mode = 'unarchive' THEN 0
         WHEN m.archived_at_ms IS NOT NULL THEN 1
         ELSE 0
       END AS effective_archived,
+      CASE
+        WHEN COALESCE(cu.completed_at_ms, cm.completed_at_ms) IS NOT NULL THEN 1
+        ELSE 0
+      END AS effective_completed,
       pab.mode AS pending_mode,
       pab.id   AS pending_batch_id
     FROM messages m
@@ -176,6 +225,23 @@ function migrate(instance: Database.Database): void {
     LEFT JOIN pending_action_batches pab
       ON pab.id = pa.batch_id
      AND pab.created_at >= CAST(strftime('%s', 'now') AS INTEGER) * 1000 - ${PENDING_ARCHIVE_STALE_MS}
+    LEFT JOIN (
+      SELECT account_id, uid_validity, uid, MAX(completed_at_ms) AS completed_at_ms
+      FROM completed_messages
+      GROUP BY account_id, uid_validity, uid
+    ) cu
+      ON cu.account_id = m.account_id
+     AND cu.uid_validity = m.uid_validity
+     AND cu.uid = m.uid
+    LEFT JOIN (
+      SELECT account_id, message_id, MAX(completed_at_ms) AS completed_at_ms
+      FROM completed_messages
+      WHERE message_id IS NOT NULL
+      GROUP BY account_id, message_id
+    ) cm
+      ON cm.account_id = m.account_id
+     AND cm.message_id = m.message_id
+     AND m.message_id IS NOT NULL
   `)
 }
 

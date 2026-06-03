@@ -1,7 +1,7 @@
 import { BrowserWindow } from 'electron'
 import { ImapFlow } from 'imapflow'
 import type { Account } from '../shared/settings'
-import { ARCHIVE_RETENTION_MS } from '../shared/settings'
+import { ARCHIVE_RETENTION_MS, COMPLETED_CACHE_RETENTION_MS } from '../shared/settings'
 import * as accounts from './accounts-store'
 import { getPassword } from './accounts-store'
 import { categorizePendingMessages } from './ai-auto'
@@ -55,6 +55,7 @@ async function runOne(accountId: string): Promise<void> {
       const account = list.find((a) => a.id === accountId)
       if (!account) return
       const syncFromMs = await getSyncFromMs()
+      prunePermanent(syncFromMs, ARCHIVE_RETENTION_MS, COMPLETED_CACHE_RETENTION_MS)
       const result = await syncAccount(account, syncFromMs)
       console.log(
         `[sync] ${account.email} added=${result.added} updated=${result.updated} archived=${result.archived} deleted=${result.deleted}`
@@ -180,7 +181,7 @@ async function runRealtimeWorker(worker: RealtimeWorker): Promise<void> {
               flags: true
             })
             const uid = fetched && typeof fetched.uid === 'number' ? fetched.uid : null
-            const flags = fetched && fetched.flags ? fetched.flags : data.flags
+            const flags = fetched !== false && fetched.flags ? fetched.flags : data.flags
             if (uid !== null) {
               const applied = await applyRemoteFlagUpdate(worker, uid, flags)
               if (applied) return
@@ -287,7 +288,7 @@ export async function syncAll(): Promise<void> {
   const list = await accounts.list()
   // Defense-in-depth global prune across all accounts.
   const syncFromMs = await getSyncFromMs()
-  prunePermanent(syncFromMs, ARCHIVE_RETENTION_MS)
+  prunePermanent(syncFromMs, ARCHIVE_RETENTION_MS, COMPLETED_CACHE_RETENTION_MS)
   await Promise.all(list.map((a) => runOne(a.id)))
   notifyChanged()
 }

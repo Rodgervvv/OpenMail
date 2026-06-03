@@ -9,6 +9,7 @@ import {
 } from '@shared/settings'
 import {
   ArchiveIcon,
+  CheckIcon,
   DownloadIcon,
   InboxIcon,
   MailsIcon,
@@ -44,7 +45,9 @@ const EMPTY_COUNTS: MessageCounts = {
   otherUnread: 0,
   otherTotal: 0,
   archiveUnread: {},
-  archiveUnreadTotal: 0
+  archiveUnreadTotal: 0,
+  completedRecent: {},
+  completedRecentTotal: 0
 }
 
 function CountBadge({ count }: { count: number }): React.JSX.Element | null {
@@ -54,6 +57,7 @@ function CountBadge({ count }: { count: number }): React.JSX.Element | null {
 
 export function AppSidebar(): React.JSX.Element {
   const location = useLocation()
+  const pathname = location.pathname
   const [accounts, setAccounts] = useState<Account[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [allowUncategorized, setAllowUncategorized] = useState(true)
@@ -103,6 +107,7 @@ export function AppSidebar(): React.JSX.Element {
   // up as soon as the user navigates away from there. Cheap — it's a single
   // JSON file read in the main process.
   useEffect(() => {
+    void pathname
     let cancelled = false
     window.api.settings.get().then((s) => {
       if (!cancelled) {
@@ -114,7 +119,7 @@ export function AppSidebar(): React.JSX.Element {
     return () => {
       cancelled = true
     }
-  }, [location.pathname])
+  }, [pathname])
 
   const refreshCounts = useCallback(() => {
     window.api.messages.counts().then((c) => {
@@ -125,8 +130,9 @@ export function AppSidebar(): React.JSX.Element {
   // Refresh on mount, on navigation, and whenever the main process tells us
   // messages changed (sync finished, flag flipped, category reassigned).
   useEffect(() => {
+    void pathname
     refreshCounts()
-  }, [refreshCounts, location.pathname])
+  }, [refreshCounts, pathname])
 
   useEffect(() => {
     return window.api.messages.onChanged(() => {
@@ -284,6 +290,43 @@ export function AppSidebar(): React.JSX.Element {
                       </Link>
                     </SidebarMenuButton>
                     <CountBadge count={counts.inboxUnread[account.id] ?? 0} />
+                  </SidebarMenuItem>
+                )
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup>
+          <SidebarGroupLabel>Completed</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  className="no-drag"
+                  isActive={location.pathname === '/completed'}
+                >
+                  <Link to="/completed">
+                    <CheckIcon />
+                    <span>Recently Completed</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              {accounts.map((account) => {
+                const path = `/completed/${account.id}`
+                return (
+                  <SidebarMenuItem key={account.id}>
+                    <SidebarMenuButton
+                      asChild
+                      className="no-drag"
+                      isActive={location.pathname === path}
+                    >
+                      <Link to={path}>
+                        <CheckIcon />
+                        <span>{accountDisplayName(account)}</span>
+                      </Link>
+                    </SidebarMenuButton>
                   </SidebarMenuItem>
                 )
               })}

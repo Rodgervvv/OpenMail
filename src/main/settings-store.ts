@@ -156,6 +156,7 @@ function sanitizeAction(value: unknown): CategoryAction {
   const raw = value as { kind?: unknown; folder?: unknown; command?: unknown }
   switch (raw.kind) {
     case 'markRead':
+    case 'complete':
     case 'archive':
     case 'delete':
     case 'none':

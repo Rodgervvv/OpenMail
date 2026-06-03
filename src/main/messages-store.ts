@@ -1,4 +1,5 @@
 import type {
+  CompletedBatch,
   EmailAddress,
   InlineAttachment,
   Message,
@@ -27,6 +28,7 @@ type MessageRow = {
   ai_summary: string | null
   categorized_at: number | null
   archived_at_ms: number | null
+  completed_at_ms: number | null
 }
 
 type MessageRowWithBody = MessageRow & {
@@ -70,15 +72,15 @@ function rowToMessage(row: MessageRow): Message {
     categoryId: row.category_id,
     aiSummary: row.ai_summary,
     categorizedAt: row.categorized_at,
-    archivedAt: row.archived_at_ms
+    archivedAt: row.archived_at_ms,
+    completedAt: row.completed_at_ms
   }
 }
 
 /**
- * Counts used by the sidebar badges. "Inbox" counts unread non-archived
- * messages (the Inbox bucket — messages stay there until archived, regardless
- * of AI categorization). "Other" counts unread messages the AI reviewed but
- * didn't match any category.
+ * Counts used by the sidebar badges. "Inbox" counts unread active messages
+ * (not archived upstream and not completed locally). "Other" counts unread
+ * messages the AI reviewed but didn't match any category.
  *
  * Every clause queries the `messages_effective` view so pending
  * archive/unarchive batches render as if they had already been applied —
@@ -89,7 +91,7 @@ export function getCounts(): MessageCounts {
   const inboxRows = db
     .prepare(
       `SELECT account_id, COUNT(*) AS n FROM messages_effective
-       WHERE seen = 0 AND effective_archived = 0
+       WHERE seen = 0 AND effective_archived = 0 AND effective_completed = 0
        GROUP BY account_id`
     )
     .all() as { account_id: string; n: number }[]
@@ -102,7 +104,8 @@ export function getCounts(): MessageCounts {
   const categoryRows = db
     .prepare(
       `SELECT category_id, COUNT(*) AS n FROM messages_effective
-       WHERE seen = 0 AND category_id IS NOT NULL AND effective_archived = 0
+       WHERE seen = 0 AND category_id IS NOT NULL
+         AND effective_archived = 0 AND effective_completed = 0
        GROUP BY category_id`
     )
     .all() as { category_id: string; n: number }[]
@@ -111,7 +114,7 @@ export function getCounts(): MessageCounts {
   const categoryTotalRows = db
     .prepare(
       `SELECT category_id, COUNT(*) AS n FROM messages_effective
-       WHERE category_id IS NOT NULL AND effective_archived = 0
+       WHERE category_id IS NOT NULL AND effective_archived = 0 AND effective_completed = 0
        GROUP BY category_id`
     )
     .all() as { category_id: string; n: number }[]
@@ -121,7 +124,7 @@ export function getCounts(): MessageCounts {
     .prepare(
       `SELECT COUNT(*) AS n FROM messages_effective
        WHERE seen = 0 AND category_id IS NULL AND categorized_at IS NOT NULL
-         AND effective_archived = 0`
+         AND effective_archived = 0 AND effective_completed = 0`
     )
     .get() as { n: number }
   const otherUnread = otherRow.n
@@ -129,7 +132,7 @@ export function getCounts(): MessageCounts {
     .prepare(
       `SELECT COUNT(*) AS n FROM messages_effective
        WHERE category_id IS NULL AND categorized_at IS NOT NULL
-         AND effective_archived = 0`
+         AND effective_archived = 0 AND effective_completed = 0`
     )
     .get() as { n: number }
   const otherTotal = otherTotalRow.n
@@ -138,13 +141,26 @@ export function getCounts(): MessageCounts {
   const archiveRows = db
     .prepare(
       `SELECT account_id, COUNT(*) AS n FROM messages_effective
-       WHERE seen = 0 AND effective_archived = 1
+       WHERE seen = 0 AND effective_archived = 1 AND effective_completed = 0
        GROUP BY account_id`
     )
     .all() as { account_id: string; n: number }[]
   for (const r of archiveRows) {
     archiveUnread[r.account_id] = r.n
     archiveUnreadTotal += r.n
+  }
+  const completedRows = db
+    .prepare(
+      `SELECT account_id, COUNT(*) AS n FROM messages_effective
+       WHERE effective_completed = 1
+       GROUP BY account_id`
+    )
+    .all() as { account_id: string; n: number }[]
+  const completedRecent: Record<string, number> = {}
+  let completedRecentTotal = 0
+  for (const r of completedRows) {
+    completedRecent[r.account_id] = r.n
+    completedRecentTotal += r.n
   }
   return {
     inboxUnread,
@@ -154,7 +170,9 @@ export function getCounts(): MessageCounts {
     otherUnread,
     otherTotal,
     archiveUnread,
-    archiveUnreadTotal
+    archiveUnreadTotal,
+    completedRecent,
+    completedRecentTotal
   }
 }
 
@@ -170,17 +188,25 @@ export function listMessages(query: MessagesQuery): Message[] {
   if (query.categoryId) {
     where.push('category_id = ?')
     where.push('effective_archived = 0')
+    where.push('effective_completed = 0')
     params.push(query.categoryId)
   } else if (query.inbox) {
     where.push('effective_archived = 0')
+    where.push('effective_completed = 0')
   } else if (query.other) {
-    where.push('category_id IS NULL AND categorized_at IS NOT NULL AND effective_archived = 0')
+    where.push(
+      'category_id IS NULL AND categorized_at IS NOT NULL AND effective_archived = 0 AND effective_completed = 0'
+    )
   } else if (query.archived) {
     where.push('effective_archived = 1')
+    where.push('effective_completed = 0')
+  } else if (query.completed) {
+    where.push('effective_completed = 1')
   }
   const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''
+  const orderSql = query.completed ? 'completed_at_ms DESC, date_ms DESC' : 'date_ms DESC'
   const rows = db
-    .prepare(`SELECT * FROM messages_effective ${whereSql} ORDER BY date_ms DESC LIMIT ?`)
+    .prepare(`SELECT * FROM messages_effective ${whereSql} ORDER BY ${orderSql} LIMIT ?`)
     .all(...params, limit) as MessageRow[]
   return rows.map(rowToMessage)
 }
@@ -206,7 +232,7 @@ export function setCategory(accountId: string, uid: number, categoryId: string |
  */
 export function setAiSummary(accountId: string, uid: number, summary: string | null): boolean {
   const db = getDb()
-  const value = summary && summary.trim() ? summary : null
+  const value = summary?.trim() ? summary : null
   const result = db
     .prepare(`UPDATE messages SET ai_summary = ? WHERE account_id = ? AND uid = ?`)
     .run(value, accountId, uid)
@@ -217,7 +243,8 @@ export function getMessage(accountId: string, uid: number): MessageWithBody | nu
   const db = getDb()
   const row = db
     .prepare(
-      `SELECT * FROM messages WHERE account_id = ? AND uid = ? ORDER BY uid_validity DESC LIMIT 1`
+      `SELECT * FROM messages_effective
+       WHERE account_id = ? AND uid = ? ORDER BY uid_validity DESC LIMIT 1`
     )
     .get(accountId, uid) as MessageRowWithBody | undefined
   if (!row) return null
@@ -245,17 +272,18 @@ export function getMessage(accountId: string, uid: number): MessageWithBody | nu
 }
 
 /**
- * Refs for messages that haven't been reviewed by the AI yet
+ * Refs for active messages that haven't been reviewed by the AI yet
  * (`categorized_at IS NULL`), newest first. Archived messages are included —
  * we want AI data for them too, and archiving preserves row fields other than
- * `archived_at_ms`. Capped by `limit` to bound per-pass API usage.
+ * `archived_at_ms`. Completed messages are local user intent, so we skip
+ * spending AI work on them. Capped by `limit` to bound per-pass API usage.
  */
 export function listUncategorizedRefs(limit: number): { accountId: string; uid: number }[] {
   const db = getDb()
   const rows = db
     .prepare(
-      `SELECT account_id, uid FROM messages
-       WHERE categorized_at IS NULL
+      `SELECT account_id, uid FROM messages_effective
+       WHERE categorized_at IS NULL AND effective_completed = 0
        ORDER BY date_ms DESC LIMIT ?`
     )
     .all(limit) as { account_id: string; uid: number }[]
@@ -458,6 +486,161 @@ export function clearArchivedLocal(accountId: string, uid: number): boolean {
     )
     .run(accountId, uid)
   return result.changes > 0
+}
+
+type CompletionTargetRow = {
+  account_id: string
+  uid_validity: number
+  uid: number
+  message_id: string | null
+  subject: string | null
+  date_ms: number
+}
+
+function readCompletionTarget(accountId: string, uid: number): CompletionTargetRow | null {
+  const db = getDb()
+  const row = db
+    .prepare(
+      `SELECT account_id, uid_validity, uid, message_id, subject, date_ms
+       FROM messages
+       WHERE account_id = ? AND uid = ?
+       ORDER BY uid_validity DESC LIMIT 1`
+    )
+    .get(accountId, uid) as CompletionTargetRow | undefined
+  return row ?? null
+}
+
+function upsertCompletedTarget(row: CompletionTargetRow, completedAt: number, now: number): void {
+  const db = getDb()
+  db.prepare(
+    `INSERT INTO completed_messages (
+       account_id, uid_validity, uid, message_id, message_date_ms, completed_at_ms, last_seen_ms
+     ) VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(account_id, uid_validity, uid) DO UPDATE SET
+       message_id = excluded.message_id,
+       message_date_ms = excluded.message_date_ms,
+       completed_at_ms = excluded.completed_at_ms,
+       last_seen_ms = excluded.last_seen_ms`
+  ).run(row.account_id, row.uid_validity, row.uid, row.message_id, row.date_ms, completedAt, now)
+}
+
+/** Mark one cached message completed locally without touching IMAP. */
+export function setCompletedLocal(accountId: string, uid: number, completedAt: number): boolean {
+  const row = readCompletionTarget(accountId, uid)
+  if (!row) return false
+  upsertCompletedTarget(row, completedAt, Date.now())
+  return true
+}
+
+/** Remove local completion for a cached message, including same-Message-Id tombstones. */
+export function clearCompletedLocal(accountId: string, uid: number): boolean {
+  const db = getDb()
+  const row = readCompletionTarget(accountId, uid)
+  if (row?.message_id) {
+    const result = db
+      .prepare(
+        `DELETE FROM completed_messages WHERE account_id = ? AND (uid = ? OR message_id = ?)`
+      )
+      .run(accountId, uid, row.message_id)
+    return result.changes > 0
+  }
+  const result = db
+    .prepare(`DELETE FROM completed_messages WHERE account_id = ? AND uid = ?`)
+    .run(accountId, uid)
+  return result.changes > 0
+}
+
+export function completeMessages(entries: { accountId: string; uid: number }[]): CompletedBatch {
+  if (entries.length === 0) {
+    throw new Error('completeMessages requires at least one entry')
+  }
+  const db = getDb()
+  const now = Date.now()
+  const batchEntries: CompletedBatch['entries'] = []
+  db.transaction(() => {
+    for (const entry of entries) {
+      const row = readCompletionTarget(entry.accountId, entry.uid)
+      if (!row) continue
+      upsertCompletedTarget(row, now, now)
+      batchEntries.push({
+        accountId: row.account_id,
+        uid: row.uid,
+        subject: row.subject
+      })
+    }
+  })()
+  return { id: now, mode: 'complete', createdAt: now, entries: batchEntries }
+}
+
+export function uncompleteMessages(entries: { accountId: string; uid: number }[]): CompletedBatch {
+  if (entries.length === 0) {
+    throw new Error('uncompleteMessages requires at least one entry')
+  }
+  const db = getDb()
+  const now = Date.now()
+  const batchEntries: CompletedBatch['entries'] = []
+  db.transaction(() => {
+    for (const entry of entries) {
+      const row = readCompletionTarget(entry.accountId, entry.uid)
+      const subject = row?.subject ?? null
+      const uid = row?.uid ?? entry.uid
+      if (row?.message_id) {
+        db.prepare(
+          `DELETE FROM completed_messages WHERE account_id = ? AND (uid = ? OR message_id = ?)`
+        ).run(entry.accountId, entry.uid, row.message_id)
+      } else {
+        db.prepare(`DELETE FROM completed_messages WHERE account_id = ? AND uid = ?`).run(
+          entry.accountId,
+          entry.uid
+        )
+      }
+      batchEntries.push({ accountId: entry.accountId, uid, subject })
+    }
+  })()
+  return { id: now, mode: 'uncomplete', createdAt: now, entries: batchEntries }
+}
+
+export function listCompletedUids(accountId: string, uidValidity: number): number[] {
+  const db = getDb()
+  const rows = db
+    .prepare(`SELECT uid FROM completed_messages WHERE account_id = ? AND uid_validity = ?`)
+    .all(accountId, uidValidity) as { uid: number }[]
+  return rows.map((r) => r.uid)
+}
+
+export function completedAtForMessageId(
+  accountId: string,
+  messageId: string | null
+): number | null {
+  if (!messageId) return null
+  const db = getDb()
+  const row = db
+    .prepare(
+      `SELECT MAX(completed_at_ms) AS completed_at_ms
+       FROM completed_messages
+       WHERE account_id = ? AND message_id = ?`
+    )
+    .get(accountId, messageId) as { completed_at_ms: number | null } | undefined
+  return row?.completed_at_ms ?? null
+}
+
+export function recordCompletedMapping(params: {
+  accountId: string
+  uidValidity: number
+  uid: number
+  messageId: string | null
+  dateMs: number
+  completedAt: number
+}): void {
+  const row: CompletionTargetRow = {
+    account_id: params.accountId,
+    uid_validity: params.uidValidity,
+    uid: params.uid,
+    message_id: params.messageId,
+    subject: null,
+    date_ms: params.dateMs
+  }
+  upsertCompletedTarget(row, params.completedAt, Date.now())
 }
 
 /**
@@ -714,36 +897,58 @@ export function reconcileInbox(params: {
   return tx()
 }
 
-export function deleteAllForAccount(accountId: string): void {
+export function deleteAllForAccount(
+  accountId: string,
+  options: { includeCompleted?: boolean } = {}
+): void {
+  const includeCompleted = options.includeCompleted ?? true
   const db = getDb()
   db.prepare(`DELETE FROM inline_attachments WHERE account_id = ?`).run(accountId)
   db.prepare(`DELETE FROM messages WHERE account_id = ?`).run(accountId)
+  if (includeCompleted) {
+    db.prepare(`DELETE FROM completed_messages WHERE account_id = ?`).run(accountId)
+  }
   db.prepare(`DELETE FROM account_sync_state WHERE account_id = ?`).run(accountId)
 }
 
 /**
- * Global pre-sync cleanup. Removes messages that fell out of the sync window
- * (older than `syncFromMs`) and archived copies whose retention has expired.
- * Run across all accounts, independent of any ongoing IMAP fetch.
+ * Global pre-sync cleanup. Removes messages that fell out of the sync window,
+ * archived copies whose retention has expired, and heavy cached rows for
+ * completed messages whose recent-undo window has passed. Completed tombstones
+ * remain until the message date falls outside `syncFromMs` so IMAP won't
+ * rehydrate them into the inbox.
  */
-export function prunePermanent(syncFromMs: number, archiveRetentionMs: number): number {
+export function prunePermanent(
+  syncFromMs: number,
+  archiveRetentionMs: number,
+  completedRetentionMs: number
+): number {
   const db = getDb()
-  const archiveCutoff = Date.now() - archiveRetentionMs
+  const now = Date.now()
+  const archiveCutoff = now - archiveRetentionMs
+  const completedCutoff = now - completedRetentionMs
   db.prepare(
     `DELETE FROM inline_attachments
      WHERE (account_id, uid_validity, uid) IN
-       (SELECT account_id, uid_validity, uid FROM messages
+       (SELECT account_id, uid_validity, uid FROM messages_effective
         WHERE date_ms < ?
-           OR (archived_at_ms IS NOT NULL AND archived_at_ms < ?))`
-  ).run(syncFromMs, archiveCutoff)
+           OR (archived_at_ms IS NOT NULL AND archived_at_ms < ?)
+           OR (completed_at_ms IS NOT NULL AND completed_at_ms < ?))`
+  ).run(syncFromMs, archiveCutoff, completedCutoff)
   const result = db
     .prepare(
       `DELETE FROM messages
-       WHERE date_ms < ?
-          OR (archived_at_ms IS NOT NULL AND archived_at_ms < ?)`
+       WHERE (account_id, uid_validity, uid) IN
+        (SELECT account_id, uid_validity, uid FROM messages_effective
+         WHERE date_ms < ?
+            OR (archived_at_ms IS NOT NULL AND archived_at_ms < ?)
+            OR (completed_at_ms IS NOT NULL AND completed_at_ms < ?))`
     )
-    .run(syncFromMs, archiveCutoff)
-  return result.changes
+    .run(syncFromMs, archiveCutoff, completedCutoff)
+  const tombstones = db
+    .prepare(`DELETE FROM completed_messages WHERE message_date_ms < ?`)
+    .run(syncFromMs)
+  return result.changes + tombstones.changes
 }
 
 export function getSyncState(accountId: string): {
