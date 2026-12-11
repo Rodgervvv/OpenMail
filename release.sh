@@ -71,9 +71,28 @@ npm version "$VERSION" --no-git-tag-version
 echo "==> Validating node typecheck"
 npm run typecheck:node
 
+# Export the signing credentials so `npm run dist` picks them up too; it reads
+# the same file itself, and electron-builder needs CSC_LINK from the env.
+set -a
+# shellcheck source=/dev/null
+. ./.signing/release.env
+set +a
+
+# electron-builder uploads the assets itself, which needs a GitHub token.
+if [[ -z "${GH_TOKEN:-}" ]]; then
+  GH_TOKEN="$(gh auth token 2>/dev/null || true)"
+fi
+if [[ -z "${GH_TOKEN:-}" ]]; then
+  echo "error: no GH_TOKEN — set it in .signing/release.env or run 'gh auth login'"
+  exit 1
+fi
+export GH_TOKEN
+
 echo "==> Creating release commit"
 git add package.json package-lock.json
-git commit -m "Release $TAG"
+git commit -m "Release $TAG
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>"
 
 echo "==> Creating git tag"
 git tag -a "$TAG" -m "Release $TAG"
@@ -82,9 +101,14 @@ echo "==> Pushing commit and tag"
 git push origin main
 git push origin "$TAG"
 
+# Build through the same unified pipeline every other build uses, so the
+# release gets both Mac architectures, the universal Windows installer, and
+# the post-package signature + launch checks. `npm run release` (a bare
+# `electron-builder --mac --publish always`) skipped all of that.
 echo "==> Building, signing, notarizing, and publishing"
-npm run release
+node scripts/build-all.mjs --publish
 
 echo
 echo "Release complete:"
-echo "  tag: $TAG"
+echo "  tag:     $TAG"
+echo "  release: https://github.com/Rodgervvv/OpenMail/releases/tag/$TAG"
