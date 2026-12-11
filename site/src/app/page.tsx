@@ -17,6 +17,10 @@ import { buttonVariants } from "@/components/ui/button";
 
 const REPO_URL = "https://github.com/Rodgervvv/OpenMail";
 const RELEASES_URL = `${REPO_URL}/releases/latest`;
+// On GitHub Pages the site lives under /OpenMail; public/ paths and the logo
+// link need that prefix explicitly (next/image does not add basePath to a
+// plain string src).
+const BASE_PATH = process.env.GITHUB_PAGES === "true" ? "/OpenMail" : "";
 
 export default function Home() {
   return (
@@ -37,7 +41,7 @@ function Header() {
   return (
     <header className="sticky top-0 z-40 border-b border-border/50 bg-background/80 backdrop-blur-md">
       <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between px-6">
-        <a href="/" className="flex items-center gap-2 font-semibold">
+        <a href={`${BASE_PATH}/`} className="flex items-center gap-2 font-semibold">
           <LogoMark />
           <span>OpenMail</span>
         </a>
@@ -143,7 +147,7 @@ function Features() {
             description="Anthropic, OpenAI or Google. Paste an API key, pick a model, swap anytime."
             media={
               <Image
-                src="/screenshots/settings-ai.png"
+                src={`${BASE_PATH}/screenshots/settings-ai.png`}
                 alt=""
                 width={1100}
                 height={800}
