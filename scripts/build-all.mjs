@@ -31,7 +31,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -40,6 +40,7 @@ const require = createRequire(import.meta.url)
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OUT_DIR = join(ROOT, 'release')
 const CONTACTS_DIR = join(ROOT, 'native/mac-contacts-native')
+const SIGNING_ENV = join(ROOT, '.signing/release.env')
 
 const MAC_TARGETS = ['dmg', 'zip']
 const WIN_TARGETS = ['nsis']
@@ -184,7 +185,38 @@ function compile() {
   run(NPM, ['run', 'build'])
 }
 
-function packageEverything(opts) {
+/**
+ * Parse `.signing/release.env` when present — `release.sh` sources it too, so
+ * one file drives both this script and the signed release flow.
+ * Recognizes `KEY=VALUE`, optional `export`, quotes and `#` comments.
+ */
+function loadSigningEnv() {
+  if (!existsSync(SIGNING_ENV)) return null
+  console.log('\n==> signing credentials found (.signing/release.env)')
+  const vars = {}
+  for (const raw of readFileSync(SIGNING_ENV, 'utf8').split('\n')) {
+    const line = raw.trim()
+    if (!line || line.startsWith('#')) continue
+    const match = line.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/)
+    if (!match) continue
+    let value = match[2].trim()
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1)
+    }
+    vars[match[1]] = value
+  }
+  const hasCert = vars.CSC_LINK != null || vars.CSC_NAME != null
+  const hasNotary = vars.APPLE_ID != null || vars.APPLE_API_KEY != null
+  console.log(
+    `  certificate: ${hasCert ? 'yes' : 'no'}   notarization: ${hasNotary ? 'yes' : 'no'}`
+  )
+  return vars
+}
+
+function packageEverything(opts, signing) {
   const cli = join(ROOT, 'node_modules/electron-builder/cli.js')
   if (!existsSync(cli)) fail('electron-builder is not installed')
   const args = [
@@ -193,7 +225,58 @@ function packageEverything(opts) {
     `--config.directories.output=${OUT_DIR}`,
     ...platformFlags(opts)
   ]
-  run(process.execPath, args, { env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } })
+  const env = {}
+  if (signing == null) {
+    // No credentials: ad-hoc sign every Mac arch with the hardened runtime.
+    // (Without this x64 ships unsigned while arm64 gets an ad-hoc fallback.)
+    // Auto-discovery stays off so the local Apple *Development* certificate
+    // is never used for a release build.
+    env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
+    if (opts.platform !== 'win') args.push('--config.mac.identity=-')
+  } else {
+    Object.assign(env, signing)
+    // CSC_LINK is shared by both platforms; without an explicit Windows
+    // certificate the Windows pass must not try to sign with the Mac one.
+    if (opts.platform !== 'mac' && signing.WIN_CSC_LINK == null) env.WIN_CSC_LINK = ''
+  }
+  run(process.execPath, args, { env })
+}
+
+/**
+ * Verify the Mac bundles electron-builder produced: every bundle must pass
+ * `codesign --verify --deep --strict`, and with credentials present it must
+ * actually carry a Developer ID signature (not the ad-hoc fallback).
+ */
+function verifyMacApps(signing) {
+  if (process.platform !== 'darwin') return
+  const apps = [
+    ['mac-arm64', join(OUT_DIR, 'mac-arm64/OpenMail.app')],
+    ['mac-x64', join(OUT_DIR, 'mac/OpenMail.app')]
+  ].filter(([, path]) => existsSync(path))
+  if (apps.length === 0) return
+  console.log('\n==> verifying macOS code signatures')
+  for (const [label, appPath] of apps) {
+    const verify = spawnSync('codesign', ['--verify', '--deep', '--strict', appPath], {
+      encoding: 'utf8'
+    })
+    if (verify.status !== 0) {
+      fail(`${label}: codesign verification failed\n${verify.stderr ?? ''}`)
+    }
+    const info = spawnSync('codesign', ['--display', '--verbose=4', appPath], {
+      encoding: 'utf8'
+    })
+    const output = `${info.stdout ?? ''}${info.stderr ?? ''}`
+    // codesign prints `flags=0x10002(adhoc,runtime)` — the ad-hoc marker sits
+    // inside the parentheses, and a Developer ID build also prints
+    // `Authority=Developer ID Application: …`.
+    const flags = output.match(/flags=([^\n]+)/)?.[1]?.trim() ?? ''
+    const identity = output.match(/Authority=([^\n]+)/)?.[1]?.trim() ?? '(ad-hoc)'
+    const adhoc = output.includes('adhoc')
+    if (signing != null && adhoc) {
+      fail(`${label}: still ad-hoc signed although credentials were provided`)
+    }
+    console.log(`  ${label}: ${identity} — flags=${flags || 'none'}`)
+  }
 }
 
 function printArtifacts() {
@@ -223,6 +306,16 @@ function main() {
     fail('macOS targets can only be built on macOS')
   }
 
+  const signing = process.platform === 'darwin' ? loadSigningEnv() : null
+  if (signing == null && opts.platform !== 'win') {
+    console.log(
+      '\n==> no .signing/release.env — Mac builds are ad-hoc signed (Gatekeeper still warns on first launch)'
+    )
+  }
+  if (signing == null && opts.platform !== 'mac') {
+    console.log('==> Windows build: unsigned installer (SmartScreen shows its first-run prompt)')
+  }
+
   let packagingStarted = false
   let failure = null
   try {
@@ -230,7 +323,8 @@ function main() {
     rmSync(OUT_DIR, { recursive: true, force: true })
     mkdirSync(OUT_DIR, { recursive: true })
     packagingStarted = true
-    packageEverything(opts)
+    packageEverything(opts, signing)
+    verifyMacApps(signing)
   } catch (err) {
     failure = err
     console.error(`\n[build-all] failed: ${err?.message ?? err}`)
@@ -243,7 +337,15 @@ function main() {
     return
   }
   printArtifacts()
-  console.log('\nDone. Local macOS/Windows builds are unsigned; ./release.sh is the signed path.')
+  if (signing != null) {
+    console.log(
+      '\nDone. Mac builds signed and notarized with the provided Developer ID credentials.'
+    )
+  } else {
+    console.log(
+      '\nDone. Unsigned builds (ad-hoc Mac, unsigned Windows). Drop a Developer ID .p12 + notarization credentials into .signing/release.env (template: .signing/release.env.example) to produce signed, notarized installers.'
+    )
+  }
 }
 
 main()

@@ -35,6 +35,11 @@ function statusLabel(t: TFunction, language: ConcreteLanguage, state: UpdateStat
       return t('about.updateDownloading')
     }
     case 'downloaded':
+      if (state.manualInstall) {
+        return state.version
+          ? t('about.updateDownloadedManualVersion', { version: state.version })
+          : t('about.updateDownloadedManual')
+      }
       return state.version
         ? t('about.updateDownloadedVersion', { version: state.version })
         : t('about.updateDownloaded')
@@ -75,6 +80,12 @@ export function SettingsAboutPage(): React.JSX.Element {
     }
   }
 
+  function handleInstall(): void {
+    window.api.app.quitAndInstall().catch(() => {
+      // Ignore — nothing actionable for the user.
+    })
+  }
+
   function handleOpen(url: string): void {
     window.api.app.openExternal(url).catch(() => {
       // Ignore — nothing actionable for the user.
@@ -107,7 +118,7 @@ export function SettingsAboutPage(): React.JSX.Element {
           {t('about.descriptionPrefix')}{' '}
           <button
             type="button"
-            onClick={() => handleOpen('https://github.com/nicolaslopezj')}
+            onClick={() => handleOpen('https://github.com/Rodgervvv/OpenMail')}
             className="font-medium text-foreground underline-offset-2 hover:underline"
           >
             Nicolás López
@@ -131,7 +142,13 @@ export function SettingsAboutPage(): React.JSX.Element {
           <code className="rounded-md border bg-muted/40 px-2 py-1 font-mono text-xs">
             {info?.version ?? '…'}
           </code>
-          <Button type="button" variant="outline" size="sm" onClick={handleCheck} disabled={isBusy}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={updateState.status === 'downloaded' ? handleInstall : handleCheck}
+            disabled={isBusy}
+          >
             {updateState.status === 'checking' ? (
               <Loader2Icon className="animate-spin" />
             ) : updateState.status === 'downloading' || updateState.status === 'available' ? (
@@ -140,7 +157,9 @@ export function SettingsAboutPage(): React.JSX.Element {
               <RefreshCwIcon />
             )}
             {updateState.status === 'downloaded'
-              ? t('about.checkAgain')
+              ? updateState.manualInstall
+                ? t('about.openDownloadedUpdate')
+                : t('about.checkAgain')
               : t('about.checkForUpdates')}
           </Button>
         </div>

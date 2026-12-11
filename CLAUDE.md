@@ -80,8 +80,12 @@ Cross-build facts worth remembering:
   Electron-ABI prebuild (prebuild-install must run inside the module directory).
 - The Contacts add-on is Objective-C++ and macOS-only; `win.files` in
   `electron-builder.yml` keeps it out of the Windows bundle.
-- Local builds are unsigned: Mac needs `.signing/release.env` (or falls back
-  unsigned), Windows shows the usual SmartScreen prompt without a certificate.
+- Signing is credential-driven: with `.signing/release.env` (template
+  `.signing/release.env.example`) the Mac build is Developer ID signed and
+  notarized; without it both Mac arches are ad-hoc signed with the hardened
+  runtime and the Windows installer stays unsigned (SmartScreen prompt).
+  `build-all.mjs` parses that file itself and verifies every Mac bundle with
+  `codesign --verify --deep --strict` after packaging.
 - The script restores the host's native binaries on exit so `npm run dev` keeps
   working.
 

@@ -81,7 +81,11 @@ Cross-build facts worth remembering:
   `false` makes electron-builder skip copying node_modules entirely.
 - `files` in `electron-builder.yml` excludes `release/**`; without that, earlier
   platforms' artifacts get packed into later asars.
-- Local builds are unsigned; Windows shows the usual SmartScreen prompt.
+- Signing is credential-driven: with `.signing/release.env` (template
+  `.signing/release.env.example`) the Mac build is Developer ID signed and
+  notarized; without it both Mac arches are ad-hoc signed and Windows stays
+  unsigned (SmartScreen prompt). `build-all.mjs` verifies every Mac bundle with
+  `codesign --verify --deep --strict` after packaging.
 - The script restores the host's native binaries (and the Contacts symlink) on
   exit so `npm run dev` keeps working.
 

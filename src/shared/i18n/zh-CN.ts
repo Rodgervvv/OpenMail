@@ -529,6 +529,11 @@ export const zhCN: EnDictionary = {
   'about.updateDownloading': '正在下载更新…',
   'about.updateDownloadedVersion': '版本 {version} 已下载 — 将在退出 OpenMail 时安装。',
   'about.updateDownloaded': '更新已下载 — 将在退出 OpenMail 时安装。',
+  'about.updateDownloadedManualVersion':
+    '版本 {version} 已下载。当前构建未经过代码签名，macOS 无法自动安装 — 请用下载的副本手动替换 OpenMail.app（已在访达中打开更新文件）。',
+  'about.updateDownloadedManual':
+    '更新已下载。当前构建未经过代码签名，macOS 无法自动安装 — 请用下载的副本手动替换 OpenMail.app（已在访达中打开更新文件）。',
+  'about.openDownloadedUpdate': '显示已下载的更新',
   'about.updateErrorWith': '更新出错：{message}',
   'about.updateError': '更新出错。',
 
