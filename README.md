@@ -27,15 +27,23 @@ Other scripts:
 ```bash
 npm run lint         # Biome check
 npm run typecheck    # tsc --noEmit
-npm run build        # electron-vite build
+npm run build        # typecheck + electron-vite build
 npm run dist         # installers for macOS (arm64 + x64) and Windows (x64 + arm64)
-npm run build:mac    # quick unsigned .dmg
+npm run dist:mac     # macOS only
+npm run dist:win     # Windows only (cross-built from macOS)
 ```
 
 Signed, notarized installers come from a Developer ID certificate and Apple
 notarization credentials in `.signing/release.env` (template:
 `.signing/release.env.example`). Without it `npm run dist` still builds every
 installer, with ad-hoc Mac signatures and an unsigned Windows installer.
+
+## Contributing
+
+Bug reports and pull requests are welcome. Start with
+[CONTRIBUTING.md](./CONTRIBUTING.md); maintainers follow
+[MAINTAINING.md](./MAINTAINING.md). Security issues must be reported
+privately — see [SECURITY.md](./SECURITY.md).
 
 ## License
 

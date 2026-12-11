@@ -7,10 +7,10 @@ Electron desktop app (macOS-first) that connects to multiple email accounts over
 - **Shell:** Electron + `electron-vite` + React 19 + TypeScript
 - **UI:** shadcn/ui (New York) + Tailwind CSS v4 + lucide-react icons
 - **Tooling:** Biome 2.x (lint + format) — no ESLint, no Prettier
-- **Email:** IMAP via `imapflow` + `mailparser` (planned — not yet installed)
-- **AI:** Vercel AI SDK (`ai`) with user-configurable provider (Anthropic / OpenAI / Google). **Do not hardcode a single vendor.** (planned)
-- **Storage:** `better-sqlite3` in `app.getPath('userData')` (planned)
-- **Secrets:** Electron `safeStorage` (planned — **never** store credentials in plain text)
+- **Email:** IMAP via `imapflow` + `mailparser`; SMTP via `nodemailer`
+- **AI:** Vercel AI SDK (`ai`) with user-configurable provider (Anthropic / OpenAI / Google). **Do not hardcode a single vendor.**
+- **Storage:** `better-sqlite3` in `app.getPath('userData')`; optional libSQL cloud sync
+- **Secrets:** Electron `safeStorage` — **never** store credentials in plain text
 
 ## Project layout
 
@@ -23,6 +23,12 @@ src/
       assets/  # main.css + base.css (Tailwind v4 + shadcn tokens)
       components/ui/   # shadcn-generated components (do not edit by hand — use `npx shadcn@latest add`)
       lib/utils.ts     # `cn()` helper
+  shared/      # Types + i18n shared by main and renderer
+native/        # mac-contacts-native — Objective-C++ Contacts bridge (macOS only)
+agent/         # Playwright-driven control server for the running app
+scripts/       # build-all.mjs (unified packaging) + before-build.cjs (electron-builder hook)
+site/          # Next.js landing page, deployed to GitHub Pages
+build/         # Icons, entitlements, localized InfoPlist strings (electron-builder buildResources)
 electron.vite.config.ts
 electron-builder.yml
 biome.json
@@ -48,16 +54,15 @@ Import aliases (configured in `tsconfig.web.json` + `electron.vite.config.ts`):
 | script              | purpose                                           |
 | ------------------- | ------------------------------------------------- |
 | `npm run dev`       | Electron + Vite dev with HMR (for the human)      |
-| `npm run lint`      | Biome check on `src` + `agent`                    |
-| `npm run format`    | Biome format on `src` + `agent`                   |
+| `npm run lint`      | Biome check on `src` + `agent` + `scripts`        |
+| `npm run format`    | Biome format on `src` + `agent` + `scripts`       |
 | `npm run check`     | Biome with auto-fix + organize imports            |
 | `npm run typecheck` | Node + web tsc projects                           |
 | `npm run build`     | typecheck + `electron-vite build`                 |
 | `npm run dist`      | unified packaging: macOS (arm64 + x64) + Windows (x64 + arm64) → `release/` |
 | `npm run dist:mac`  | macOS only, both architectures                    |
 | `npm run dist:win`  | Windows only, both architectures (cross-built from macOS) |
-| `npm run build:mac` | quick unsigned `.dmg` via electron-builder       |
-| `./release.sh <version>` | bump version, commit, tag, push, sign, notarize, and publish release |
+| `./release.sh <version>` | bump version, commit, tag, push, sign/notarize, build, and publish the GitHub release |
 | `npm run agent:serve` | build + launch persistent agent-controlled Electron |
 | `npm run agent`     | run the agent CLI (`node agent/cli.mjs`)          |
 
@@ -110,7 +115,9 @@ What it does:
 - runs `npm run typecheck:node`
 - creates the release commit and git tag
 - pushes `main` and the new tag
-- runs the signed/notarized/published macOS release flow
+- sources `.signing/release.env`, then runs `scripts/build-all.mjs --publish`:
+  both Mac architectures + the universal Windows installer, signature and
+  launch checks included, artifacts uploaded to the GitHub release
 
 Prerequisites:
 
