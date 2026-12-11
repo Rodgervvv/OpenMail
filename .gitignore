@@ -25,7 +25,8 @@ release
 *.exe
 
 # Code-signing assets and release env (NEVER commit)
-.signing/
+.signing/*
+!.signing/release.env.example
 
 # Native addon build artifacts
 native/**/build/

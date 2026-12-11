@@ -13,14 +13,26 @@ files:
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md,CLAUDE.md,AGENTS.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
-  - '!agent/**'
-  - '!scripts/**'
+  - '!agent{,/**/*}'
+  - '!scripts{,/**/*}'
   - '!release.sh'
-  - '!.signing/**'
+  - '!.signing{,/**/*}'
+  # The landing page has its own package.json and node_modules; it is not part
+  # of the app (35k files, several hundred MB).
+  - '!site{,/**/*}'
+  # Repo metadata and generated docs never belong in an app bundle. Platform
+  # `files` replaces builder's defaults, so these must be excluded explicitly.
+  - '!.git{,/**/*}'
+  - '!.github{,/**/*}'
+  - '!.claude{,/**/*}'
+  - '!docs{,/**/*}'
+  - '!*.md'
+  - '!**/*.tsbuildinfo'
+  - '!build{,/**/*}'
   # electron-builder only auto-excludes `*-unpacked` dirs from the output
   # directory. Without this, earlier platforms' artifacts (dmg/zip/app) get
   # packed into later asars — Windows arm64 once ballooned to 3.3 GB.
-  - '!release/**'
+  - '!release{,/**/*}'
 asarUnpack:
   - resources/**
 mac:
@@ -71,13 +83,20 @@ win:
     - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md,CLAUDE.md,AGENTS.md}'
     - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
     - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
-    - '!agent/**'
-    - '!scripts/**'
+    - '!agent{,/**/*}'
+    - '!scripts{,/**/*}'
     - '!release.sh'
-    - '!.signing/**'
-    - '!release/**'
-    - '!**/node_modules/@openmail/mac-contacts-native/**'
-    - '!native/**'
+    - '!.signing{,/**/*}'
+    - '!release{,/**/*}'
+    - '!site{,/**/*}'
+    - '!.git{,/**/*}'
+    - '!.github{,/**/*}'
+    - '!.claude{,/**/*}'
+    - '!docs{,/**/*}'
+    - '!*.md'
+    - '!**/*.tsbuildinfo'
+    - '!build{,/**/*}'
+    - '!native{,/**/*}'
   # One universal installer per build (x64 + ARM64 packed together, the
   # installer picks the matching app at install time). `${arch}` expands to
   # nothing for the universal installer, hence no arch suffix in the name.

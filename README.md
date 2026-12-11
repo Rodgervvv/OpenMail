@@ -1,8 +1,8 @@
 # OpenMail
 
-An open-source macOS email client that connects to any IMAP account and uses AI to categorize every message the moment it arrives.
+An open-source email client for macOS and Windows that connects to any IMAP account and uses AI to categorize every message the moment it arrives.
 
-**[GitHub](https://github.com/Rodgervvv/OpenMail)** · **[Download for macOS](https://github.com/Rodgervvv/OpenMail/releases/latest)**
+**[GitHub](https://github.com/Rodgervvv/OpenMail)** · **[Download](https://github.com/Rodgervvv/OpenMail/releases/latest)** — macOS (Apple Silicon + Intel) and Windows (x64 + ARM64)
 
 ## Highlights
 
@@ -31,6 +31,11 @@ npm run build        # electron-vite build
 npm run dist         # installers for macOS (arm64 + x64) and Windows (x64 + arm64)
 npm run build:mac    # quick unsigned .dmg
 ```
+
+Signed, notarized installers come from a Developer ID certificate and Apple
+notarization credentials in `.signing/release.env` (template:
+`.signing/release.env.example`). Without it `npm run dist` still builds every
+installer, with ad-hoc Mac signatures and an unsigned Windows installer.
 
 ## License
 

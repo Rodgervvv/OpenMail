@@ -577,6 +577,11 @@ export const en = {
   'about.updateDownloadedVersion':
     'Version {version} downloaded — it will install when you quit OpenMail.',
   'about.updateDownloaded': 'Update downloaded — it will install when you quit OpenMail.',
+  'about.updateDownloadedManualVersion':
+    'Version {version} downloaded. This build is not code-signed, so macOS cannot install it automatically — replace OpenMail.app with the downloaded copy by hand (see the update file opened in Finder).',
+  'about.updateDownloadedManual':
+    'Update downloaded. This build is not code-signed, so macOS cannot install it automatically — replace OpenMail.app with the downloaded copy by hand (see the update file opened in Finder).',
+  'about.openDownloadedUpdate': 'Show downloaded update',
   'about.updateErrorWith': 'Update error: {message}',
   'about.updateError': 'Update error.',
 
