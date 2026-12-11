@@ -1,17 +1,28 @@
-import type { Account, EmailAddress, EmailDraft, MessageWithBody } from '@shared/settings'
+import type {
+  Account,
+  AiRewriteMode,
+  EmailAddress,
+  EmailDraft,
+  MessageWithBody
+} from '@shared/settings'
 import {
   BoldIcon,
+  BriefcaseIcon,
   ItalicIcon,
   Link2Icon,
   ListIcon,
   ListOrderedIcon,
   Loader2Icon,
+  PenLineIcon,
   SendIcon,
+  ShrinkIcon,
   SparklesIcon,
   UnderlineIcon,
+  WandSparklesIcon,
   XIcon
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 
 import { AddressInput } from '@/components/address-input'
 import { Button } from '@/components/ui/button'
@@ -32,7 +43,7 @@ import {
   SelectValue
 } from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { ipcErrorMessage } from '@/lib/ipc-error'
+import { type TFunction, useI18n } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 export type ComposeMode = 'new' | 'reply' | 'replyAll' | 'forward'
@@ -95,25 +106,25 @@ function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;')
 }
 
-function attributionLine(source: MessageWithBody): string {
+function attributionLine(t: TFunction, source: MessageWithBody): string {
   const when = new Date(source.date).toLocaleString()
   const who = source.from
     ? source.from.name
       ? `${source.from.name} <${source.from.address}>`
       : source.from.address
-    : '(unknown sender)'
-  return `On ${when}, ${who} wrote:`
+    : t('inbox.unknownSender')
+  return t('compose.attribution', { date: when, who })
 }
 
-function buildQuotedHtml(source: MessageWithBody): string {
-  const attr = escapeHtml(attributionLine(source))
+function buildQuotedHtml(t: TFunction, source: MessageWithBody): string {
+  const attr = escapeHtml(attributionLine(t, source))
   const body = source.bodyHtml
     ? source.bodyHtml
     : source.bodyText
       ? `<pre style="font-family:inherit;white-space:pre-wrap;margin:0">${escapeHtml(source.bodyText)}</pre>`
       : ''
   return (
-    `<br><br><div class="gmail_quote" data-mailsamurai-quote="reply">` +
+    `<br><br><div class="gmail_quote" data-openmail-quote="reply">` +
     `<div dir="ltr" class="gmail_attr">${attr}</div>` +
     `<blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">${body}</blockquote>` +
     `</div>`
@@ -148,6 +159,7 @@ export function ComposeDialog({
   defaultAccountId,
   initialAiPromptOpen = false
 }: Props): React.JSX.Element {
+  const { t, errorMessage } = useI18n()
   const editorRef = useRef<HTMLDivElement | null>(null)
   const [accountId, setAccountId] = useState<string>(defaultAccountId ?? accounts[0]?.id ?? '')
   const [toInput, setToInput] = useState('')
@@ -159,7 +171,13 @@ export function ComposeDialog({
   const [aiPromptOpen, setAiPromptOpen] = useState(false)
   const [aiPrompt, setAiPrompt] = useState('')
   const [aiGenerating, setAiGenerating] = useState(false)
+  const [rewriting, setRewriting] = useState(false)
+  const [rewriteFeatureOn, setRewriteFeatureOn] = useState(false)
   const [aiError, setAiError] = useState<string | null>(null)
+
+  useEffect(() => {
+    window.api.settings.get().then((s) => setRewriteFeatureOn(s.aiFeatures.rewrite))
+  }, [])
 
   const account = useMemo(() => accounts.find((a) => a.id === accountId), [accounts, accountId])
 
@@ -174,6 +192,7 @@ export function ComposeDialog({
     setAiPromptOpen(initialAiPromptOpen)
     setAiPrompt('')
     setAiGenerating(false)
+    setRewriting(false)
     setAiError(null)
 
     let cancelled = false
@@ -218,17 +237,17 @@ export function ComposeDialog({
       setSubject(prefixSubject(source.subject, 'Fwd'))
       withEditor((el) => {
         el.innerHTML =
-          `<br><br><div data-mailsamurai-quote="forward">` +
-          `<div>---------- Forwarded message ---------</div>` +
-          `<div>From: ${escapeHtml(
+          `<br><br><div data-openmail-quote="forward">` +
+          `<div>${escapeHtml(t('compose.forwardedMessage'))}</div>` +
+          `<div>${escapeHtml(t('compose.forwardFrom'))}: ${escapeHtml(
             source.from
               ? source.from.name
                 ? `${source.from.name} <${source.from.address}>`
                 : source.from.address
               : ''
           )}</div>` +
-          `<div>Date: ${escapeHtml(new Date(source.date).toLocaleString())}</div>` +
-          `<div>Subject: ${escapeHtml(source.subject ?? '')}</div><br>` +
+          `<div>${escapeHtml(t('compose.forwardDate'))}: ${escapeHtml(new Date(source.date).toLocaleString())}</div>` +
+          `<div>${escapeHtml(t('compose.forwardSubject'))}: ${escapeHtml(source.subject ?? '')}</div><br>` +
           (source.bodyHtml ??
             (source.bodyText
               ? `<pre style="font-family:inherit;white-space:pre-wrap;margin:0">${escapeHtml(source.bodyText)}</pre>`
@@ -257,7 +276,7 @@ export function ComposeDialog({
     setShowCc(cc.length > 0)
     setSubject(prefixSubject(source.subject, 'Re'))
     withEditor((el) => {
-      el.innerHTML = buildQuotedHtml(source)
+      el.innerHTML = buildQuotedHtml(t, source)
       // Caret at the very top so the user can start typing above the quote.
       const range = document.createRange()
       range.setStart(el, 0)
@@ -269,7 +288,7 @@ export function ComposeDialog({
     return () => {
       cancelled = true
     }
-  }, [open, mode, source, accounts, defaultAccountId, initialAiPromptOpen])
+  }, [open, mode, source, accounts, defaultAccountId, initialAiPromptOpen, t])
 
   // Focus the first empty relevant field when the dialog opens.
   useEffect(() => {
@@ -296,9 +315,65 @@ export function ComposeDialog({
   }
 
   function insertLink(): void {
-    const url = window.prompt('Link URL', 'https://')
+    const url = window.prompt(t('compose.linkUrlPrompt'), 'https://')
     if (!url) return
     exec('createLink', url)
+  }
+
+  // --- AI proofread / rewrite of the current selection ----------------------
+  // Capture the selection range up front: focusing the toolbar or awaiting
+  // the model would lose it. On success the replacement is inserted over the
+  // same range.
+  function captureSelection(): { text: string; range: Range } | null {
+    const el = editorRef.current
+    const sel = window.getSelection()
+    if (!el || !sel || sel.rangeCount === 0 || sel.isCollapsed) return null
+    const range = sel.getRangeAt(0)
+    if (!el.contains(range.commonAncestorContainer)) return null
+    const text = range.toString()
+    if (!text.trim()) return null
+    return { text, range: range.cloneRange() }
+  }
+
+  async function handleRewrite(mode: AiRewriteMode): Promise<void> {
+    const el = editorRef.current
+    if (!el) return
+    const selection = captureSelection()
+    if (!selection) {
+      toast(t('compose.selectTextFirst'))
+      return
+    }
+    setRewriting(true)
+    setAiError(null)
+    try {
+      // Everything the user wrote is context for tone; the selection-wrapped
+      // part is what actually gets replaced.
+      const quoteEl = el.querySelector(':scope > [data-openmail-quote]') as HTMLElement | null
+      const context = quoteEl ? extractTextBeforeQuote(el, quoteEl) : el.innerText.trim()
+      const result = await window.api.ai.rewrite({
+        mode,
+        text: selection.text,
+        context: context === selection.text ? undefined : context
+      })
+      if (!result.text.trim()) return
+      const range = selection.range
+      range.deleteContents()
+      // Insert as plain text so the model's output can't inject markup or
+      // links into the message body.
+      const node = document.createTextNode(result.text)
+      range.insertNode(node)
+      // Put the caret after the inserted text.
+      const after = range.cloneRange()
+      after.setStartAfter(node)
+      after.collapse(true)
+      const sel = window.getSelection()
+      sel?.removeAllRanges()
+      sel?.addRange(after)
+    } catch (err) {
+      setAiError(errorMessage(err))
+    } finally {
+      setRewriting(false)
+    }
   }
 
   /**
@@ -321,7 +396,7 @@ export function ComposeDialog({
     const el = editorRef.current
     if (!el) return
     if (!account) {
-      setAiError('Pick an account to send from.')
+      setAiError(t('compose.pickAccount'))
       return
     }
     setAiGenerating(true)
@@ -331,7 +406,7 @@ export function ComposeDialog({
     // otherwise the model "sees" the original message twice and tends to
     // parrot it back. Restrict to direct children so nested quotes inside
     // the source body (e.g. forwarding a previous reply) don't get matched.
-    const quoteEl = el.querySelector(':scope > [data-mailsamurai-quote]') as HTMLElement | null
+    const quoteEl = el.querySelector(':scope > [data-openmail-quote]') as HTMLElement | null
     const existingText = quoteEl ? extractTextBeforeQuote(el, quoteEl) : el.innerText.trim()
 
     try {
@@ -363,7 +438,7 @@ export function ComposeDialog({
       setAiPromptOpen(false)
       setAiPrompt('')
     } catch (err) {
-      setAiError(ipcErrorMessage(err))
+      setAiError(errorMessage(err))
     } finally {
       setAiGenerating(false)
     }
@@ -372,13 +447,13 @@ export function ComposeDialog({
   async function handleSend(event: React.FormEvent): Promise<void> {
     event.preventDefault()
     if (!account) {
-      setError('Pick an account to send from.')
+      setError(t('compose.pickAccount'))
       return
     }
     const to = parseAddresses(toInput)
     const cc = parseAddresses(ccInput)
     if (to.length === 0) {
-      setError('Add at least one recipient.')
+      setError(t('compose.addRecipient'))
       return
     }
     const html = editorRef.current?.innerHTML ?? ''
@@ -400,7 +475,7 @@ export function ComposeDialog({
       await window.api.messages.send(draft)
       onOpenChange(false)
     } catch (err) {
-      setError(ipcErrorMessage(err))
+      setError(errorMessage(err))
       setSending(false)
     }
   }
@@ -414,12 +489,12 @@ export function ComposeDialog({
 
   const titleLabel =
     mode === 'reply'
-      ? 'Reply'
+      ? t('compose.titleReply')
       : mode === 'replyAll'
-        ? 'Reply All'
+        ? t('compose.titleReplyAll')
         : mode === 'forward'
-          ? 'Forward'
-          : 'New Message'
+          ? t('compose.titleForward')
+          : t('compose.titleNew')
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -434,7 +509,7 @@ export function ComposeDialog({
 
           <div className="shrink-0 space-y-0 border-b">
             {accounts.length > 1 && (
-              <ComposeRow label="From">
+              <ComposeRow label={t('compose.from')}>
                 <Select value={accountId} onValueChange={(v) => setAccountId(v)} disabled={sending}>
                   <SelectTrigger
                     size="sm"
@@ -453,7 +528,7 @@ export function ComposeDialog({
               </ComposeRow>
             )}
             <ComposeRow
-              label="To"
+              label={t('compose.to')}
               trailing={
                 !showCc && (
                   <button
@@ -461,7 +536,7 @@ export function ComposeDialog({
                     onClick={() => setShowCc(true)}
                     className="text-xs text-muted-foreground hover:text-foreground"
                   >
-                    Cc
+                    {t('compose.cc')}
                   </button>
                 )
               }
@@ -472,56 +547,66 @@ export function ComposeDialog({
                 onChange={setToInput}
                 accountId={accountId || undefined}
                 disabled={sending}
-                placeholder="name@example.com"
+                placeholder={t('compose.addressPlaceholder')}
                 className="h-7 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0"
               />
             </ComposeRow>
             {showCc && (
-              <ComposeRow label="Cc">
+              <ComposeRow label={t('compose.cc')}>
                 <AddressInput
                   value={ccInput}
                   onChange={setCcInput}
                   accountId={accountId || undefined}
                   disabled={sending}
-                  placeholder="name@example.com"
+                  placeholder={t('compose.addressPlaceholder')}
                   className="h-7 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0"
                 />
               </ComposeRow>
             )}
-            <ComposeRow label="Subject">
+            <ComposeRow label={t('compose.subject')}>
               <Input
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 disabled={sending}
-                placeholder="Subject"
+                placeholder={t('compose.subjectPlaceholder')}
                 className="h-7 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0"
               />
             </ComposeRow>
           </div>
 
           <div className="flex shrink-0 items-center gap-1 border-b px-3 py-1.5">
-            <FormatButton label="Bold" hotkey="⌘B" onClick={() => exec('bold')}>
+            <FormatButton label={t('compose.bold')} hotkey="⌘B" onClick={() => exec('bold')}>
               <BoldIcon className="size-4" />
             </FormatButton>
-            <FormatButton label="Italic" hotkey="⌘I" onClick={() => exec('italic')}>
+            <FormatButton label={t('compose.italic')} hotkey="⌘I" onClick={() => exec('italic')}>
               <ItalicIcon className="size-4" />
             </FormatButton>
-            <FormatButton label="Underline" hotkey="⌘U" onClick={() => exec('underline')}>
+            <FormatButton
+              label={t('compose.underline')}
+              hotkey="⌘U"
+              onClick={() => exec('underline')}
+            >
               <UnderlineIcon className="size-4" />
             </FormatButton>
             <span className="mx-1 h-4 w-px bg-border" />
-            <FormatButton label="Bulleted list" onClick={() => exec('insertUnorderedList')}>
+            <FormatButton
+              label={t('compose.bulletedList')}
+              onClick={() => exec('insertUnorderedList')}
+            >
               <ListIcon className="size-4" />
             </FormatButton>
-            <FormatButton label="Numbered list" onClick={() => exec('insertOrderedList')}>
+            <FormatButton
+              label={t('compose.numberedList')}
+              onClick={() => exec('insertOrderedList')}
+            >
               <ListOrderedIcon className="size-4" />
             </FormatButton>
-            <FormatButton label="Insert link" onClick={insertLink}>
+            <FormatButton label={t('compose.insertLink')} onClick={insertLink}>
               <Link2Icon className="size-4" />
             </FormatButton>
             <span className="mx-1 h-4 w-px bg-border" />
             <FormatButton
-              label="Draft with AI"
+              label={t('compose.draftWithAi')}
               onClick={() => {
                 setAiPromptOpen((v) => !v)
                 setAiError(null)
@@ -529,6 +614,47 @@ export function ComposeDialog({
             >
               <SparklesIcon className={cn('size-4', aiPromptOpen && 'text-primary')} />
             </FormatButton>
+            {rewriteFeatureOn && (
+              <>
+                <span className="mx-1 h-4 w-px bg-border" />
+                <FormatButton
+                  label={rewriting ? t('compose.rewriting') : t('compose.proofread')}
+                  onClick={() => {
+                    if (!rewriting) handleRewrite('proofread')
+                  }}
+                >
+                  {rewriting ? (
+                    <Loader2Icon className="size-4 animate-spin" />
+                  ) : (
+                    <PenLineIcon className="size-4" />
+                  )}
+                </FormatButton>
+                <FormatButton
+                  label={rewriting ? t('compose.rewriting') : t('compose.rewrite')}
+                  onClick={() => {
+                    if (!rewriting) handleRewrite('rewrite')
+                  }}
+                >
+                  <WandSparklesIcon className="size-4" />
+                </FormatButton>
+                <FormatButton
+                  label={t('compose.makeShorter')}
+                  onClick={() => {
+                    if (!rewriting) handleRewrite('shorter')
+                  }}
+                >
+                  <ShrinkIcon className="size-4" />
+                </FormatButton>
+                <FormatButton
+                  label={t('compose.makeFormal')}
+                  onClick={() => {
+                    if (!rewriting) handleRewrite('formal')
+                  }}
+                >
+                  <BriefcaseIcon className="size-4" />
+                </FormatButton>
+              </>
+            )}
           </div>
 
           {aiPromptOpen && (
@@ -552,21 +678,19 @@ export function ComposeDialog({
                   }}
                   disabled={aiGenerating}
                   placeholder={
-                    mode === 'new'
-                      ? 'Describe the email you want to write…'
-                      : 'How should I reply? (e.g. "accept and propose Tuesday at 3pm")'
+                    mode === 'new' ? t('compose.aiPromptNew') : t('compose.aiPromptReply')
                   }
                   className="h-8 bg-background"
                 />
                 <Button type="button" size="sm" onClick={handleAiGenerate} disabled={aiGenerating}>
                   {aiGenerating ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />}
-                  {aiGenerating ? 'Generating…' : 'Generate'}
+                  {aiGenerating ? t('compose.generating') : t('compose.generate')}
                 </Button>
                 <button
                   type="button"
                   onClick={() => setAiPromptOpen(false)}
                   disabled={aiGenerating}
-                  aria-label="Close AI prompt"
+                  aria-label={t('compose.closeAiPrompt')}
                   className="flex h-8 w-8 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                 >
                   <XIcon className="size-4" />
@@ -577,13 +701,14 @@ export function ComposeDialog({
           )}
 
           {/* biome-ignore lint/a11y/useSemanticElements: contentEditable rich-text body */}
+          {/* biome-ignore lint/a11y/useFocusableInteractive: contentEditable div is a textbox by design */}
           <div
             ref={editorRef}
             contentEditable={!sending}
             suppressContentEditableWarning
             role="textbox"
             aria-multiline="true"
-            aria-label="Message body"
+            aria-label={t('compose.messageBodyAria')}
             className={cn(
               'min-h-0 flex-1 overflow-auto px-6 py-4 text-sm leading-6 outline-none',
               sending && 'opacity-60'
@@ -601,12 +726,12 @@ export function ComposeDialog({
             <div className="flex items-center gap-2">
               <DialogClose asChild>
                 <Button type="button" variant="outline" disabled={sending}>
-                  Cancel
+                  {t('common.cancel')}
                 </Button>
               </DialogClose>
               <Button type="submit" disabled={sending || !account}>
                 {sending ? <Loader2Icon className="animate-spin" /> : <SendIcon />}
-                {sending ? 'Sending…' : 'Send'}
+                {sending ? t('compose.sending') : t('compose.send')}
               </Button>
             </div>
           </div>

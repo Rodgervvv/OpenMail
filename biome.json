@@ -9,6 +9,7 @@
     "includes": [
       "src/**/*.{ts,tsx,js,jsx,json}",
       "e2e/**/*.{ts,tsx,js,jsx,json}",
+      "scripts/**/*.{js,mjs,cjs}",
       "*.{ts,tsx,js,json,mjs,cjs}",
       "!e2e/.artifacts/**"
     ],

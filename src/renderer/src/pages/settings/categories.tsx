@@ -25,7 +25,7 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { ALL_CATEGORY_ICONS, categoryIconComponent } from '@/lib/category-icon'
-import { ipcErrorMessage } from '@/lib/ipc-error'
+import { type TFunction, useI18n, useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 function IconPicker({
@@ -37,6 +37,7 @@ function IconPicker({
   onChange: (name: string) => void
   ariaLabel?: string
 }): React.JSX.Element {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const Current = categoryIconComponent(value)
@@ -60,7 +61,7 @@ function IconPicker({
           type="button"
           variant="outline"
           size="icon"
-          aria-label={ariaLabel ?? 'Pick icon'}
+          aria-label={ariaLabel ?? t('categories.iconPick')}
           className="shrink-0"
         >
           <Current className="size-4" />
@@ -68,7 +69,7 @@ function IconPicker({
       </PopoverTrigger>
       <PopoverContent className="w-80 p-2" align="start">
         <Input
-          placeholder="Search icons…"
+          placeholder={t('categories.iconSearch')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           className="mb-2 h-8"
@@ -98,11 +99,13 @@ function IconPicker({
           })}
         </div>
         {filtered.length === 0 && (
-          <p className="p-2 text-center text-xs text-muted-foreground">No icons match.</p>
+          <p className="p-2 text-center text-xs text-muted-foreground">
+            {t('categories.iconNone')}
+          </p>
         )}
         {filtered.length > 400 && (
           <p className="mt-1 text-xs text-muted-foreground">
-            Showing first 400 of {filtered.length}. Keep typing to narrow.
+            {t('categories.iconLimit', { total: filtered.length })}
           </p>
         )}
       </PopoverContent>
@@ -112,6 +115,7 @@ function IconPicker({
 
 function AutoTextarea(props: React.ComponentProps<typeof Textarea>): React.JSX.Element {
   const ref = useRef<HTMLTextAreaElement>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure whenever the controlled value changes
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
@@ -186,18 +190,23 @@ function actionParamMissing(action: CategoryAction): boolean {
   return false
 }
 
-function actionHint(kind: CategoryActionKind): string {
-  return CATEGORY_ACTIONS.find((a) => a.value === kind)?.hint ?? ''
+function actionHint(t: TFunction, kind: CategoryActionKind): string {
+  const entry = CATEGORY_ACTIONS.find((a) => a.value === kind)
+  return entry ? t(entry.hintKey) : ''
 }
 
-function actionSummary(action: CategoryAction): string {
-  const base = CATEGORY_ACTIONS.find((a) => a.value === action.kind)?.label ?? ''
-  if (action.kind === 'moveToFolder') return action.folder ? `Move to "${action.folder}"` : base
-  if (action.kind === 'runCommand') return action.command ? `Run: ${action.command}` : base
+function actionSummary(t: TFunction, action: CategoryAction): string {
+  const entry = CATEGORY_ACTIONS.find((a) => a.value === action.kind)
+  const base = entry ? t(entry.labelKey) : ''
+  if (action.kind === 'moveToFolder')
+    return action.folder ? t('categories.moveSummary', { folder: action.folder }) : base
+  if (action.kind === 'runCommand')
+    return action.command ? t('categories.runSummary', { command: action.command }) : base
   return base
 }
 
 export function SettingsCategoriesPage(): React.JSX.Element {
+  const { t, errorMessage } = useI18n()
   const [settings, setSettings] = useState<UiSettings | null>(null)
   const [drafts, setDrafts] = useState<DraftCategory[]>([])
   const [allowUncategorized, setAllowUncategorized] = useState(true)
@@ -340,7 +349,7 @@ export function SettingsCategoriesPage(): React.JSX.Element {
       setSavedFlash(true)
       setTimeout(() => setSavedFlash(false), 1500)
     } catch (err) {
-      setSaveError(ipcErrorMessage(err))
+      setSaveError(errorMessage(err))
       setSaveState('error')
     }
   }
@@ -348,17 +357,14 @@ export function SettingsCategoriesPage(): React.JSX.Element {
   return (
     <section className="space-y-6">
       <div>
-        <h2 className="text-base font-semibold">Categories</h2>
-        <p className="text-sm text-muted-foreground">
-          Mail Samurai sorts incoming messages into these buckets. Each category has a name and
-          free-form instructions the AI uses to decide whether a message belongs in it.
-        </p>
+        <h2 className="text-base font-semibold">{t('categories.title')}</h2>
+        <p className="text-sm text-muted-foreground">{t('categories.description')}</p>
       </div>
 
       <div className="space-y-4">
         {drafts.length === 0 && (
           <p className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-            No categories yet. Add one to get started.
+            {t('categories.empty')}
           </p>
         )}
 
@@ -370,7 +376,7 @@ export function SettingsCategoriesPage(): React.JSX.Element {
                 <IconPicker
                   value={category.icon}
                   onChange={(name) => updateDraft(category.id, { icon: name })}
-                  ariaLabel="Change icon"
+                  ariaLabel={t('categories.iconChange')}
                 />
                 <button
                   type="button"
@@ -380,11 +386,13 @@ export function SettingsCategoriesPage(): React.JSX.Element {
                 >
                   <span className="flex-1 truncate text-sm font-medium">
                     {category.name.trim() || (
-                      <span className="text-muted-foreground italic">Untitled category</span>
+                      <span className="text-muted-foreground italic">
+                        {t('categories.untitled')}
+                      </span>
                     )}
                   </span>
                   <span className="hidden truncate text-xs text-muted-foreground sm:inline">
-                    {actionSummary(category.action)}
+                    {actionSummary(t, category.action)}
                   </span>
                   <ChevronDownIcon
                     className={cn(
@@ -398,7 +406,7 @@ export function SettingsCategoriesPage(): React.JSX.Element {
                   variant="ghost"
                   size="icon"
                   onClick={() => removeDraft(category.id)}
-                  aria-label="Remove category"
+                  aria-label={t('categories.remove')}
                   className="text-muted-foreground hover:text-destructive"
                 >
                   <Trash2Icon className="size-4" />
@@ -409,10 +417,10 @@ export function SettingsCategoriesPage(): React.JSX.Element {
                 <div className="space-y-4 border-t p-4">
                   <div className="grid gap-4 md:grid-cols-2">
                     <div className="space-y-2">
-                      <Label htmlFor={`cat-name-${category.id}`}>Name</Label>
+                      <Label htmlFor={`cat-name-${category.id}`}>{t('categories.name')}</Label>
                       <Input
                         id={`cat-name-${category.id}`}
-                        placeholder="e.g. Receipts"
+                        placeholder={t('categories.namePlaceholder')}
                         value={category.name}
                         onChange={(e) => updateDraft(category.id, { name: e.target.value })}
                         autoFocus={index === drafts.length - 1 && category.name === ''}
@@ -420,7 +428,9 @@ export function SettingsCategoriesPage(): React.JSX.Element {
                     </div>
 
                     <div className="space-y-2">
-                      <Label htmlFor={`cat-action-${category.id}`}>When a message matches</Label>
+                      <Label htmlFor={`cat-action-${category.id}`}>
+                        {t('categories.whenMatches')}
+                      </Label>
                       <Select
                         value={category.action.kind}
                         onValueChange={(v) => setActionKind(category.id, v as CategoryActionKind)}
@@ -431,23 +441,23 @@ export function SettingsCategoriesPage(): React.JSX.Element {
                         <SelectContent>
                           {CATEGORY_ACTIONS.map((a) => (
                             <SelectItem key={a.value} value={a.value}>
-                              {a.label}
+                              {t(a.labelKey)}
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
                       <p className="text-xs text-muted-foreground">
-                        {actionHint(category.action.kind)}
+                        {actionHint(t, category.action.kind)}
                       </p>
 
                       {category.action.kind === 'moveToFolder' && (
                         <div className="space-y-1 pt-1">
                           <Label htmlFor={`cat-folder-${category.id}`} className="text-xs">
-                            Folder name
+                            {t('categories.folderName')}
                           </Label>
                           <Input
                             id={`cat-folder-${category.id}`}
-                            placeholder="e.g. Receipts or Archive/2026"
+                            placeholder={t('categories.folderPlaceholder')}
                             value={category.action.folder}
                             onChange={(e) => setActionFolder(category.id, e.target.value)}
                           />
@@ -457,11 +467,11 @@ export function SettingsCategoriesPage(): React.JSX.Element {
                       {category.action.kind === 'runCommand' && (
                         <div className="space-y-1 pt-1">
                           <Label htmlFor={`cat-cmd-${category.id}`} className="text-xs">
-                            Command
+                            {t('categories.command')}
                           </Label>
                           <Input
                             id={`cat-cmd-${category.id}`}
-                            placeholder="e.g. /usr/local/bin/notify {{subject}}"
+                            placeholder={t('categories.commandPlaceholder')}
                             value={category.action.command}
                             onChange={(e) => setActionCommand(category.id, e.target.value)}
                             spellCheck={false}
@@ -473,10 +483,12 @@ export function SettingsCategoriesPage(): React.JSX.Element {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor={`cat-instr-${category.id}`}>Instructions</Label>
+                    <Label htmlFor={`cat-instr-${category.id}`}>
+                      {t('categories.instructions')}
+                    </Label>
                     <AutoTextarea
                       id={`cat-instr-${category.id}`}
-                      placeholder="Describe which messages belong in this category. The AI reads this to decide."
+                      placeholder={t('categories.instructionsPlaceholder')}
                       value={category.instructions}
                       onChange={(e) => updateDraft(category.id, { instructions: e.target.value })}
                       rows={3}
@@ -486,7 +498,9 @@ export function SettingsCategoriesPage(): React.JSX.Element {
 
                   <div className="grid gap-4 md:grid-cols-2">
                     <div className="space-y-2">
-                      <Label htmlFor={`cat-count-${category.id}`}>Sidebar badge shows</Label>
+                      <Label htmlFor={`cat-count-${category.id}`}>
+                        {t('categories.badgeShows')}
+                      </Label>
                       <Select
                         value={category.countMode}
                         onValueChange={(v) =>
@@ -499,13 +513,18 @@ export function SettingsCategoriesPage(): React.JSX.Element {
                         <SelectContent>
                           {CATEGORY_COUNT_MODES.map((m) => (
                             <SelectItem key={m.value} value={m.value}>
-                              {m.label}
+                              {t(m.labelKey)}
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
                       <p className="text-xs text-muted-foreground">
-                        {CATEGORY_COUNT_MODES.find((m) => m.value === category.countMode)?.hint}
+                        {(() => {
+                          const mode = CATEGORY_COUNT_MODES.find(
+                            (m) => m.value === category.countMode
+                          )
+                          return mode ? t(mode.hintKey) : null
+                        })()}
                       </p>
                     </div>
                   </div>
@@ -517,16 +536,14 @@ export function SettingsCategoriesPage(): React.JSX.Element {
 
         <Button type="button" variant="outline" onClick={addDraft}>
           <PlusIcon />
-          Add category
+          {t('categories.add')}
         </Button>
       </div>
 
       <div className="space-y-3 rounded-md border p-4">
         <div>
-          <h3 className="text-sm font-semibold">When a message matches no category</h3>
-          <p className="text-xs text-muted-foreground">
-            Fallback action for incoming mail that doesn't fit any of the categories above.
-          </p>
+          <h3 className="text-sm font-semibold">{t('categories.fallbackTitle')}</h3>
+          <p className="text-xs text-muted-foreground">{t('categories.fallbackDescription')}</p>
         </div>
 
         <Label htmlFor="allow-uncategorized" className="flex cursor-pointer items-start gap-3">
@@ -538,16 +555,15 @@ export function SettingsCategoriesPage(): React.JSX.Element {
             className="mt-0.5 size-4 rounded border-input"
           />
           <span className="space-y-0.5">
-            <span className="block text-sm font-medium">Allow category none</span>
+            <span className="block text-sm font-medium">{t('categories.allowNone')}</span>
             <span className="block text-xs font-normal text-muted-foreground">
-              Enabled by default. If you turn this off, the AI must always choose one of your
-              categories and can’t leave the message as uncategorized.
+              {t('categories.allowNoneHint')}
             </span>
           </span>
         </Label>
 
         <div className="space-y-2">
-          <Label htmlFor="uncategorized-action">Action</Label>
+          <Label htmlFor="uncategorized-action">{t('categories.actionLabel')}</Label>
           <Select
             value={uncategorized.kind}
             onValueChange={(v) =>
@@ -560,21 +576,21 @@ export function SettingsCategoriesPage(): React.JSX.Element {
             <SelectContent>
               {CATEGORY_ACTIONS.map((a) => (
                 <SelectItem key={a.value} value={a.value}>
-                  {a.label}
+                  {t(a.labelKey)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">{actionHint(uncategorized.kind)}</p>
+          <p className="text-xs text-muted-foreground">{actionHint(t, uncategorized.kind)}</p>
 
           {uncategorized.kind === 'moveToFolder' && (
             <div className="space-y-1 pt-1">
               <Label htmlFor="uncategorized-folder" className="text-xs">
-                Folder name
+                {t('categories.folderName')}
               </Label>
               <Input
                 id="uncategorized-folder"
-                placeholder="e.g. Unsorted"
+                placeholder={t('categories.unsortedPlaceholder')}
                 value={uncategorized.folder}
                 onChange={(e) => setUncategorized({ kind: 'moveToFolder', folder: e.target.value })}
               />
@@ -584,11 +600,11 @@ export function SettingsCategoriesPage(): React.JSX.Element {
           {uncategorized.kind === 'runCommand' && (
             <div className="space-y-1 pt-1">
               <Label htmlFor="uncategorized-cmd" className="text-xs">
-                Command
+                {t('categories.command')}
               </Label>
               <Input
                 id="uncategorized-cmd"
-                placeholder="e.g. /usr/local/bin/notify {{subject}}"
+                placeholder={t('categories.commandPlaceholder')}
                 value={uncategorized.command}
                 onChange={(e) => setUncategorized({ kind: 'runCommand', command: e.target.value })}
                 spellCheck={false}
@@ -599,7 +615,7 @@ export function SettingsCategoriesPage(): React.JSX.Element {
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="uncategorized-count">Sidebar badge shows</Label>
+          <Label htmlFor="uncategorized-count">{t('categories.badgeShows')}</Label>
           <Select
             value={uncategorizedCountMode}
             onValueChange={(v) => setUncategorizedCountMode(v as CategoryCountMode)}
@@ -610,13 +626,16 @@ export function SettingsCategoriesPage(): React.JSX.Element {
             <SelectContent>
               {CATEGORY_COUNT_MODES.map((m) => (
                 <SelectItem key={m.value} value={m.value}>
-                  {m.label}
+                  {t(m.labelKey)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
           <p className="text-xs text-muted-foreground">
-            {CATEGORY_COUNT_MODES.find((m) => m.value === uncategorizedCountMode)?.hint}
+            {(() => {
+              const mode = CATEGORY_COUNT_MODES.find((m) => m.value === uncategorizedCountMode)
+              return mode ? t(mode.hintKey) : null
+            })()}
           </p>
         </div>
       </div>
@@ -624,20 +643,18 @@ export function SettingsCategoriesPage(): React.JSX.Element {
       <div className="flex items-center gap-3 pt-2">
         <Button onClick={handleSave} disabled={!canSave || saveState === 'loading'}>
           {saveState === 'loading' && <Loader2Icon className="animate-spin" />}
-          Save
+          {t('common.save')}
         </Button>
         {hasEmptyName && (
-          <span className="text-xs text-destructive">Each category needs a name.</span>
+          <span className="text-xs text-destructive">{t('categories.nameRequired')}</span>
         )}
         {!hasEmptyName && hasMissingActionParam && (
-          <span className="text-xs text-destructive">
-            Fill in the folder or command for each action.
-          </span>
+          <span className="text-xs text-destructive">{t('categories.paramRequired')}</span>
         )}
         {savedFlash && (
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
             <CheckIcon className="size-3.5" />
-            Saved
+            {t('common.saved')}
           </span>
         )}
         {saveError && <span className="text-xs text-destructive">{saveError}</span>}

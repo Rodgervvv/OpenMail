@@ -1,12 +1,6 @@
-import { createGoogleGenerativeAI } from '@ai-sdk/google'
-import { createOpenAI } from '@ai-sdk/openai'
-import { generateText } from 'ai'
-import type {
-  AiProvider,
-  AiReplyPreferences,
-  EmailAddress,
-  MessageWithBody
-} from '../shared/settings'
+import { generateText, type LanguageModel } from 'ai'
+import type { AiReplyPreferences, EmailAddress, MessageWithBody } from '../shared/settings'
+import { recordAiUsage } from './settings-store'
 
 export type DraftReplyInput = {
   /** The message being replied to / forwarded. `null` = compose from scratch. */
@@ -26,14 +20,7 @@ export type DraftReplyInput = {
   preferences?: AiReplyPreferences
 }
 
-export async function draftReply(
-  input: DraftReplyInput,
-  provider: AiProvider,
-  modelId: string,
-  apiKey: string
-): Promise<string> {
-  const model = buildModel(provider, modelId, apiKey)
-
+export async function draftReply(input: DraftReplyInput, model: LanguageModel): Promise<string> {
   const sourceBlock = input.source
     ? `Original message being ${input.mode === 'forward' ? 'forwarded' : 'replied to'}:
 From: ${formatSender(input.source)}
@@ -88,22 +75,15 @@ ${input.userPrompt.trim() || '(no extra instruction — use your judgement)'}
 
 Write the email body now.`
 
-  const { text } = await generateText({
+  const { text, usage } = await generateText({
     model,
     system,
-    prompt
+    prompt,
+    maxOutputTokens: 2000
   })
+  recordAiUsage('draft', usage).catch(() => {})
 
   return text.trim()
-}
-
-function buildModel(provider: AiProvider, modelId: string, apiKey: string) {
-  switch (provider) {
-    case 'openai':
-      return createOpenAI({ apiKey })(modelId)
-    case 'google':
-      return createGoogleGenerativeAI({ apiKey })(modelId)
-  }
 }
 
 function formatSender(message: MessageWithBody): string {

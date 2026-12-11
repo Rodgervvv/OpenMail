@@ -1,5 +1,5 @@
 {
-  "name": "@mail-samurai/mac-contacts-native",
+  "name": "@openmail/mac-contacts-native",
   "version": "1.0.0",
   "private": true,
   "main": "index.js",

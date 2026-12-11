@@ -1,7 +1,11 @@
-appId: com.nicolaslopezj.mail-samurai
-productName: Mail Samurai
+appId: com.rodgervvv.openmail
+productName: OpenMail
 directories:
   buildResources: build
+  output: release
+# Win32 cross-build: swap better-sqlite3 for the win32 prebuild and skip
+# electron-builder's own rebuild (node-gyp can't cross-compile to Windows).
+beforeBuild: scripts/before-build.cjs
 files:
   - '!**/.vscode/*'
   - '!src/*'
@@ -10,15 +14,28 @@ files:
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
   - '!agent/**'
+  - '!scripts/**'
+  - '!release.sh'
   - '!.signing/**'
+  # electron-builder only auto-excludes `*-unpacked` dirs from the output
+  # directory. Without this, earlier platforms' artifacts (dmg/zip/app) get
+  # packed into later asars — Windows arm64 once ballooned to 3.3 GB.
+  - '!release/**'
 asarUnpack:
   - resources/**
 mac:
   category: public.app-category.productivity
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
-    - NSDocumentsFolderUsageDescription: Mail Samurai stores local email metadata in your Documents folder.
-    - NSContactsUsageDescription: Mail Samurai uses your Contacts to autocomplete recipient names and addresses when composing email.
+    - NSDocumentsFolderUsageDescription: OpenMail stores local email metadata in your Documents folder.
+    - NSContactsUsageDescription: OpenMail uses your Contacts to autocomplete recipient names and addresses when composing email.
+  # Localized permission prompts. Files in `build/<lang>.lproj/` are copied
+  # into the app bundle's Resources so macOS shows the prompt in that language
+  # (en lives in extendInfo above, zh-Hans in build/zh-Hans.lproj/InfoPlist.strings).
+  extraResources:
+    - from: build/zh-Hans.lproj
+      to: zh-Hans.lproj
   hardenedRuntime: true
   gatekeeperAssess: false
   notarize: true
@@ -32,10 +49,46 @@ mac:
         - arm64
         - x64
 dmg:
-  artifactName: ${name}-${version}-${arch}.${ext}
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+        - arm64
+  # electron-builder REPLACES the root `files` list with the platform one
+  # (it does not merge), so everything the root list excludes must be
+  # repeated here. On top of that, the Contacts bridge is an Objective-C++
+  # macOS addon — the runtime guards every call behind
+  # `process.platform === 'darwin'` (src/main/mac-contacts.ts), so it is left
+  # out of the Windows bundle entirely instead of shipping a binary that can
+  # never load.
+  files:
+    - '!**/.vscode/*'
+    - '!src/*'
+    - '!electron.vite.config.{js,ts,mjs,cjs}'
+    - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md,CLAUDE.md,AGENTS.md}'
+    - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
+    - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+    - '!agent/**'
+    - '!scripts/**'
+    - '!release.sh'
+    - '!.signing/**'
+    - '!release/**'
+    - '!**/node_modules/@openmail/mac-contacts-native/**'
+    - '!native/**'
+  # One universal installer per build (x64 + ARM64 packed together, the
+  # installer picks the matching app at install time). `${arch}` expands to
+  # nothing for the universal installer, hence no arch suffix in the name.
+  artifactName: ${productName}-${version}-win-setup.${ext}
+
+nsis:
+  shortcutName: OpenMail
+  deleteAppDataOnUninstall: false
 npmRebuild: true
 publish:
   provider: github
-  owner: nicolaslopezj
-  repo: mail-samurai
+  owner: Rodgervvv
+  repo: OpenMail
   releaseType: release

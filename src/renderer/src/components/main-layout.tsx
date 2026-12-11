@@ -8,18 +8,12 @@ export function MainLayout(): React.JSX.Element {
   return (
     <SidebarProvider className="h-svh overflow-hidden">
       <ResizablePanelGroup orientation="horizontal" className="h-full">
-        <ResizablePanel
-          id="sidebar"
-          defaultSize="18%"
-          minSize="12%"
-          maxSize="35%"
-          className="bg-sidebar"
-        >
+        <ResizablePanel id="sidebar" defaultSize="18%" minSize="12%" maxSize="35%">
           <AppSidebar />
         </ResizablePanel>
         <ResizableHandle />
         <ResizablePanel id="content" defaultSize="82%" minSize="40%">
-          <main className="h-full w-full bg-background">
+          <main className="h-full w-full">
             <Outlet />
           </main>
         </ResizablePanel>

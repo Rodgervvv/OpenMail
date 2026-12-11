@@ -1,12 +1,33 @@
 import { readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  nativeTheme,
+  shell,
+  systemPreferences
+} from 'electron'
+import type { UiLanguage } from '../shared/i18n'
+import { effectiveLanguage, i18nError, translate } from '../shared/i18n'
 import type {
   AccountDraft,
+  AiApiConfig,
+  AiApiCredentials,
+  AiApiTestResult,
+  AiDigestRequest,
+  AiDigestResult,
   AiDraftReplyRequest,
-  AiProvider,
+  AiFeatureToggles,
+  AiPriority,
+  AiReanalyzeRequest,
+  AiReanalyzeResult,
   AiReplyPreferences,
+  AiRewriteRequest,
+  AiRewriteResult,
+  AiThreadSummary,
   AppInfo,
   Category,
   CategoryAction,
@@ -17,10 +38,15 @@ import type {
   ExportLogsResult,
   MessagesQuery,
   SummaryLanguage,
-  ThemePreference
+  ThemePreference,
+  WindowStyle
 } from '../shared/settings'
+import { aiConfigRequiresKey } from '../shared/settings'
 import * as accounts from './accounts-store'
+import { reanalyze } from './ai-auto'
 import { categorizeMessage } from './ai-categorize'
+import { getConfiguredAiClient, testAiApi } from './ai-client'
+import { digestBucket, rewriteText, summarizeThread } from './ai-digest'
 import { draftReply } from './ai-draft-reply'
 import { listModels } from './ai-models'
 import { checkForUpdatesManually, getUpdateState, quitAndInstallUpdate } from './auto-updater'
@@ -43,10 +69,17 @@ import * as messages from './messages-store'
 import { KV_KEYS } from './overlay-store'
 import * as pendingArchive from './pending-archive'
 import * as store from './settings-store'
-import { sendDraft } from './smtp-send'
-import { notifyChanged, reloadInterval, reloadRealtimeSync, triggerSync } from './sync-scheduler'
+import { sendDraft, testSmtpAuth } from './smtp-send'
+import {
+  fetchAllNow,
+  notifyChanged,
+  reloadInterval,
+  reloadRealtimeSync,
+  triggerSync
+} from './sync-scheduler'
+import { applyThemeSource, applyWindowStyle, systemAccentColor } from './window-style'
 
-const GITHUB_HOMEPAGE = 'https://github.com/nicolaslopezj/mail-samurai'
+const GITHUB_HOMEPAGE = 'https://github.com/Rodgervvv/OpenMail'
 
 /**
  * Resolve the app version from the bundled package.json. `app.getVersion()`
@@ -76,7 +109,7 @@ async function buildLogBundle(): Promise<string> {
     return acc
   }, {})
   const lines: string[] = []
-  lines.push('Mail Samurai — log export')
+  lines.push('OpenMail — log export')
   lines.push(`Generated: ${new Date().toISOString()}`)
   lines.push('')
   lines.push('## App')
@@ -95,14 +128,20 @@ async function buildLogBundle(): Promise<string> {
   lines.push('## Configuration')
   lines.push(`Accounts: ${accountList.length} (${JSON.stringify(providerCounts)})`)
   if (settings) {
-    lines.push(`AI provider: ${settings.aiProvider ?? 'none'}`)
-    lines.push(`AI model: ${settings.aiModel ?? 'none'}`)
+    lines.push(
+      `AI endpoint: ${settings.aiApi ? `${settings.aiApi.protocol} ${settings.aiApi.baseUrl}` : 'none'}`
+    )
+    lines.push(`AI model: ${settings.aiApi?.model ?? 'none'}`)
+    lines.push(`AI key on file: ${settings.hasKey ? 'yes' : 'no'}`)
     lines.push(`Poll interval (min): ${settings.pollIntervalMinutes}`)
     lines.push(`Summary language: ${settings.summaryLanguage}`)
     lines.push(`Theme: ${settings.theme}`)
     lines.push(`Load remote images: ${settings.loadRemoteImages}`)
     lines.push(`Cloud sync: ${settings.cloud.enabled ? 'enabled' : 'disabled'}`)
     lines.push(`Categories: ${settings.categories.length}`)
+    lines.push(
+      `AI features: categorize=${settings.aiFeatures.categorize ? 'on' : 'off'} summarize=${settings.aiFeatures.summarize ? 'on' : 'off'} draft=${settings.aiFeatures.draftReplies ? 'on' : 'off'}`
+    )
   }
   lines.push('')
   lines.push(`Log file: ${getLogFilePath()}`)
@@ -115,34 +154,61 @@ async function buildLogBundle(): Promise<string> {
 }
 
 export function registerIpcHandlers(): void {
+  // System chrome: forward accent-color changes to every renderer.
+  systemPreferences.on('accent-color-changed', (_event, color: string) => {
+    const hex = typeof color === 'string' && color.startsWith('#') ? color.slice(0, 7) : null
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.webContents.send('app:accentColorChanged', hex)
+    }
+  })
+
   // App metadata / updates
   ipcMain.handle(
     'app:info',
     (): AppInfo => ({
       version: readPackageVersion(),
-      name: 'Mail Samurai',
+      name: 'OpenMail',
       homepage: GITHUB_HOMEPAGE,
       author: 'Nicolás López'
     })
   )
+  ipcMain.handle('app:locale', (): string => app.getLocale())
+  ipcMain.handle('app:getAccentColor', (): string | null => systemAccentColor())
+  // Electron 39's renderer `prefers-color-scheme` can lag behind the OS (issues
+  // #40312 / #39942: nativeTheme reports dark, Chromium's media query stays
+  // light). The main process is the source of truth for the scheme, so the
+  // renderer pulls `shouldUseDarkColors` and follows `nativeTheme:updated`.
+  ipcMain.handle('app:getSystemColorScheme', (): 'dark' | 'light' =>
+    nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+  )
+  nativeTheme.on('updated', () => {
+    const scheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.webContents.send('app:systemColorSchemeChanged', scheme)
+    }
+  })
   ipcMain.handle('app:getUpdateState', () => getUpdateState())
   ipcMain.handle('app:checkForUpdates', () => checkForUpdatesManually())
   ipcMain.handle('app:quitAndInstall', () => {
     quitAndInstallUpdate()
   })
   ipcMain.handle('app:openExternal', (_event, url: string) => {
-    if (!/^https?:\/\//i.test(url)) throw new Error('Refusing to open non-http URL')
+    if (!/^https?:\/\//i.test(url)) throw i18nError('errors.url.unsupported')
     return shell.openExternal(url)
   })
 
   ipcMain.handle('app:exportLogs', async (): Promise<ExportLogsResult> => {
     const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-    const defaultPath = join(app.getPath('downloads'), `mail-samurai-logs-${stamp}.txt`)
+    const defaultPath = join(app.getPath('downloads'), `openmail-logs-${stamp}.txt`)
+    // Native dialogs need prose, not keys — resolve the user's interface
+    // language here the same way the renderer does.
+    const settings = await store.getUiSettings()
+    const language = effectiveLanguage(settings.uiLanguage, app.getLocale())
     const result = await dialog.showSaveDialog(win ?? undefined, {
-      title: 'Export Mail Samurai logs',
+      title: translate(language, 'native.exportLogsDialog'),
       defaultPath,
-      filters: [{ name: 'Log file', extensions: ['txt', 'log'] }]
+      filters: [{ name: translate(language, 'native.logFileFilter'), extensions: ['txt', 'log'] }]
     })
     if (result.canceled || !result.filePath) return { saved: false }
     const bundle = await buildLogBundle()
@@ -154,22 +220,46 @@ export function registerIpcHandlers(): void {
   // AI / general settings
   ipcMain.handle('settings:get', () => store.getUiSettings())
 
-  ipcMain.handle('settings:setProvider', (_event, provider: AiProvider, model: string | null) =>
-    store.setProvider(provider, model)
-  )
-
-  ipcMain.handle('settings:setApiKey', (_event, provider: AiProvider, apiKey: string) =>
-    store.setApiKey(provider, apiKey)
-  )
-
-  ipcMain.handle('settings:listModels', async (_event, provider: AiProvider, apiKey?: string) => {
-    const key = apiKey ?? (await store.getApiKey(provider))
-    if (!key) throw new Error('No API key set for this provider.')
-    return listModels(provider, key)
+  // `save` is gated on a live round-trip: a config that can't answer one
+  // chat call is not saved, so the background pass never runs against a
+  // broken endpoint and the user gets the failure right where they set it up.
+  ipcMain.handle('settings:setAiApi', async (_event, credentials: AiApiCredentials) => {
+    const key = credentials.clearKey
+      ? null
+      : credentials.apiKey
+        ? credentials.apiKey
+        : await store.getApiKey()
+    if (!key && aiConfigRequiresKey(credentials)) throw i18nError('errors.ai.noApiKey')
+    const probe = await testAiApi(credentials, key)
+    if (!probe.ok) {
+      throw i18nError('errors.ai.testFailed', {
+        status: probe.status,
+        message: probe.error ?? ''
+      })
+    }
+    return store.setAiApi(credentials)
   })
+
+  ipcMain.handle('settings:listModels', async (_event, config: AiApiConfig, apiKey?: string) => {
+    // Listing is best-effort and often called before the key is saved,
+    // so a fresh type-in wins over the stored key.
+    const key = apiKey || (await store.getApiKey())
+    return listModels(config, key)
+  })
+
+  ipcMain.handle(
+    'settings:testAiApi',
+    async (_event, credentials: AiApiCredentials): Promise<AiApiTestResult> => {
+      const key = credentials.clearKey ? null : credentials.apiKey || (await store.getApiKey())
+      return testAiApi(credentials, key)
+    }
+  )
 
   ipcMain.handle('settings:setSyncFromMs', async (_event, ms: number) => {
     const next = await store.setSyncFromMs(ms)
+    // A new global date supersedes every account's add-time fetch window,
+    // so the Settings page stays the authoritative source afterwards.
+    await accounts.resetFetchWindows()
     // Apply the new sync window immediately: drops messages that fell out
     // of scope and pulls anything newly in scope.
     triggerSync().catch((err) => console.error('[sync] post-syncFrom sync failed:', err))
@@ -217,7 +307,24 @@ export function registerIpcHandlers(): void {
     return next
   })
 
-  ipcMain.handle('settings:setTheme', (_event, theme: ThemePreference) => store.setTheme(theme))
+  ipcMain.handle('settings:setTheme', async (_event, theme: ThemePreference) => {
+    const next = await store.setTheme(theme)
+    // Mirror the scheme onto AppKit so native menus/dialogs follow along.
+    applyThemeSource(next.theme)
+    return next
+  })
+
+  ipcMain.handle('settings:setWindowStyle', async (_event, style: WindowStyle) => {
+    const next = await store.setWindowStyle(style)
+    for (const win of BrowserWindow.getAllWindows()) {
+      applyWindowStyle(win, next.windowStyle)
+    }
+    return next
+  })
+
+  ipcMain.handle('settings:setUseSystemAccent', (_event, enabled: boolean) =>
+    store.setUseSystemAccent(enabled)
+  )
 
   ipcMain.handle('settings:setSummaryLanguage', async (_event, language: SummaryLanguage) => {
     const next = await store.setSummaryLanguage(language)
@@ -225,9 +332,21 @@ export function registerIpcHandlers(): void {
     return next
   })
 
+  ipcMain.handle('settings:setUiLanguage', (_event, language: UiLanguage) =>
+    store.setUiLanguage(language)
+  )
+
   ipcMain.handle('settings:setAiReplyPreferences', (_event, preferences: AiReplyPreferences) =>
     store.setAiReplyPreferences(preferences)
   )
+
+  ipcMain.handle('settings:setAiFeatures', (_event, features: AiFeatureToggles) =>
+    store.setAiFeatures(features)
+  )
+
+  ipcMain.handle('settings:getAiUsage', () => store.getAiUsage())
+
+  ipcMain.handle('settings:resetAiUsage', () => store.resetAiUsage())
 
   // Cloud sync (Turso / libSQL)
   ipcMain.handle('cloud:get', async () => (await store.getUiSettings()).cloud)
@@ -265,12 +384,16 @@ export function registerIpcHandlers(): void {
   // Email accounts
   ipcMain.handle('accounts:list', () => accounts.list())
 
+  // The draft carries both servers, so a test checks both directions: the
+  // account is only usable if mail can be fetched *and* sent.
   ipcMain.handle('accounts:test', async (_event, draft: AccountDraft) => {
     await testImapAuth(draft)
+    await testSmtpAuth(draft)
   })
 
   ipcMain.handle('accounts:add', async (_event, draft: AccountDraft) => {
     await testImapAuth(draft)
+    await testSmtpAuth(draft)
     const account = await accounts.add(draft)
     reloadRealtimeSync().catch((err) =>
       console.error(`[imap:idle] failed to start watcher for ${account.email}:`, err)
@@ -322,6 +445,10 @@ export function registerIpcHandlers(): void {
     'messages:setCategory',
     (_event, accountId: string, uid: number, categoryId: string | null) => {
       messages.setCategory(accountId, uid, categoryId)
+      // A hand-picked category contradicts the AI's priority/needs-reply
+      // verdict, so clear them — the next AI pass (or the user) decides anew.
+      // The summary is untouched: it describes the email, not the bucket.
+      messages.setAiMeta(accountId, uid, { priority: null, needsReply: null })
       notifyChanged(accountId)
       // Propagate the manual re-tag to the cloud so other devices pick it up.
       const messageId = messages.getMessageId(accountId, uid)
@@ -329,6 +456,8 @@ export function registerIpcHandlers(): void {
       pushMessageOverlay(messageId, {
         categoryId,
         aiSummary: message?.aiSummary ?? null,
+        aiPriority: null,
+        aiNeedsReply: null,
         categorizedAt: Date.now()
       }).catch(() => {})
     }
@@ -363,7 +492,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('messages:send', async (_event, draft: EmailDraft) => {
     const list = await accounts.list()
     const account = list.find((a) => a.id === draft.accountId)
-    if (!account) throw new Error('Account not found.')
+    if (!account) throw i18nError('errors.account.notFound')
     await sendDraft(account, draft)
   })
 
@@ -407,50 +536,126 @@ export function registerIpcHandlers(): void {
 
   // Sync
   ipcMain.handle('sync:trigger', (_event, accountId?: string) => triggerSync(accountId))
+  ipcMain.handle('sync:fetchAll', () => fetchAllNow())
 
   // AI
   ipcMain.handle('ai:categorize', async (_event, accountId: string, uid: number) => {
     const settings = await store.getUiSettings()
-    if (!settings.aiProvider || !settings.aiModel) {
-      throw new Error('Pick an AI provider and model in Settings first.')
-    }
-    const apiKey = await store.getApiKey(settings.aiProvider)
-    if (!apiKey) {
-      throw new Error('No API key set for the configured AI provider.')
-    }
+    const ai = await getConfiguredAiClient()
     const message = messages.getMessage(accountId, uid)
     if (!message) {
-      throw new Error('Message not found locally.')
+      throw i18nError('errors.message.notFound')
     }
-    const result = await categorizeMessage(
+    const result = await categorizeMessage({
       message,
-      settings.categories,
-      settings.allowUncategorized,
-      settings.aiProvider,
-      settings.aiModel,
-      apiKey,
-      settings.summaryLanguage
-    )
+      categories: settings.categories,
+      allowUncategorized: settings.allowUncategorized,
+      model: ai.model,
+      summaryLanguage: settings.summaryLanguage,
+      includeSummary: settings.aiFeatures.summarize,
+      includeVerdict: true
+    })
+    store.recordAiUsage('categorize', result.usage).catch(() => {})
     messages.setCategory(accountId, uid, result.categoryId)
-    messages.setAiSummary(accountId, uid, result.summary)
+    messages.setAiMeta(accountId, uid, { priority: result.priority, needsReply: result.needsReply })
+    if (settings.aiFeatures.summarize) messages.setAiSummary(accountId, uid, result.summary)
     notifyChanged(accountId)
     pushMessageOverlay(message.messageId, {
       categoryId: result.categoryId,
-      aiSummary: result.summary,
+      // With summaries off the model never produced one — keep the cloud's
+      // existing value instead of overwriting it with an empty string.
+      aiSummary: settings.aiFeatures.summarize ? result.summary : (message.aiSummary ?? null),
+      aiPriority: result.priority,
+      aiNeedsReply: result.needsReply,
       categorizedAt: Date.now()
     }).catch(() => {})
     return result
   })
 
+  ipcMain.handle(
+    'ai:reanalyze',
+    async (_event, request: AiReanalyzeRequest): Promise<AiReanalyzeResult> => {
+      return reanalyze(request)
+    }
+  )
+
+  // --- On-demand reading helpers -------------------------------------------
+  // All three are explicit user actions, so they read the current toggles and
+  // fail loudly (localized) rather than silently skipping like the background
+  // pass does.
+
+  ipcMain.handle('ai:digest', async (_event, request: AiDigestRequest): Promise<AiDigestResult> => {
+    const settings = await store.getUiSettings()
+    if (!settings.aiFeatures.digest) throw i18nError('errors.ai.digestDisabled')
+    const ai = await getConfiguredAiClient()
+    const previews = messages.listMessagePreviewsForAi(request.query, 25)
+    if (previews.length === 0) {
+      return { points: [], covered: 0, generatedAt: Date.now() }
+    }
+    const bucketKey = messages.digestBucketKey(request.query)
+    const category = request.query.categoryId
+      ? (settings.categories.find((c) => c.id === request.query.categoryId)?.name ?? null)
+      : null
+    const accountEmail = request.query.accountId
+      ? ((await accounts.list()).find((a) => a.id === request.query.accountId)?.email ?? null)
+      : null
+    const result = await digestBucket({
+      bucketLabel: messages.describeBucket(request.query, {
+        category,
+        other: 'Uncategorized',
+        inbox: 'All inboxes',
+        account: accountEmail
+      }),
+      previews,
+      summaryLanguage: settings.summaryLanguage,
+      model: ai.model
+    })
+    messages.writeCachedDigest(bucketKey, result)
+    return result
+  })
+
+  ipcMain.handle(
+    'ai:summarizeThread',
+    async (_event, accountId: string, uid: number): Promise<AiThreadSummary> => {
+      const settings = await store.getUiSettings()
+      if (!settings.aiFeatures.threadSummary) throw i18nError('errors.ai.threadDisabled')
+      const ai = await getConfiguredAiClient()
+      const anchor = messages.getMessage(accountId, uid)
+      if (!anchor) throw i18nError('errors.message.notFound')
+      const threadKey = anchor.threadKey ?? anchor.messageId
+      if (!threadKey) throw i18nError('errors.ai.noThread')
+      const threadBodies = messages.listThreadBodies(threadKey, 20)
+      const summary = await summarizeThread({
+        threadKey,
+        subject: anchor.subject,
+        messages: threadBodies,
+        summaryLanguage: settings.summaryLanguage,
+        model: ai.model
+      })
+      messages.writeCachedThreadSummary(threadKey, summary)
+      return summary
+    }
+  )
+
+  ipcMain.handle(
+    'ai:rewrite',
+    async (_event, request: AiRewriteRequest): Promise<AiRewriteResult> => {
+      const settings = await store.getUiSettings()
+      if (!settings.aiFeatures.rewrite) throw i18nError('errors.ai.rewriteDisabled')
+      const ai = await getConfiguredAiClient()
+      return rewriteText({
+        mode: request.mode,
+        text: request.text,
+        context: request.context,
+        model: ai.model
+      })
+    }
+  )
+
   ipcMain.handle('ai:draftReply', async (_event, request: AiDraftReplyRequest) => {
     const settings = await store.getUiSettings()
-    if (!settings.aiProvider || !settings.aiModel) {
-      throw new Error('Pick an AI provider and model in Settings first.')
-    }
-    const apiKey = await store.getApiKey(settings.aiProvider)
-    if (!apiKey) {
-      throw new Error('No API key set for the configured AI provider.')
-    }
+    if (!settings.aiFeatures.draftReplies) throw i18nError('errors.ai.draftDisabled')
+    const ai = await getConfiguredAiClient()
     const source = request.source
       ? messages.getMessage(request.source.accountId, request.source.uid)
       : null
@@ -463,9 +668,46 @@ export function registerIpcHandlers(): void {
         existingBodyText: request.existingBodyText,
         preferences: settings.aiReplyPreferences
       },
-      settings.aiProvider,
-      settings.aiModel,
-      apiKey
+      ai.model
     )
   })
+
+  ipcMain.handle(
+    'messages:setNeedsReply',
+    (_event, accountId: string, uid: number, needsReply: boolean) => {
+      messages.setNeedsReplyLocal(accountId, uid, needsReply)
+      notifyChanged(accountId)
+      const messageId = messages.getMessageId(accountId, uid)
+      const message = messages.getMessage(accountId, uid)
+      pushMessageOverlay(messageId, {
+        categoryId: message?.categoryId ?? null,
+        aiSummary: message?.aiSummary ?? null,
+        aiPriority: message?.aiPriority ?? null,
+        aiNeedsReply: needsReply,
+        categorizedAt: Date.now()
+      }).catch(() => {})
+    }
+  )
+
+  ipcMain.handle(
+    'messages:setPriority',
+    (_event, accountId: string, uid: number, priority: AiPriority | null) => {
+      messages.setAiMeta(accountId, uid, {
+        priority,
+        needsReply: messages.getMessage(accountId, uid)?.aiNeedsReply ?? null
+      })
+      notifyChanged(accountId)
+      // The cloud copy carries priority too, so another device doesn't
+      // resurrect the old verdict on its next sync.
+      const messageId = messages.getMessageId(accountId, uid)
+      const message = messages.getMessage(accountId, uid)
+      pushMessageOverlay(messageId, {
+        categoryId: message?.categoryId ?? null,
+        aiSummary: message?.aiSummary ?? null,
+        aiPriority: priority,
+        aiNeedsReply: message?.aiNeedsReply ?? null,
+        categorizedAt: message?.categorizedAt ?? Date.now()
+      }).catch(() => {})
+    }
+  )
 }

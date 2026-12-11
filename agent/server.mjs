@@ -32,7 +32,7 @@ console.log('[agent] launching Electron…')
 const app = await electron.launch({
   args: [MAIN_ENTRY],
   cwd: ROOT,
-  env: { ...process.env, NODE_ENV: 'development', MAIL_SAMURAI_AGENT: '1' }
+  env: { ...process.env, NODE_ENV: 'development', OPENMAIL_AGENT: '1' }
 })
 
 app.process().stdout?.on('data', (d) => writeLog('[main stdout]', d.toString().trimEnd()))

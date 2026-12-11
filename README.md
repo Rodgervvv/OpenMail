@@ -1,8 +1,8 @@
-# Mail Samurai
+# OpenMail
 
 An open-source macOS email client that connects to any IMAP account and uses AI to categorize every message the moment it arrives.
 
-**[mail-samurai.com](https://mail-samurai.com)** · **[Download for macOS](https://github.com/nicolaslopezj/mail-samurai/releases/latest)**
+**[GitHub](https://github.com/Rodgervvv/OpenMail)** · **[Download for macOS](https://github.com/Rodgervvv/OpenMail/releases/latest)**
 
 ## Highlights
 
@@ -28,7 +28,8 @@ Other scripts:
 npm run lint         # Biome check
 npm run typecheck    # tsc --noEmit
 npm run build        # electron-vite build
-npm run build:mac    # package .dmg
+npm run dist         # installers for macOS (arm64 + x64) and Windows (x64 + arm64)
+npm run build:mac    # quick unsigned .dmg
 ```
 
 ## License

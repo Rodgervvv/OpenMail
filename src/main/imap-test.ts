@@ -1,5 +1,7 @@
 import { ImapFlow } from 'imapflow'
-import { type AccountDraft, IMAP_PRESETS } from '../shared/settings'
+import { i18nError } from '../shared/i18n'
+import { type AccountDraft, providerEntry } from '../shared/settings'
+import { imapTransport, normalizeServer } from './mail-server'
 
 function attachImapErrorHandler(client: ImapFlow, accountEmail: string): ImapFlow {
   client.on('error', (err) => {
@@ -11,27 +13,23 @@ function attachImapErrorHandler(client: ImapFlow, accountEmail: string): ImapFlo
   return client
 }
 
-/** Resolve hostname/port from provider preset, or from the draft's custom values. */
-export function resolveImapHost(draft: AccountDraft): { host: string; port: number } {
-  if (draft.provider === 'custom') {
-    if (!draft.host) throw new Error('Host is required for a custom IMAP account.')
-    return { host: draft.host, port: draft.port ?? 993 }
-  }
-  return IMAP_PRESETS[draft.provider]
+/** The login name: an explicit username when given, otherwise the address. */
+export function loginName(draft: Pick<AccountDraft, 'email' | 'username'>): string {
+  const username = draft.username?.trim()
+  return username && username.length > 0 ? username : draft.email.trim()
 }
 
 /**
- * Attempts an IMAP login with the given credentials. Resolves on success.
- * Throws a readable Error on failure (wrong password, bad host, timeout, etc).
+ * Attempts an IMAP login with the draft's server + credentials. Resolves on
+ * success; throws a readable, localized error otherwise.
  */
 export async function testImapAuth(draft: AccountDraft): Promise<void> {
-  const { host, port } = resolveImapHost(draft)
+  const server = normalizeServer(draft.imap, 'imap')
+  const transport = imapTransport(server)
   const client = attachImapErrorHandler(
     new ImapFlow({
-      host,
-      port,
-      secure: true,
-      auth: { user: draft.email, pass: draft.password },
+      ...transport,
+      auth: { user: loginName(draft), pass: draft.password },
       logger: false,
       // Keep the test snappy — fail fast on bad creds / unreachable host.
       connectionTimeout: 15_000,
@@ -44,7 +42,7 @@ export async function testImapAuth(draft: AccountDraft): Promise<void> {
   try {
     await client.connect()
   } catch (err) {
-    throw new Error(normalizeImapError(err, draft))
+    throw normalizeImapError(err, draft)
   }
 
   try {
@@ -54,21 +52,28 @@ export async function testImapAuth(draft: AccountDraft): Promise<void> {
   }
 }
 
-function normalizeImapError(err: unknown, draft: AccountDraft): string {
+function normalizeImapError(err: unknown, draft: AccountDraft): Error {
   const message = err instanceof Error ? err.message : String(err)
   const code = (err as { code?: string; authenticationFailed?: boolean } | null)?.code
+  const tlsFailed = (err as { tlsFailed?: boolean } | null)?.tlsFailed
 
   if ((err as { authenticationFailed?: boolean } | null)?.authenticationFailed) {
-    if (draft.provider === 'gmail') {
-      return 'Gmail rejected the credentials. Make sure you used an app password (not your Google password) and that 2-Step Verification is enabled.'
-    }
-    if (draft.provider === 'icloud') {
-      return 'iCloud rejected the credentials. Make sure you used an app-specific password and that two-factor authentication is enabled.'
-    }
-    return `Authentication failed: ${message}`
+    const hintKey = providerEntry(draft.provider).authHintKey
+    if (hintKey) return i18nError(hintKey)
+    return i18nError('errors.imap.authFailed', { message })
   }
-  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return `Could not resolve host: ${message}`
+  if (
+    tlsFailed ||
+    code === 'ERR_TLS_CERT_ALTNAME_INVALID' ||
+    code === 'DEPTH_ZERO_SELF_SIGNED_CERT'
+  ) {
+    return i18nError('errors.imap.tlsFailed', { message })
+  }
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN')
+    return i18nError('errors.imap.resolveHost', { message })
   if (code === 'ETIMEDOUT' || code === 'ECONNREFUSED')
-    return `Could not reach IMAP server: ${message}`
-  return message
+    return i18nError('errors.imap.unreachable', { message })
+  // Anything unexpected (socket closed mid-greeting, protocol mismatch…)
+  // keeps the server's own text — an auth label here would mislead.
+  return new Error(message)
 }

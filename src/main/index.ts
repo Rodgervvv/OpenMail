@@ -9,22 +9,37 @@ import { initDb } from './db'
 import { registerIpcHandlers } from './ipc'
 import { initLogger } from './logger'
 import { initPendingArchive } from './pending-archive'
-import { initSettings } from './settings-store'
+import { getUiSettings, initSettings } from './settings-store'
 import { startScheduler, stopScheduler } from './sync-scheduler'
+import { applyThemeSource, applyWindowStyle } from './window-style'
 
-function createWindow(): void {
+const windows = new Set<BrowserWindow>()
+
+/** Re-apply the persisted theme + window chrome to every open window. */
+async function applyNativeChrome(): Promise<void> {
+  const settings = await getUiSettings()
+  applyThemeSource(settings.theme)
+  for (const win of windows) applyWindowStyle(win, settings.windowStyle)
+}
+
+async function createWindow(): Promise<void> {
+  const settings = await getUiSettings()
   const mainWindow = new BrowserWindow({
     width: 1100,
     height: 760,
     show: false,
     autoHideMenuBar: true,
     titleBarStyle: 'hiddenInset',
+    backgroundColor: '#00000000',
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false
     }
   })
+  windows.add(mainWindow)
+  mainWindow.on('closed', () => windows.delete(mainWindow))
+  applyWindowStyle(mainWindow, settings.windowStyle)
 
   mainWindow.on('ready-to-show', () => mainWindow.show())
 
@@ -43,7 +58,7 @@ function createWindow(): void {
 initLogger()
 
 app.whenReady().then(async () => {
-  electronApp.setAppUserModelId('com.nicolaslopezj.mail-samurai')
+  electronApp.setAppUserModelId('com.rodgervvv.openmail')
 
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
@@ -66,6 +81,7 @@ app.whenReady().then(async () => {
       console.error('[contacts] backfill failed:', err)
     }
   }
+  await applyNativeChrome()
   registerIpcHandlers()
   // Re-schedule any archive/unarchive batches that survived a restart.
   // Must run after the DB is open but before the first window loads so the

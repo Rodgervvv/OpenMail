@@ -1,7 +1,14 @@
-import { THEME_DEFAULT, type ThemePreference } from '@shared/settings'
+import {
+  THEME_DEFAULT,
+  type ThemePreference,
+  WINDOW_STYLE_DEFAULT,
+  type WindowStyle
+} from '@shared/settings'
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 
-const THEME_STORAGE_KEY = 'mail-samurai:theme'
+const THEME_STORAGE_KEY = 'openmail:theme'
+const WINDOW_STYLE_STORAGE_KEY = 'openmail:window-style'
+const ACCENT_STORAGE_KEY = 'openmail:system-accent'
 
 type Resolved = 'light' | 'dark'
 
@@ -9,22 +16,40 @@ type ThemeContextValue = {
   preference: ThemePreference
   resolved: Resolved
   setPreference: (next: ThemePreference) => Promise<void>
+  windowStyle: WindowStyle
+  setWindowStyle: (next: WindowStyle) => Promise<void>
+  useSystemAccent: boolean
+  setUseSystemAccent: (next: boolean) => Promise<void>
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null)
 
-function systemResolved(): Resolved {
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-}
-
-function resolve(pref: ThemePreference): Resolved {
-  return pref === 'system' ? systemResolved() : pref
+function resolve(pref: ThemePreference, system: Resolved = 'light'): Resolved {
+  return pref === 'system' ? system : pref
 }
 
 function applyClass(resolved: Resolved): void {
   const root = document.documentElement
   root.classList.toggle('dark', resolved === 'dark')
   root.style.colorScheme = resolved
+}
+
+/**
+ * The window material as a root class. Each material carries its own opacity,
+ * so there is no separate density setting: `vibrant` is the lighter glass,
+ * `translucent` the deeper one, and `default` stays fully opaque.
+ */
+function applyChromeClass(style: WindowStyle): void {
+  const root = document.documentElement
+  root.classList.toggle('window-vibrant', style === 'vibrant')
+  root.classList.toggle('window-translucent', style === 'translucent')
+}
+
+/** Toggle the accent override and paint the system accent into a CSS variable. */
+function applyAccent(enabled: boolean, color: string | null): void {
+  const root = document.documentElement
+  root.classList.toggle('use-system-accent', enabled)
+  if (color) root.style.setProperty('--sys-accent', color)
 }
 
 /**
@@ -42,50 +67,147 @@ function initialPreference(): ThemePreference {
   return THEME_DEFAULT
 }
 
-// Apply the last-known theme before React paints so the first frame isn't
-// a flash of the wrong colors.
+function initialWindowStyle(): WindowStyle {
+  try {
+    const stored = localStorage.getItem(WINDOW_STYLE_STORAGE_KEY)
+    if (stored === 'default' || stored === 'vibrant' || stored === 'translucent') return stored
+  } catch {
+    /* ignore */
+  }
+  return WINDOW_STYLE_DEFAULT
+}
+
+function initialAccent(): boolean {
+  try {
+    return localStorage.getItem(ACCENT_STORAGE_KEY) !== 'false'
+  } catch {
+    return true
+  }
+}
+
+// Apply the last-known chrome before React paints so the first frame isn't a
+// flash of the wrong colors / materials. The authoritative OS scheme arrives
+// via IPC a moment later and is re-applied.
 applyClass(resolve(initialPreference()))
+applyChromeClass(initialWindowStyle())
+applyAccent(initialAccent(), null)
 
 export function ThemeProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const [preference, setPreferenceState] = useState<ThemePreference>(initialPreference)
-  const [resolved, setResolved] = useState<Resolved>(() => resolve(initialPreference()))
+  const [systemScheme, setSystemSchemeState] = useState<Resolved>('light')
+  const [windowStyle, setWindowStyleState] = useState<WindowStyle>(initialWindowStyle)
+  const [useSystemAccent, setUseSystemAccentState] = useState<boolean>(initialAccent)
+
+  const resolved: Resolved = preference === 'system' ? systemScheme : preference
 
   useEffect(() => {
     applyClass(resolved)
   }, [resolved])
 
+  // Ask the main process for the OS scheme and follow every later change.
+  // This is the only source for `system`: the renderer's media query cannot
+  // be trusted (Electron #40312 / #39942).
   useEffect(() => {
-    setResolved(resolve(preference))
+    let cancelled = false
+    window.api.app.getSystemColorScheme().then((scheme) => {
+      if (cancelled) return
+      setSystemSchemeState(scheme)
+    })
+    const unsubscribe = window.api.app.onSystemColorSchemeChanged(setSystemSchemeState)
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [])
+
+  useEffect(() => {
     try {
       localStorage.setItem(THEME_STORAGE_KEY, preference)
     } catch {
       /* ignore */
     }
-    if (preference !== 'system') return
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const listener = (): void => setResolved(mq.matches ? 'dark' : 'light')
-    mq.addEventListener('change', listener)
-    return () => mq.removeEventListener('change', listener)
   }, [preference])
+
+  // Paint the system accent immediately, then follow later system changes.
+  useEffect(() => {
+    let cancelled = false
+    window.api.app.getAccentColor().then((color) => {
+      if (!cancelled) applyAccent(useSystemAccent, color)
+    })
+    const unsubscribe = window.api.app.onAccentColorChanged((color) => {
+      applyAccent(useSystemAccent, color)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [useSystemAccent])
 
   useEffect(() => {
     let cancelled = false
     window.api.settings.get().then((current) => {
       if (cancelled) return
       setPreferenceState((prev) => (prev === current.theme ? prev : current.theme))
+      setWindowStyleState((prev) => (prev === current.windowStyle ? prev : current.windowStyle))
+      setUseSystemAccentState((prev) =>
+        prev === current.useSystemAccent ? prev : current.useSystemAccent
+      )
     })
     return () => {
       cancelled = true
     }
   }, [])
 
+  // Style and density are applied together, so one effect covering both
+  // avoids the two fighting each other when only one changes.
+  useEffect(() => {
+    applyChromeClass(windowStyle)
+  }, [windowStyle])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(WINDOW_STYLE_STORAGE_KEY, windowStyle)
+    } catch {
+      /* ignore */
+    }
+  }, [windowStyle])
+
+  useEffect(() => {
+    applyAccent(useSystemAccent, null)
+    try {
+      localStorage.setItem(ACCENT_STORAGE_KEY, String(useSystemAccent))
+    } catch {
+      /* ignore */
+    }
+  }, [useSystemAccent])
+
   const setPreference = useCallback(async (next: ThemePreference): Promise<void> => {
     setPreferenceState(next)
     await window.api.settings.setTheme(next)
   }, [])
 
+  const setWindowStyle = useCallback(async (next: WindowStyle): Promise<void> => {
+    setWindowStyleState(next)
+    await window.api.settings.setWindowStyle(next)
+  }, [])
+
+  const setUseSystemAccent = useCallback(async (next: boolean): Promise<void> => {
+    setUseSystemAccentState(next)
+    await window.api.settings.setUseSystemAccent(next)
+  }, [])
+
   return (
-    <ThemeContext.Provider value={{ preference, resolved, setPreference }}>
+    <ThemeContext.Provider
+      value={{
+        preference,
+        resolved,
+        setPreference,
+        windowStyle,
+        setWindowStyle,
+        useSystemAccent,
+        setUseSystemAccent
+      }}
+    >
       {children}
     </ThemeContext.Provider>
   )

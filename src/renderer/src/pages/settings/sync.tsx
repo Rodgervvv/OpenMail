@@ -12,14 +12,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { ipcErrorMessage } from '@/lib/ipc-error'
+import { useI18n } from '@/lib/i18n'
 
-const POLL_PRESETS = [
-  { label: '5 min', minutes: 5 },
-  { label: '15 min', minutes: 15 },
-  { label: '30 min', minutes: 30 },
-  { label: '1 hour', minutes: 60 }
-]
+const POLL_PRESETS = [{ minutes: 5 }, { minutes: 15 }, { minutes: 30 }, { minutes: 60 }]
 
 const ARCHIVE_RETENTION_DAYS = Math.round(ARCHIVE_RETENTION_MS / (24 * 60 * 60 * 1000))
 const COMPLETED_RETENTION_DAYS = Math.round(COMPLETED_CACHE_RETENTION_MS / (24 * 60 * 60 * 1000))
@@ -53,6 +48,7 @@ function todayMidnightMs(): number {
 }
 
 export function SettingsSyncPage(): React.JSX.Element {
+  const { t, errorMessage } = useI18n()
   const [settings, setSettings] = useState<UiSettings | null>(null)
   const [syncFromDate, setSyncFromDate] = useState<string>('')
   const [pollMinutes, setPollMinutes] = useState<string>(String(POLL_DEFAULT_MINUTES))
@@ -108,29 +104,32 @@ export function SettingsSyncPage(): React.JSX.Element {
       setSavedFlash(true)
       setTimeout(() => setSavedFlash(false), 1500)
     } catch (err) {
-      setSaveError(ipcErrorMessage(err))
+      setSaveError(errorMessage(err))
       setSaveState('error')
     }
   }
 
   const syncFromLabel = settings ? new Date(settings.syncFromMs).toLocaleDateString() : '…'
+  // Translatable labels for the quick-pick interval buttons. Keep the
+  // month/day-free format since these are plain numbers of minutes.
+  const presetLabel = (minutes: number): string =>
+    minutes === 60 ? t('sync.presetOneHour') : t('sync.presetMinutes', { count: minutes })
 
   return (
     <section className="space-y-8">
       <div>
-        <h2 className="text-base font-semibold">Sync</h2>
+        <h2 className="text-base font-semibold">{t('sync.title')}</h2>
         <p className="text-sm text-muted-foreground">
-          Mail Samurai syncs and categorizes emails starting from <strong>{syncFromLabel}</strong>.
-          Anything in your inbox from that date on stays cached locally until it's archived upstream
-          or completed locally. Archived copies and completed message content are removed after{' '}
-          {ARCHIVE_RETENTION_DAYS} and {COMPLETED_RETENTION_DAYS} days respectively; completed
-          tombstones stay lightweight so those emails do not reappear. New mail is watched almost in
-          real time with IMAP IDLE; the interval below is the fallback resync cadence.
+          {t('sync.description', {
+            date: syncFromLabel,
+            archiveDays: ARCHIVE_RETENTION_DAYS,
+            completedDays: COMPLETED_RETENTION_DAYS
+          })}
         </p>
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="syncFrom">Sync from</Label>
+        <Label htmlFor="syncFrom">{t('sync.syncFrom')}</Label>
         <div className="flex items-center gap-2">
           <Input
             id="syncFrom"
@@ -141,14 +140,12 @@ export function SettingsSyncPage(): React.JSX.Element {
             onChange={(e) => setSyncFromDate(e.target.value)}
             className="w-44"
           />
-          <span className="text-sm text-muted-foreground">
-            Earliest date to sync. Older messages are ignored.
-          </span>
+          <span className="text-sm text-muted-foreground">{t('sync.syncFromHint')}</span>
         </div>
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="poll">Fallback resync interval (minutes)</Label>
+        <Label htmlFor="poll">{t('sync.pollInterval')}</Label>
         <div className="flex items-center gap-2">
           <Input
             id="poll"
@@ -161,8 +158,7 @@ export function SettingsSyncPage(): React.JSX.Element {
             className="w-32"
           />
           <span className="text-sm text-muted-foreground">
-            Used for periodic catch-up syncs between {POLL_MIN_MINUTES} and {POLL_MAX_MINUTES}{' '}
-            minutes.
+            {t('sync.pollIntervalHint', { min: POLL_MIN_MINUTES, max: POLL_MAX_MINUTES })}
           </span>
         </div>
         <div className="flex flex-wrap gap-2 pt-1">
@@ -174,7 +170,7 @@ export function SettingsSyncPage(): React.JSX.Element {
               size="sm"
               onClick={() => setPollMinutes(String(p.minutes))}
             >
-              {p.label}
+              {presetLabel(p.minutes)}
             </Button>
           ))}
         </div>
@@ -190,11 +186,9 @@ export function SettingsSyncPage(): React.JSX.Element {
             className="mt-0.5 size-4 rounded border-input"
           />
           <span className="space-y-0.5">
-            <span className="block text-sm font-medium">Load remote images</span>
+            <span className="block text-sm font-medium">{t('sync.loadRemoteImages')}</span>
             <span className="block text-xs font-normal text-muted-foreground">
-              When on, the email reader fetches images from the sender's servers. This makes
-              messages render the way they were designed but also lets senders track when you open
-              the email (a tracking pixel).
+              {t('sync.loadRemoteImagesHint')}
             </span>
           </span>
         </Label>
@@ -203,12 +197,12 @@ export function SettingsSyncPage(): React.JSX.Element {
       <div className="flex items-center gap-3 pt-2">
         <Button onClick={handleSave} disabled={!canSave || saveState === 'loading'}>
           {saveState === 'loading' && <Loader2Icon className="animate-spin" />}
-          Save
+          {t('common.save')}
         </Button>
         {savedFlash && (
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
             <CheckIcon className="size-3.5" />
-            Saved
+            {t('common.saved')}
           </span>
         )}
         {saveError && <span className="text-xs text-destructive">{saveError}</span>}

@@ -1,4 +1,4 @@
-# Mail Samurai — Agent Guide
+# OpenMail — Agent Guide
 
 Electron desktop app (macOS-first) that connects to multiple email accounts over **IMAP**, polls every 5 minutes, and categorizes messages with **AI**. Open source under MIT.
 
@@ -53,10 +53,37 @@ Import aliases (configured in `tsconfig.web.json` + `electron.vite.config.ts`):
 | `npm run check`     | Biome with auto-fix + organize imports            |
 | `npm run typecheck` | Node + web tsc projects                           |
 | `npm run build`     | typecheck + `electron-vite build`                 |
-| `npm run build:mac` | package unsigned `.dmg`                           |
+| `npm run dist`      | unified packaging: macOS (arm64 + x64) + Windows (x64 + arm64) → `release/` |
+| `npm run dist:mac`  | macOS only, both architectures                    |
+| `npm run dist:win`  | Windows only, both architectures (cross-built from macOS) |
+| `npm run build:mac` | quick unsigned `.dmg` via electron-builder       |
 | `./release.sh <version>` | bump version, commit, tag, push, sign, notarize, and publish release |
 | `npm run agent:serve` | build + launch persistent agent-controlled Electron |
 | `npm run agent`     | run the agent CLI (`node agent/cli.mjs`)          |
+
+## Packaging
+
+`npm run dist` (`scripts/build-all.mjs`) produces every platform's installers in
+`release/`:
+
+- **macOS** — `OpenMail-<version>-mac-arm64.dmg` / `-mac-x64.dmg` plus the same
+  as `.zip`. Intel and Apple Silicon each get a native build.
+- **Windows** — one `OpenMail-<version>-win-setup.exe` NSIS installer packing
+  both x64 and ARM64 apps; it installs whichever matches the machine.
+
+Cross-build facts worth remembering:
+
+- Windows installers build from macOS without Wine; electron-builder's bundled
+  app-builder edits PE resources and its pure-JS reader extracts the uninstaller.
+- `scripts/before-build.cjs` hides the Contacts add-on from the win32 rebuild
+  and clears better-sqlite3's `.forge-meta` so electron-builder's own
+  prebuild-install picks the right Windows binary. It must return `true` —
+  `false` makes electron-builder skip copying node_modules entirely.
+- `files` in `electron-builder.yml` excludes `release/**`; without that, earlier
+  platforms' artifacts get packed into later asars.
+- Local builds are unsigned; Windows shows the usual SmartScreen prompt.
+- The script restores the host's native binaries (and the Contacts symlink) on
+  exit so `npm run dev` keeps working.
 
 ## Releases
 
