@@ -649,19 +649,11 @@ export async function setSummaryLanguage(language: SummaryLanguage): Promise<UiS
   return toUi(next)
 }
 
-export async function getSummaryLanguage(): Promise<SummaryLanguage> {
-  return (await read()).summaryLanguage
-}
-
 export async function setUiLanguage(language: UiLanguage): Promise<UiSettings> {
   const current = await read()
   const next: PersistedSettings = { ...current, uiLanguage: sanitizeUiLanguage(language) }
   await write(next)
   return toUi(next)
-}
-
-export async function getUiLanguage(): Promise<UiLanguage> {
-  return (await read()).uiLanguage
 }
 
 export async function setAiReplyPreferences(preferences: AiReplyPreferences): Promise<UiSettings> {
@@ -674,10 +666,6 @@ export async function setAiReplyPreferences(preferences: AiReplyPreferences): Pr
   return toUi(next)
 }
 
-export async function getAiReplyPreferences(): Promise<AiReplyPreferences> {
-  return (await read()).aiReplyPreferences
-}
-
 export async function setAiFeatures(features: AiFeatureToggles): Promise<UiSettings> {
   const current = await read()
   const next: PersistedSettings = {
@@ -686,10 +674,6 @@ export async function setAiFeatures(features: AiFeatureToggles): Promise<UiSetti
   }
   await write(next)
   return toUi(next)
-}
-
-export async function getAiFeatures(): Promise<AiFeatureToggles> {
-  return (await read()).aiFeatures
 }
 
 // ---------------------------------------------------------------------------
