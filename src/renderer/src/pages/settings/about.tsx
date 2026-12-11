@@ -1,3 +1,4 @@
+import { type ConcreteLanguage, localizeErrorMessage } from '@shared/i18n'
 import type { AppInfo, UpdateState } from '@shared/settings'
 import {
   DownloadIcon,
@@ -8,40 +9,44 @@ import {
   RefreshCwIcon
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-
 import { Button } from '@/components/ui/button'
-import { ipcErrorMessage } from '@/lib/ipc-error'
+import { type TFunction, useI18n } from '@/lib/i18n'
 
-function statusLabel(state: UpdateState): string {
+function statusLabel(t: TFunction, language: ConcreteLanguage, state: UpdateState): string {
   switch (state.status) {
     case 'idle':
       return ''
     case 'dev':
-      return state.message ?? 'Updates are only available in packaged builds.'
+      // The main process may send raw prose (localizable, `%i18n:`-tagged or
+      // plain); anything else falls back to the packaged-builds hint.
+      return state.message ? localizeErrorMessage(language, state.message) : t('about.updateDev')
     case 'checking':
-      return 'Checking for updates…'
+      return t('about.updateChecking')
     case 'not-available':
-      return "You're on the latest version."
+      return t('about.updateLatest')
     case 'available':
       return state.version
-        ? `Update available: version ${state.version}. Downloading…`
-        : 'Update available. Downloading…'
+        ? t('about.updateAvailableVersion', { version: state.version })
+        : t('about.updateAvailable')
     case 'downloading': {
       if (typeof state.progress === 'number') {
-        return `Downloading update… ${Math.round(state.progress * 100)}%`
+        return t('about.updateDownloadingPercent', { percent: Math.round(state.progress * 100) })
       }
-      return 'Downloading update…'
+      return t('about.updateDownloading')
     }
     case 'downloaded':
       return state.version
-        ? `Version ${state.version} downloaded — it will install when you quit Mail Samurai.`
-        : 'Update downloaded — it will install when you quit Mail Samurai.'
+        ? t('about.updateDownloadedVersion', { version: state.version })
+        : t('about.updateDownloaded')
     case 'error':
-      return state.message ? `Update error: ${state.message}` : 'Update error.'
+      return state.message
+        ? t('about.updateErrorWith', { message: localizeErrorMessage(language, state.message) })
+        : t('about.updateError')
   }
 }
 
 export function SettingsAboutPage(): React.JSX.Element {
+  const { t, language, errorMessage } = useI18n()
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [updateState, setUpdateState] = useState<UpdateState>({ status: 'idle' })
   const [manualError, setManualError] = useState<string | null>(null)
@@ -66,7 +71,7 @@ export function SettingsAboutPage(): React.JSX.Element {
       const next = await window.api.app.checkForUpdates()
       setUpdateState(next)
     } catch (err) {
-      setManualError(ipcErrorMessage(err))
+      setManualError(errorMessage(err))
     }
   }
 
@@ -82,24 +87,24 @@ export function SettingsAboutPage(): React.JSX.Element {
     try {
       const result = await window.api.app.exportLogs()
       if (result.saved) {
-        setExportStatus('Logs saved. Attach the file to your GitHub issue.')
+        setExportStatus(t('about.logsSaved'))
       }
     } catch (err) {
-      setExportStatus(`Couldn't export logs: ${ipcErrorMessage(err)}`)
+      setExportStatus(t('about.logsExportFailed', { error: errorMessage(err) }))
     } finally {
       setExporting(false)
     }
   }
 
-  const homepage = info?.homepage ?? 'https://github.com/nicolaslopezj/mail-samurai'
-  const status = statusLabel(updateState)
+  const homepage = info?.homepage ?? 'https://github.com/Rodgervvv/OpenMail'
+  const status = statusLabel(t, language, updateState)
 
   return (
     <section className="space-y-8">
       <div>
-        <h2 className="text-base font-semibold">About</h2>
+        <h2 className="text-base font-semibold">{t('about.title')}</h2>
         <p className="text-sm text-muted-foreground">
-          Mail Samurai is an open-source email client built by{' '}
+          {t('about.descriptionPrefix')}{' '}
           <button
             type="button"
             onClick={() => handleOpen('https://github.com/nicolaslopezj')}
@@ -107,21 +112,21 @@ export function SettingsAboutPage(): React.JSX.Element {
           >
             Nicolás López
           </button>
-          . Released under the MIT license.
+          {t('about.descriptionSuffix')}
         </p>
       </div>
 
       <div className="space-y-2">
-        <div className="text-sm font-medium">Source code</div>
+        <div className="text-sm font-medium">{t('about.sourceCode')}</div>
         <Button type="button" variant="outline" size="sm" onClick={() => handleOpen(homepage)}>
           <GithubIcon />
-          View on GitHub
+          {t('about.viewOnGitHub')}
           <ExternalLinkIcon className="size-3.5 opacity-60" />
         </Button>
       </div>
 
       <div className="space-y-2">
-        <div className="text-sm font-medium">Version</div>
+        <div className="text-sm font-medium">{t('about.version')}</div>
         <div className="flex flex-wrap items-center gap-3">
           <code className="rounded-md border bg-muted/40 px-2 py-1 font-mono text-xs">
             {info?.version ?? '…'}
@@ -134,7 +139,9 @@ export function SettingsAboutPage(): React.JSX.Element {
             ) : (
               <RefreshCwIcon />
             )}
-            {updateState.status === 'downloaded' ? 'Check again' : 'Check for updates'}
+            {updateState.status === 'downloaded'
+              ? t('about.checkAgain')
+              : t('about.checkForUpdates')}
           </Button>
         </div>
         {status && <p className="text-xs text-muted-foreground">{status}</p>}
@@ -142,10 +149,8 @@ export function SettingsAboutPage(): React.JSX.Element {
       </div>
 
       <div className="space-y-2">
-        <div className="text-sm font-medium">Troubleshooting</div>
-        <p className="text-xs text-muted-foreground">
-          Export a log bundle with version and device info to attach to a GitHub issue.
-        </p>
+        <div className="text-sm font-medium">{t('about.troubleshooting')}</div>
+        <p className="text-xs text-muted-foreground">{t('about.troubleshootingDescription')}</p>
         <Button
           type="button"
           variant="outline"
@@ -154,7 +159,7 @@ export function SettingsAboutPage(): React.JSX.Element {
           disabled={exporting}
         >
           {exporting ? <Loader2Icon className="animate-spin" /> : <FileTextIcon />}
-          Export logs
+          {t('about.exportLogs')}
         </Button>
         {exportStatus && <p className="text-xs text-muted-foreground">{exportStatus}</p>}
       </div>

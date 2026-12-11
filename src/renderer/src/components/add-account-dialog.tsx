@@ -1,9 +1,19 @@
 import {
   type Account,
   type AccountDraft,
-  IMAP_PRESETS,
+  detectProviderByEmail,
+  FETCH_WINDOW_DEFAULT,
+  FETCH_WINDOWS,
+  type FetchWindow,
   IMAP_PROVIDERS,
-  type ImapProvider
+  type ImapProvider,
+  MAIL_ENCRYPTIONS,
+  MAIL_PROVIDER_GROUPS,
+  MAIL_SERVER_DEFAULT,
+  MAIL_SERVER_PORTS,
+  type MailEncryption,
+  type MailServerConfig,
+  providerEntry
 } from '@shared/settings'
 import { ExternalLinkIcon, Loader2Icon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -23,46 +33,125 @@ import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue
 } from '@/components/ui/select'
-import { ipcErrorMessage } from '@/lib/ipc-error'
+import { useI18n } from '@/lib/i18n'
 
 type Props = {
   trigger: React.ReactNode
-  onAdded: (account: Account) => void
+  onAdded: (account: Account, fetchWindow: FetchWindow) => void
+  /** Called when the user closes the post-add confirmation. */
+  onDone?: () => void
 }
 
-export function AddAccountDialog({ trigger, onAdded }: Props): React.JSX.Element {
+const DEFAULT_PROVIDER: ImapProvider = 'gmail'
+const CUSTOM_PROVIDER: ImapProvider = 'custom'
+
+export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX.Element {
+  const { t, errorMessage } = useI18n()
   const [open, setOpen] = useState(false)
-  const [provider, setProvider] = useState<ImapProvider>('gmail')
+  const [provider, setProvider] = useState<ImapProvider>(DEFAULT_PROVIDER)
+  const [fetchWindow, setFetchWindow] = useState<FetchWindow>(FETCH_WINDOW_DEFAULT)
+  /** The account just created — swaps the form for a "mail is on its way" note. */
+  const [added, setAdded] = useState<Account | null>(null)
   const [email, setEmail] = useState('')
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
-  const [host, setHost] = useState('')
-  const [port, setPort] = useState('993')
+  const [imap, setImap] = useState<MailServerConfig>(() => ({
+    ...(providerEntry(DEFAULT_PROVIDER).imap ?? MAIL_SERVER_DEFAULT.imap)
+  }))
+  const [smtp, setSmtp] = useState<MailServerConfig>(() => ({
+    ...(providerEntry(DEFAULT_PROVIDER).smtp ?? MAIL_SERVER_DEFAULT.smtp)
+  }))
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** The user picked a provider by hand — stop overriding it from the address. */
+  const [providerChosen, setProviderChosen] = useState(false)
 
   // Reset the form whenever the dialog closes.
   useEffect(() => {
-    if (!open) {
-      setProvider('gmail')
-      setEmail('')
-      setPassword('')
-      setHost('')
-      setPort('993')
-      setSubmitting(false)
-      setError(null)
-    }
+    if (open) return
+    setProvider(DEFAULT_PROVIDER)
+    setFetchWindow(FETCH_WINDOW_DEFAULT)
+    setEmail('')
+    setUsername('')
+    setPassword('')
+    setImap({ ...(providerEntry(DEFAULT_PROVIDER).imap ?? MAIL_SERVER_DEFAULT.imap) })
+    setSmtp({ ...(providerEntry(DEFAULT_PROVIDER).smtp ?? MAIL_SERVER_DEFAULT.smtp) })
+    setSubmitting(false)
+    setAdded(null)
+    setError(null)
+    setProviderChosen(false)
   }, [open])
 
-  const providerMeta = useMemo(() => IMAP_PROVIDERS.find((p) => p.value === provider), [provider])
-  const isCustom = provider === 'custom'
-  const canSubmit =
-    email.trim().length > 0 &&
-    password.length > 0 &&
-    (!isCustom || (host.trim().length > 0 && /^\d+$/.test(port)))
+  const providerMeta = useMemo(() => providerEntry(provider), [provider])
+  const isCustom = provider === CUSTOM_PROVIDER
+  const international = IMAP_PROVIDERS.filter((p) => p.group === 'international')
+  const china = IMAP_PROVIDERS.filter((p) => p.group === 'china')
+
+  /** Copy a provider's presets into the form. */
+  function applyProvider(value: ImapProvider): void {
+    setProvider(value)
+    const entry = providerEntry(value)
+    if (entry.imap) setImap({ ...entry.imap })
+    if (entry.smtp) setSmtp({ ...entry.smtp })
+  }
+
+  function handleProviderChange(value: string): void {
+    setProviderChosen(true)
+    applyProvider(value as ImapProvider)
+  }
+
+  /**
+   * Fill in the provider as soon as the typed address matches a known domain.
+   * A hand-picked provider wins over autodetection, except when the user is on
+   * Custom — then a recognizable domain still offers its presets.
+   */
+  function handleEmailChange(value: string): void {
+    setEmail(value)
+    const detected = detectProviderByEmail(value)
+    if (!detected || detected.value === provider) return
+    if (providerChosen && !isCustom) return
+    applyProvider(detected.value)
+    setProviderChosen(false)
+  }
+
+  /**
+   * Changing encryption moves the port to that mode's usual port, but only
+   * when it currently holds the usual port of the old mode — a hand-typed
+   * port survives.
+   */
+  function handleEncryptionChange(
+    kind: 'imap' | 'smtp',
+    next: MailEncryption,
+    current: MailServerConfig,
+    apply: (value: MailServerConfig) => void
+  ): void {
+    const usualPorts = MAIL_SERVER_PORTS[kind]
+    const wasUsual = current.port === usualPorts[current.encryption]
+    apply({ ...current, encryption: next, port: wasUsual ? usualPorts[next] : current.port })
+  }
+
+  function handlePortChange(
+    current: MailServerConfig,
+    apply: (value: MailServerConfig) => void,
+    raw: string
+  ): void {
+    apply({ ...current, port: raw === '' ? 0 : Number(raw) })
+  }
+
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+  const serverValid = (server: MailServerConfig): boolean =>
+    server.host.trim().length > 0 &&
+    Number.isInteger(server.port) &&
+    server.port > 0 &&
+    server.port <= 65535
+  const canSubmit = emailValid && password.length > 0 && serverValid(imap) && serverValid(smtp)
 
   async function handleSubmit(event: React.FormEvent): Promise<void> {
     event.preventDefault()
@@ -72,158 +161,278 @@ export function AddAccountDialog({ trigger, onAdded }: Props): React.JSX.Element
     const draft: AccountDraft = {
       provider,
       email: email.trim(),
+      username: username.trim(),
       password,
-      host: isCustom ? host.trim() : undefined,
-      port: isCustom ? Number(port) : undefined
+      imap: { ...imap, host: imap.host.trim() },
+      smtp: { ...smtp, host: smtp.host.trim() },
+      fetchWindow
     }
     try {
       const account = await window.api.accounts.add(draft)
-      onAdded(account)
-      setOpen(false)
+      onAdded(account, fetchWindow)
+      // Keep the dialog up with a short confirmation: the first sync runs in
+      // the background and a large backfill may take a while.
+      setAdded(account)
     } catch (err) {
-      setError(ipcErrorMessage(err))
+      setError(errorMessage(err))
       setSubmitting(false)
     }
   }
 
+  function closeAdded(): void {
+    setOpen(false)
+    onDone?.()
+  }
+
+  function renderServerFields(
+    kind: 'imap' | 'smtp',
+    server: MailServerConfig,
+    apply: (value: MailServerConfig) => void
+  ): React.JSX.Element {
+    return (
+      <div className="grid grid-cols-[1fr_5rem_7.5rem] gap-2">
+        <div className="space-y-2">
+          <Label htmlFor={`account-${kind}-host`}>{t('accounts.host')}</Label>
+          <Input
+            id={`account-${kind}-host`}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={kind === 'imap' ? 'imap.example.com' : 'smtp.example.com'}
+            value={server.host}
+            onChange={(e) => apply({ ...server, host: e.target.value })}
+            disabled={submitting}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor={`account-${kind}-port`}>{t('accounts.port')}</Label>
+          <Input
+            id={`account-${kind}-port`}
+            inputMode="numeric"
+            pattern="\d*"
+            value={server.port === 0 ? '' : server.port}
+            onChange={(e) => handlePortChange(server, apply, e.target.value)}
+            disabled={submitting}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor={`account-${kind}-encryption`}>{t('accounts.encryption')}</Label>
+          <Select
+            value={server.encryption}
+            onValueChange={(v) => handleEncryptionChange(kind, v as MailEncryption, server, apply)}
+            disabled={submitting}
+          >
+            <SelectTrigger id={`account-${kind}-encryption`} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {MAIL_ENCRYPTIONS.map((e) => (
+                <SelectItem key={e.value} value={e.value}>
+                  {t(e.labelKey)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+    )
+  }
+
+  const encryptionHint = MAIL_ENCRYPTIONS.find((e) => e.value === imap.encryption)
+  const windowHint = FETCH_WINDOWS.find((w) => w.value === fetchWindow)
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent>
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <DialogHeader>
-            <DialogTitle>Add email account</DialogTitle>
-            <DialogDescription>
-              Mail Samurai uses IMAP with an app-specific password. Your Google or Apple account
-              password won&apos;t work here.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-2">
-            <Label htmlFor="account-provider">Provider</Label>
-            <Select
-              value={provider}
-              onValueChange={(v) => setProvider(v as ImapProvider)}
-              disabled={submitting}
-            >
-              <SelectTrigger id="account-provider" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {IMAP_PROVIDERS.map((p) => (
-                  <SelectItem key={p.value} value={p.value}>
-                    {p.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {providerMeta?.helpText && (
+      <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto">
+        {added ? (
+          <div className="space-y-5">
+            <DialogHeader>
+              <DialogTitle>{t('accounts.addedTitle')}</DialogTitle>
+              <DialogDescription>
+                {t('accounts.addedDescription', {
+                  email: added.email,
+                  window: t(windowHint?.labelKey ?? 'accounts.window7')
+                })}
+              </DialogDescription>
+            </DialogHeader>
             <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-              {providerMeta.helpText}
-              {providerMeta.helpUrl && (
-                <>
-                  {' '}
-                  <a
-                    href={providerMeta.helpUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-0.5 font-medium text-foreground underline underline-offset-2"
-                  >
-                    Open settings
-                    <ExternalLinkIcon className="size-3" />
-                  </a>
-                </>
-              )}
+              {t('accounts.addedHint')}
             </div>
-          )}
-
-          <div className="space-y-2">
-            <Label htmlFor="account-email">Email address</Label>
-            <Input
-              id="account-email"
-              type="email"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              disabled={submitting}
-              required
-            />
+            <DialogFooter>
+              <Button type="button" onClick={closeAdded}>
+                {t('common.close')}
+              </Button>
+            </DialogFooter>
           </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-5">
+            <DialogHeader>
+              <DialogTitle>{t('accounts.addTitle')}</DialogTitle>
+              <DialogDescription>{t('accounts.addDescription')}</DialogDescription>
+            </DialogHeader>
 
-          <div className="space-y-2">
-            <Label htmlFor="account-password">App password</Label>
-            <Input
-              id="account-password"
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="Paste the app-specific password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={submitting}
-              required
-            />
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="account-provider">{t('accounts.provider')}</Label>
+              <Select value={provider} onValueChange={handleProviderChange} disabled={submitting}>
+                <SelectTrigger id="account-provider" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {MAIL_PROVIDER_GROUPS.map((group) => (
+                    <SelectGroup key={group.value}>
+                      <SelectLabel>{t(group.labelKey)}</SelectLabel>
+                      {(group.value === 'international' ? international : china).map((p) => (
+                        <SelectItem key={p.value} value={p.value}>
+                          {t(p.labelKey)}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ))}
+                  <SelectSeparator />
+                  <SelectItem value={CUSTOM_PROVIDER}>
+                    {t(providerEntry(CUSTOM_PROVIDER).labelKey)}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
 
-          {isCustom && (
-            <div className="grid grid-cols-[1fr_6rem] gap-2">
+            {providerMeta.helpKey && (
+              <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                {t(providerMeta.helpKey)}
+                {providerMeta.helpUrl && (
+                  <>
+                    {' '}
+                    <a
+                      href={providerMeta.helpUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-0.5 font-medium text-foreground underline underline-offset-2"
+                    >
+                      {t('accounts.openSettings')}
+                      <ExternalLinkIcon className="size-3" />
+                    </a>
+                  </>
+                )}
+              </div>
+            )}
+
+            {!isCustom && emailValid && detectProviderByEmail(email)?.value === provider && (
+              <p className="text-xs text-muted-foreground">
+                {t('accounts.detected', { provider: t(providerMeta.labelKey) })}
+              </p>
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
-                <Label htmlFor="account-host">IMAP host</Label>
+                <Label htmlFor="account-email">{t('accounts.email')}</Label>
                 <Input
-                  id="account-host"
+                  id="account-email"
+                  type="email"
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder="imap.example.com"
-                  value={host}
-                  onChange={(e) => setHost(e.target.value)}
+                  placeholder={t('accounts.emailPlaceholder')}
+                  value={email}
+                  onChange={(e) => handleEmailChange(e.target.value)}
                   disabled={submitting}
+                  required
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="account-port">Port</Label>
+                <Label htmlFor="account-password">{t('accounts.appPassword')}</Label>
                 <Input
-                  id="account-port"
-                  inputMode="numeric"
-                  pattern="\d*"
-                  value={port}
-                  onChange={(e) => setPort(e.target.value)}
+                  id="account-password"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={t('accounts.appPasswordPlaceholder')}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
                   disabled={submitting}
+                  required
                 />
               </div>
             </div>
-          )}
 
-          {!isCustom && (
-            <p className="text-xs text-muted-foreground">
-              Connects to{' '}
-              <code className="rounded bg-muted px-1 py-0.5 text-[11px]">
-                {IMAP_PRESETS[provider].host}:{IMAP_PRESETS[provider].port}
-              </code>
-            </p>
-          )}
-
-          {error && (
-            <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-              {error}
+            <div className="space-y-2">
+              <Label htmlFor="account-username">{t('accounts.username')}</Label>
+              <Input
+                id="account-username"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={t('accounts.usernamePlaceholder')}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                disabled={submitting}
+              />
+              <p className="text-xs text-muted-foreground">{t('accounts.usernameHint')}</p>
             </div>
-          )}
 
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button type="button" variant="outline" disabled={submitting}>
-                Cancel
+            <div className="space-y-3 rounded-md border px-3 py-3">
+              <div>
+                <p className="text-sm font-medium">{t('accounts.manualConfig')}</p>
+                <p className="text-xs text-muted-foreground">{t('accounts.manualConfigHint')}</p>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                  {t('accounts.incoming')}
+                </Label>
+                {renderServerFields('imap', imap, setImap)}
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+                  {t('accounts.outgoing')}
+                </Label>
+                {renderServerFields('smtp', smtp, setSmtp)}
+              </div>
+              {encryptionHint && (
+                <p className="text-xs text-muted-foreground">{t(encryptionHint.hintKey)}</p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <Label>{t('accounts.fetchWindow')}</Label>
+              <div className="flex gap-2">
+                {FETCH_WINDOWS.map((window) => (
+                  <Button
+                    key={window.value}
+                    type="button"
+                    variant={fetchWindow === window.value ? 'secondary' : 'outline'}
+                    size="sm"
+                    aria-pressed={fetchWindow === window.value}
+                    onClick={() => setFetchWindow(window.value)}
+                    disabled={submitting}
+                    className="flex-1"
+                  >
+                    {t(window.labelKey)}
+                  </Button>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {windowHint ? t(windowHint.hintKey) : null}
+              </p>
+            </div>
+
+            <p className="text-xs text-muted-foreground">{t('accounts.testNote')}</p>
+
+            {error && (
+              <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                {error}
+              </div>
+            )}
+
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button type="button" variant="outline" disabled={submitting}>
+                  {t('common.cancel')}
+                </Button>
+              </DialogClose>
+              <Button type="submit" disabled={!canSubmit || submitting}>
+                {submitting && <Loader2Icon className="animate-spin" />}
+                {submitting ? t('accounts.testing') : t('accounts.addButton')}
               </Button>
-            </DialogClose>
-            <Button type="submit" disabled={!canSubmit || submitting}>
-              {submitting && <Loader2Icon className="animate-spin" />}
-              {submitting ? 'Testing connection…' : 'Add account'}
-            </Button>
-          </DialogFooter>
-        </form>
+            </DialogFooter>
+          </form>
+        )}
       </DialogContent>
     </Dialog>
   )

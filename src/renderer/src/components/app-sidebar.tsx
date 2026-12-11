@@ -11,14 +11,19 @@ import {
   ArchiveIcon,
   CheckIcon,
   DownloadIcon,
+  FlameIcon,
   InboxIcon,
+  Loader2Icon,
   MailsIcon,
   PenSquareIcon,
+  RefreshCwIcon,
+  ReplyIcon,
   SettingsIcon,
   TagIcon
 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
+import { toast } from 'sonner'
 import { ComposeDialog } from '@/components/compose-dialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -34,7 +39,9 @@ import {
   SidebarMenuButton,
   SidebarMenuItem
 } from '@/components/ui/sidebar'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { categoryIconComponent } from '@/lib/category-icon'
+import { useI18n } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 const EMPTY_COUNTS: MessageCounts = {
@@ -47,7 +54,9 @@ const EMPTY_COUNTS: MessageCounts = {
   archiveUnread: {},
   archiveUnreadTotal: 0,
   completedRecent: {},
-  completedRecentTotal: 0
+  completedRecentTotal: 0,
+  importantUnread: 0,
+  needsReplyTotal: 0
 }
 
 function CountBadge({ count }: { count: number }): React.JSX.Element | null {
@@ -56,6 +65,7 @@ function CountBadge({ count }: { count: number }): React.JSX.Element | null {
 }
 
 export function AppSidebar(): React.JSX.Element {
+  const { t, errorMessage } = useI18n()
   const location = useLocation()
   const pathname = location.pathname
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -71,6 +81,30 @@ export function AppSidebar(): React.JSX.Element {
   const [composeOpen, setComposeOpen] = useState(false)
   const [updateState, setUpdateState] = useState<UpdateState>({ status: 'idle' })
   const [installing, setInstalling] = useState(false)
+  const [fetching, setFetching] = useState(false)
+
+  /**
+   * Pull new mail from every account in one go. Results land through the
+   * regular `messages:changed` path, so lists and badges refresh on their own.
+   */
+  async function handleFetchAll(): Promise<void> {
+    if (fetching) return
+    setFetching(true)
+    try {
+      const summary = await window.api.sync.fetchAll()
+      if (summary.failed > 0 && summary.added === 0) {
+        toast.error(t('nav.fetchFailed'))
+      } else {
+        toast(
+          summary.added > 0 ? t('nav.fetchDone', { count: summary.added }) : t('nav.fetchNothing')
+        )
+      }
+    } catch (err) {
+      toast.error(errorMessage(err))
+    } finally {
+      setFetching(false)
+    }
+  }
 
   function clearCategoryDrag(): void {
     setDragIndex(null)
@@ -158,7 +192,7 @@ export function AppSidebar(): React.JSX.Element {
       <SidebarHeader className="h-10 p-0" />
       <SidebarContent>
         <SidebarGroup className="pb-0">
-          <SidebarGroupContent>
+          <SidebarGroupContent className="space-y-2">
             <Button
               type="button"
               variant="outline"
@@ -167,14 +201,64 @@ export function AppSidebar(): React.JSX.Element {
               className="no-drag w-full justify-start gap-2"
             >
               <PenSquareIcon />
-              <span>New Message</span>
+              <span>{t('nav.newMessage')}</span>
             </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleFetchAll}
+                  disabled={fetching}
+                  className="no-drag w-full justify-start gap-2 text-muted-foreground"
+                  aria-label={t('nav.fetchAll')}
+                >
+                  {fetching ? <Loader2Icon className="animate-spin" /> : <RefreshCwIcon />}
+                  <span>{fetching ? t('nav.fetchingAll') : t('nav.fetchAll')}</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="right">{t('nav.fetchAllHint')}</TooltipContent>
+            </Tooltip>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup className="pb-0">
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  className="no-drag"
+                  isActive={location.pathname === '/important'}
+                >
+                  <Link to="/important">
+                    <FlameIcon />
+                    <span>{t('inbox.important')}</span>
+                  </Link>
+                </SidebarMenuButton>
+                <CountBadge count={counts.importantUnread} />
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  className="no-drag"
+                  isActive={location.pathname === '/needs-reply'}
+                >
+                  <Link to="/needs-reply">
+                    <ReplyIcon />
+                    <span>{t('inbox.needsReply')}</span>
+                  </Link>
+                </SidebarMenuButton>
+                <CountBadge count={counts.needsReplyTotal} />
+              </SidebarMenuItem>
+            </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
 
         {categories.length > 0 && (
           <SidebarGroup>
-            <SidebarGroupLabel>Categories</SidebarGroupLabel>
+            <SidebarGroupLabel>{t('nav.categories')}</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
                 {categories.map((category, index) => {
@@ -247,7 +331,7 @@ export function AppSidebar(): React.JSX.Element {
                     >
                       <Link to="/others">
                         <TagIcon />
-                        <span>Other</span>
+                        <span>{t('nav.other')}</span>
                       </Link>
                     </SidebarMenuButton>
                     <CountBadge
@@ -263,14 +347,14 @@ export function AppSidebar(): React.JSX.Element {
         )}
 
         <SidebarGroup>
-          <SidebarGroupLabel>Mailboxes</SidebarGroupLabel>
+          <SidebarGroupLabel>{t('nav.mailboxes')}</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton asChild className="no-drag" isActive={location.pathname === '/'}>
                   <Link to="/">
                     <MailsIcon />
-                    <span>All Inboxes</span>
+                    <span>{t('nav.allInboxes')}</span>
                   </Link>
                 </SidebarMenuButton>
                 <CountBadge count={counts.inboxUnreadTotal} />
@@ -298,7 +382,7 @@ export function AppSidebar(): React.JSX.Element {
         </SidebarGroup>
 
         <SidebarGroup>
-          <SidebarGroupLabel>Completed</SidebarGroupLabel>
+          <SidebarGroupLabel>{t('nav.completed')}</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
@@ -309,7 +393,7 @@ export function AppSidebar(): React.JSX.Element {
                 >
                   <Link to="/completed">
                     <CheckIcon />
-                    <span>Recently Completed</span>
+                    <span>{t('nav.recentlyCompleted')}</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -335,7 +419,7 @@ export function AppSidebar(): React.JSX.Element {
         </SidebarGroup>
 
         <SidebarGroup>
-          <SidebarGroupLabel>Archived</SidebarGroupLabel>
+          <SidebarGroupLabel>{t('nav.archived')}</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
@@ -346,7 +430,7 @@ export function AppSidebar(): React.JSX.Element {
                 >
                   <Link to="/archive">
                     <ArchiveIcon />
-                    <span>All Archived</span>
+                    <span>{t('nav.allArchived')}</span>
                   </Link>
                 </SidebarMenuButton>
                 <CountBadge count={counts.archiveUnreadTotal} />
@@ -386,10 +470,10 @@ export function AppSidebar(): React.JSX.Element {
               <DownloadIcon />
               <span>
                 {installing
-                  ? 'Restarting…'
+                  ? t('nav.restarting')
                   : updateState.version
-                    ? `Update to ${updateState.version}`
-                    : 'Update now'}
+                    ? t('nav.updateTo', { version: updateState.version })
+                    : t('nav.updateNow')}
               </span>
             </Button>
           </div>
@@ -403,7 +487,7 @@ export function AppSidebar(): React.JSX.Element {
             >
               <Link to="/settings">
                 <SettingsIcon />
-                <span>Settings</span>
+                <span>{t('nav.settings')}</span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>

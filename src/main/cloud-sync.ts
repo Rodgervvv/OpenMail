@@ -36,6 +36,7 @@ import {
   drainCloudOverlayBuffer,
   listCategorizedForBackfill,
   listRefsByMessageId,
+  setAiMeta,
   setAiSummary,
   setCategory as setLocalCategory
 } from './messages-store'
@@ -47,6 +48,7 @@ import {
   type CloudEvent,
   KV_KEYS,
   type OverlaySetPayload,
+  payloadPriority,
   pullCategories,
   pullEventsSince,
   pullKv,
@@ -144,6 +146,8 @@ export async function pushLocalHistory(): Promise<number> {
           messageId: item.messageId,
           categoryId: item.categoryId,
           aiSummary: item.aiSummary,
+          aiPriority: item.aiPriority,
+          aiNeedsReply: item.aiNeedsReply,
           categorizedAt: item.categorizedAt
         },
         createdAt: item.categorizedAt
@@ -239,6 +243,8 @@ function applyOverlayEvent(event: CloudEvent): void {
       messageId: payload.messageId,
       categoryId: payload.categoryId,
       aiSummary: payload.aiSummary,
+      aiPriority: payloadPriority(payload.aiPriority),
+      aiNeedsReply: payload.aiNeedsReply ?? null,
       categorizedAt: payload.categorizedAt,
       eventId: event.id
     })
@@ -247,6 +253,10 @@ function applyOverlayEvent(event: CloudEvent): void {
   for (const ref of refs) {
     setLocalCategory(ref.accountId, ref.uid, payload.categoryId)
     setAiSummary(ref.accountId, ref.uid, payload.aiSummary)
+    setAiMeta(ref.accountId, ref.uid, {
+      priority: payloadPriority(payload.aiPriority),
+      needsReply: payload.aiNeedsReply ?? null
+    })
   }
 }
 

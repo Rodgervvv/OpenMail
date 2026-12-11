@@ -1,6 +1,7 @@
 import { app, BrowserWindow } from 'electron'
 import log from 'electron-log/main'
 import { autoUpdater } from 'electron-updater'
+import { i18nError } from '../shared/i18n'
 import type { UpdateState } from '../shared/settings'
 
 const CHECK_INTERVAL_MS = 30 * 60 * 1000
@@ -29,7 +30,7 @@ export function quitAndInstallUpdate(): void {
 
 export async function checkForUpdatesManually(): Promise<UpdateState> {
   if (!app.isPackaged) {
-    setState({ status: 'dev', message: 'Updates are only available in packaged builds.' })
+    setState({ status: 'dev', message: i18nError('about.updateDev').message })
     return state
   }
   try {
@@ -53,7 +54,7 @@ export function startAutoUpdater(): void {
 
   if (!app.isPackaged) {
     log.info('[auto-updater] dev mode — skipping')
-    setState({ status: 'dev', message: 'Updates are only available in packaged builds.' })
+    setState({ status: 'dev', message: i18nError('about.updateDev').message })
     return
   }
 

@@ -7,6 +7,9 @@
   --radius: 0.625rem;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
+  /* Window chrome tint — the neutral gray macOS uses for non-special windows,
+     per HIG Materials guidance (never pure black or pure white). */
+  --surface: oklch(0.965 0.002 260);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
@@ -26,8 +29,12 @@
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
+  /* Window background follows the HIG's dark chrome gray, not near-black. */
+  --background: oklch(0.23 0.003 260);
   --foreground: oklch(0.985 0 0);
+  /* Lifted, slightly cool gray — HIG dark chrome reads as ~#2a2a2d, not near
+     black, which is what made the previous tint look harsh. */
+  --surface: oklch(0.255 0.004 260);
   --card: oklch(0.205 0 0);
   --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.269 0 0);
@@ -52,6 +59,7 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --color-background: var(--background);
+  --color-surface: var(--surface);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
@@ -78,10 +86,13 @@
 
   body {
     @apply bg-background text-foreground;
+    /* macOS native text uses SF Pro through the system font stack. Inter is
+       only present if the user happens to have it installed, so it must not
+       lead the list — otherwise typed interfaces mix two typefaces. */
     font-family:
-      Inter,
       -apple-system,
       BlinkMacSystemFont,
+      'SF Pro Text',
       'Segoe UI',
       Roboto,
       sans-serif;

@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { i18nError } from '../shared/i18n'
 import type { MacContactsStatus } from '../shared/settings'
 import { getDb } from './db'
 
@@ -34,9 +35,9 @@ function getNative(): NativeModule | null {
   }
   try {
     // Native direct bridge to CNContactStore. We keep this in-process so the
-    // permission lands under Privacy & Security -> Contacts for Mail Samurai.
+    // permission lands under Privacy & Security -> Contacts for OpenMail.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    nativeCache = require('@mail-samurai/mac-contacts-native') as NativeModule
+    nativeCache = require('@openmail/mac-contacts-native') as NativeModule
     console.log(`[mac-contacts] loaded native module (${runtimeContext()})`)
   } catch (err) {
     console.error('[mac-contacts] failed to load native module:', err)
@@ -98,15 +99,13 @@ export type MacImportResult = {
 
 export async function importAll(): Promise<MacImportResult> {
   const n = getNative()
-  if (!n) throw new Error('macOS Contacts are not available on this platform.')
+  if (!n) throw i18nError('errors.contacts.unsupported')
   const status = getAuthStatus()
   console.log(`[mac-contacts] importAll requested with status=${status}`)
   if (status !== 'authorized') {
-    throw new Error(
-      status === 'denied'
-        ? 'Contacts access was denied. Grant access in System Settings → Privacy & Security → Contacts.'
-        : `Contacts access not granted (${status}).`
-    )
+    throw status === 'denied'
+      ? i18nError('errors.contacts.denied')
+      : i18nError('errors.contacts.notGranted', { status })
   }
 
   const contacts = await n.getAllContacts()

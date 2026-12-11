@@ -13,11 +13,11 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Mail Samurai — AI-powered inbox for macOS",
+  title: "OpenMail — AI-powered inbox for macOS",
   description:
     "A desktop email client that connects to any IMAP account and uses AI to categorize every message. Open source, privacy-first, no Gmail API required.",
   openGraph: {
-    title: "Mail Samurai",
+    title: "OpenMail",
     description:
       "AI-powered IMAP email client for macOS. Open source, MIT licensed.",
     type: "website",

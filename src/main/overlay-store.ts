@@ -1,5 +1,5 @@
 /**
- * The cloud-side schema for Mail Samurai. The cloud DB (Turso / libSQL)
+ * The cloud-side schema for OpenMail. The cloud DB (Turso / libSQL)
  * hosts three tables:
  *
  *  1. `events` — append-only log of changes to per-message state (category,
@@ -21,6 +21,7 @@
  */
 
 import type {
+  AiPriority,
   Category,
   CategoryAction,
   CategoryCountMode,
@@ -74,7 +75,18 @@ export type OverlaySetPayload = {
   messageId: string
   categoryId: string | null
   aiSummary: string | null
+  /**
+   * Priority / needs-reply verdicts. Optional so events written by older
+   * clients (which only knew category + summary) still parse.
+   */
+  aiPriority?: AiPriority | null
+  aiNeedsReply?: boolean | null
   categorizedAt: number
+}
+
+/** Normalize an optional priority from a payload written by any client version. */
+export function payloadPriority(value: AiPriority | null | undefined): AiPriority | null {
+  return value === 'high' || value === 'normal' || value === 'low' ? value : null
 }
 
 export type CloudEvent = {

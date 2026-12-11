@@ -15,7 +15,7 @@ import {
 import Image from "next/image";
 import { buttonVariants } from "@/components/ui/button";
 
-const REPO_URL = "https://github.com/nicolaslopezj/mail-samurai";
+const REPO_URL = "https://github.com/Rodgervvv/OpenMail";
 const RELEASES_URL = `${REPO_URL}/releases/latest`;
 
 export default function Home() {
@@ -39,7 +39,7 @@ function Header() {
       <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between px-6">
         <a href="/" className="flex items-center gap-2 font-semibold">
           <LogoMark />
-          <span>Mail Samurai</span>
+          <span>OpenMail</span>
         </a>
         <nav className="flex items-center gap-1">
           <a
@@ -77,7 +77,7 @@ function Hero() {
           An inbox that sorts itself.
         </h1>
         <p className="mx-auto mt-6 max-w-[48ch] text-pretty text-lg text-muted-foreground">
-          Mail Samurai connects to any IMAP account and uses AI to label every
+          OpenMail connects to any IMAP account and uses AI to label every
           message the moment it arrives. Native macOS, open source, your keys.
         </p>
         <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row">
@@ -231,7 +231,7 @@ function Footer() {
       <div className="mx-auto flex w-full max-w-5xl flex-col items-center justify-between gap-3 text-sm text-muted-foreground sm:flex-row">
         <div className="flex items-center gap-2">
           <LogoMark />
-          <span>Mail Samurai · MIT</span>
+          <span>OpenMail · MIT</span>
         </div>
         <div className="flex items-center gap-5">
           <a
@@ -302,7 +302,7 @@ const mails = [
   },
   {
     from: "GitHub",
-    subject: "New pull request on mail-samurai",
+    subject: "New pull request on OpenMail",
     preview:
       "feat(imap): reuse connection pool across multiple mailboxes — @cora",
     time: "08:05",
@@ -321,7 +321,7 @@ const mails = [
 function InboxMockup() {
   return (
     <div className="relative overflow-hidden rounded-xl border border-border/60 bg-card shadow-2xl shadow-black/10 outline-1 -outline-offset-1 outline-black/5 dark:outline-white/10">
-      <WindowChrome title="Important · Mail Samurai" />
+      <WindowChrome title="Important · OpenMail" />
       <div className="grid grid-cols-[160px_280px_1fr] text-sm max-md:grid-cols-[140px_1fr]">
         <Sidebar />
         <MailList />

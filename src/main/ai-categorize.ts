@@ -1,30 +1,29 @@
-import { createGoogleGenerativeAI } from '@ai-sdk/google'
-import { createOpenAI } from '@ai-sdk/openai'
-import { generateObject } from 'ai'
+import { generateObject, type LanguageModel } from 'ai'
 import { z } from 'zod'
 import {
-  type AiProvider,
+  type AiPriority,
+  type CategorizationResult,
   type Category,
   type MessageWithBody,
   SUMMARY_LANGUAGES,
   type SummaryLanguage
 } from '../shared/settings'
 
-export type CategorizationResult = {
-  /** The matched category id, or `null` when no category applies. */
-  categoryId: string | null
-  /** One-sentence rationale from the model — useful for debugging / UI tooltip. */
-  reason: string
-  /**
-   * One-sentence gist of the email, written in the email's own language.
-   * Shown in the message list in place of the raw snippet.
-   */
-  summary: string
+export type CategorizeInput = {
+  message: MessageWithBody
+  categories: Category[]
+  allowUncategorized: boolean
+  model: LanguageModel
+  summaryLanguage?: SummaryLanguage
+  /** When false, the model skips the summary field entirely (token saving). */
+  includeSummary?: boolean
+  /** When false, the model skips the priority/needsReply fields. */
+  includeVerdict?: boolean
 }
 
 /**
- * Ask the configured LLM which user-defined category an email belongs to.
- * Returns the chosen category id, or `null` when the model decided nothing fits.
+ * Ask the configured LLM which user-defined category an email belongs to,
+ * how urgent it is, and whether it needs a reply.
  *
  * The model is given:
  *   - the list of categories (name + free-form instructions)
@@ -32,17 +31,26 @@ export type CategorizationResult = {
  * and must pick exactly one id from the allow-list, or the sentinel
  * `__none__` to mean "no category".
  */
-export async function categorizeMessage(
-  message: MessageWithBody,
-  categories: Category[],
-  allowUncategorized: boolean,
-  provider: AiProvider,
-  modelId: string,
-  apiKey: string,
-  summaryLanguage: SummaryLanguage = 'auto'
-): Promise<CategorizationResult> {
+export async function categorizeMessage(input: CategorizeInput): Promise<CategorizationResult> {
+  const {
+    message,
+    categories,
+    allowUncategorized,
+    model,
+    summaryLanguage = 'auto',
+    includeSummary = true,
+    includeVerdict = true
+  } = input
+
   if (categories.length === 0) {
-    return { categoryId: null, reason: 'No categories are configured.', summary: '' }
+    return {
+      categoryId: null,
+      reason: 'No categories are configured.',
+      summary: '',
+      priority: 'normal',
+      needsReply: false,
+      usage: { inputTokens: 0, outputTokens: 0 }
+    }
   }
 
   const forcedLanguage =
@@ -51,17 +59,18 @@ export async function categorizeMessage(
   const NONE = '__none__'
   const categoryIds = categories.map((c) => c.id)
   const allowedIds = allowUncategorized ? [NONE, ...categoryIds] : categoryIds
+
   // `language` comes FIRST on purpose: forcing the model to declare the email's
   // language before writing the summary reliably keeps summaries in the right
   // language (without this field the model tends to drift to the user's locale).
   const schema = z.object({
-    language: z.string(),
-    summary: z.string(),
+    ...(includeSummary ? { language: z.string(), summary: z.string() } : {}),
     categoryId: z.enum(allowedIds as [string, ...string[]]),
-    reason: z.string()
+    reason: z.string(),
+    ...(includeVerdict
+      ? { priority: z.enum(['high', 'normal', 'low']), needsReply: z.boolean() }
+      : {})
   })
-
-  const model = buildModel(provider, modelId, apiKey)
 
   const categoriesBlock = categories
     .map(
@@ -81,8 +90,10 @@ ${bodyText}`
   // picked only when the user's rule clearly fits. Without this framing models
   // tend to pick the "closest" category even when none actually match, which
   // pollutes the category views and empties the Inbox.
-  const languageRule = forcedLanguage
-    ? `1. \`language\`: always output exactly "${forcedLanguage}" — the user
+  const languageRule = !includeSummary
+    ? ''
+    : forcedLanguage
+      ? `1. \`language\`: always output exactly "${forcedLanguage}" — the user
    configured this as their preferred summary language.
 
 2. \`summary\`: write this ENTIRELY in ${forcedLanguage}, regardless of the
@@ -91,7 +102,7 @@ ${bodyText}`
      no headings, no markdown. Under 200 chars.
    - Factual gist: what the email is about and what it asks for / announces.
      No marketing fluff, no greetings, no signatures.`
-    : `1. \`language\`: detect the predominant language of the email body and output
+      : `1. \`language\`: detect the predominant language of the email body and output
    its English name (e.g. "English", "Spanish", "Portuguese", "French"). Use
    the body, not the user's locale, not your own default. If the body mixes
    languages, pick the dominant one.
@@ -103,8 +114,9 @@ ${bodyText}`
    - Factual gist: what the email is about and what it asks for / announces.
      No marketing fluff, no greetings, no signatures.`
 
+  const categoryStep = includeSummary ? 3 : 1
   const categoryRule = allowUncategorized
-    ? `3. \`categoryId\`:
+    ? `${categoryStep}. \`categoryId\`:
    - The DEFAULT outcome is "${NONE}" (no category). Most emails belong here.
    - Only pick a category when the email clearly and specifically matches
      that category's rule. Surface-level topical similarity is NOT enough.
@@ -112,23 +124,43 @@ ${bodyText}`
      return "${NONE}".
    - Never invent a category id. Pick from the provided list or use
      "${NONE}".`
-    : `3. \`categoryId\`:
+    : `${categoryStep}. \`categoryId\`:
    - You MUST choose exactly one real category id from the provided list.
    - Never return "${NONE}" and never leave the field empty.
    - Pick the single best match based on the user's rules, even when the fit
      is weak or more than one category could plausibly apply.
    - Never invent a category id.`
 
-  const system = `You route incoming email into user-defined categories and
-write a short summary of each email.
+  const priorityStep = categoryStep + 1
+  const verdictRules = !includeVerdict
+    ? ''
+    : `${priorityStep}. \`priority\`:
+   - "high": needs the user's attention within a day — a direct question or
+     deadline, money/invoices/security alerts, scheduling changes, anything
+     from someone the user clearly must act on.
+   - "normal": ordinary personal or work mail.
+   - "low": newsletters, automated notifications, receipts/promotions, no
+     action expected.
+
+${priorityStep + 1}. \`needsReply\`:
+   - true when the email asks the user for an answer, a decision, an action,
+     or a commitment (even an implicit one, like "are you available?").
+   - false for automated mail, FYI/announcements, and anything already
+     answered or that needs nothing from the user.`
+
+  const reasonStep = priorityStep + (includeVerdict ? 2 : 1)
+  const intro = includeSummary
+    ? `You route incoming email into user-defined categories and
+write a short summary of each email.`
+    : `You route incoming email into user-defined categories.`
+
+  const system = `${intro}
 
 Fill the fields in this order — each one depends on the previous.
 
-${languageRule}
+${[languageRule, categoryRule, verdictRules].filter(Boolean).join('\n\n')}
 
-${categoryRule}
-
-4. \`reason\`: one sentence (under 240 chars) stating which rule matched
+${reasonStep}. \`reason\`: one sentence (under 240 chars) stating which rule matched
    (and why), or why no rule matched. This field may be in English.`
 
   const categoriesPrompt = allowUncategorized
@@ -153,17 +185,38 @@ ${emailBlock}
 
 ${closingInstruction}`
 
-  const { object } = await generateObject({
+  // The schema varies with the feature switches, so the result is typed loosely
+  // and re-shaped below. Casting avoids fighting Zod's inferred union here.
+  const { object, usage } = (await generateObject({
     model,
     schema,
     system,
-    prompt
-  })
+    prompt,
+    // Summaries are short; a cap keeps local/small-context servers from
+    // over-generating and makes the JSON-mode fallback fast.
+    maxOutputTokens: 600
+  })) as {
+    object: {
+      language?: string
+      summary?: string
+      categoryId: string
+      reason: string
+      priority?: AiPriority
+      needsReply?: boolean
+    }
+    usage: { inputTokens?: number; outputTokens?: number }
+  }
 
   return {
     categoryId: object.categoryId === NONE ? null : object.categoryId,
     reason: object.reason,
-    summary: normalizeSummary(object.summary)
+    summary: includeSummary ? normalizeSummary(object.summary ?? '') : '',
+    priority: object.priority ?? 'normal',
+    needsReply: object.needsReply ?? false,
+    usage: {
+      inputTokens: usage?.inputTokens ?? 0,
+      outputTokens: usage?.outputTokens ?? 0
+    }
   }
 }
 
@@ -174,15 +227,6 @@ function normalizeSummary(raw: string): string {
     .map((l) => l.trim())
     .filter((l) => l.length > 0)
     .join(' ')
-}
-
-function buildModel(provider: AiProvider, modelId: string, apiKey: string) {
-  switch (provider) {
-    case 'openai':
-      return createOpenAI({ apiKey })(modelId)
-    case 'google':
-      return createGoogleGenerativeAI({ apiKey })(modelId)
-  }
 }
 
 function formatSender(message: MessageWithBody): string {

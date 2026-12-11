@@ -2,10 +2,26 @@ import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, safeStorage } from 'electron'
-import type { Account, AccountDraft, ImapProvider } from '../shared/settings'
+import { i18nError } from '../shared/i18n'
+import {
+  type Account,
+  type AccountDraft,
+  FETCH_WINDOW_DEFAULT,
+  FETCH_WINDOWS,
+  type FetchWindow,
+  IMAP_PROVIDERS,
+  type ImapProvider,
+  type MailServerConfig,
+  providerEntry,
+  resolveFetchWindowMs
+} from '../shared/settings'
 import { deleteAllForAccount as deleteContactsForAccount } from './contacts-store'
-import { resolveImapHost } from './imap-test'
+import { loginName } from './imap-test'
+import { normalizeServer } from './mail-server'
 import { deleteAllForAccount } from './messages-store'
+
+const IMAP_PROVIDER_VALUES = new Set<ImapProvider>(IMAP_PROVIDERS.map((p) => p.value))
+const FETCH_WINDOW_VALUES = new Set<FetchWindow>(FETCH_WINDOWS.map((w) => w.value))
 
 type PersistedAccount = {
   id: string
@@ -13,9 +29,30 @@ type PersistedAccount = {
   email: string
   /** Optional user-defined display label. */
   label?: string | null
+  /** Login name for IMAP/SMTP; equals `email` when the user never changed it. */
+  username?: string
+  imap: MailServerConfig
+  smtp: MailServerConfig
+  /** How much history the account backfilled when added; null = legacy. */
+  fetchWindow?: FetchWindow | null
+  /** Fixed epoch-ms floor for this account; null means the global date. */
+  fetchHistoryFromMs?: number | null
+  /** App password, encrypted via safeStorage, base64-encoded. */
+  encryptedPassword: string
+  createdAt: string
+}
+
+/**
+ * Accounts written before the server refactor stored a single IMAP
+ * host/port and derived SMTP from a hard-coded preset table.
+ */
+type LegacyPersistedAccount = {
+  id: string
+  provider: ImapProvider
+  email: string
+  label?: string | null
   host: string
   port: number
-  /** App password, encrypted via safeStorage, base64-encoded. */
   encryptedPassword: string
   createdAt: string
 }
@@ -30,11 +67,72 @@ function accountsPath(): string {
   return join(app.getPath('userData'), 'accounts.json')
 }
 
+function isProvider(value: unknown): value is ImapProvider {
+  return typeof value === 'string' && IMAP_PROVIDER_VALUES.has(value as ImapProvider)
+}
+
+/**
+ * Fold a legacy row into the current shape. IMAP keeps its stored host/port
+ * on implicit TLS (the only mode the old client used); SMTP comes from the
+ * provider preset, falling back to the old `imap` → `smtp` host guess.
+ */
+function migrateLegacy(row: LegacyPersistedAccount): PersistedAccount {
+  const entry = isProvider(row.provider) ? providerEntry(row.provider) : null
+  const smtpPreset = entry?.smtp ?? {
+    host: row.host.replace(/^imap\./i, 'smtp.'),
+    port: 465,
+    encryption: 'ssl' as const
+  }
+  return {
+    id: row.id,
+    provider: isProvider(row.provider) ? row.provider : 'custom',
+    email: row.email,
+    label: row.label ?? null,
+    username: row.email,
+    imap: { host: row.host, port: row.port, encryption: 'ssl' },
+    smtp: smtpPreset,
+    encryptedPassword: row.encryptedPassword,
+    createdAt: row.createdAt
+  }
+}
+
+function normalizePersisted(
+  row: PersistedAccount | LegacyPersistedAccount | null
+): PersistedAccount | null {
+  if (!row || typeof row !== 'object') return null
+  if (!('imap' in row) || !row.imap || !('smtp' in row) || !row.smtp) {
+    return 'host' in row && typeof row.host === 'string' ? migrateLegacy(row) : null
+  }
+  try {
+    return {
+      id: String(row.id),
+      provider: isProvider(row.provider) ? row.provider : 'custom',
+      email: String(row.email),
+      label: row.label ?? null,
+      username: String(row.username || row.email),
+      imap: normalizeServer(row.imap, 'imap'),
+      smtp: normalizeServer(row.smtp, 'smtp'),
+      fetchWindow:
+        row.fetchWindow && FETCH_WINDOW_VALUES.has(row.fetchWindow) ? row.fetchWindow : null,
+      fetchHistoryFromMs:
+        typeof row.fetchHistoryFromMs === 'number' ? row.fetchHistoryFromMs : null,
+      encryptedPassword: String(row.encryptedPassword),
+      createdAt: String(row.createdAt)
+    }
+  } catch {
+    return null
+  }
+}
+
 async function read(): Promise<PersistedFile> {
   try {
     const raw = await readFile(accountsPath(), 'utf8')
     const parsed = JSON.parse(raw) as Partial<PersistedFile>
-    return { accounts: parsed.accounts ?? [] }
+    const source = Array.isArray(parsed.accounts) ? parsed.accounts : []
+    const accounts = source
+      .map((row) => normalizePersisted(row as PersistedAccount | LegacyPersistedAccount))
+      .filter((row): row is PersistedAccount => row !== null)
+    return { accounts }
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { ...DEFAULT_FILE, accounts: [] }
     throw err
@@ -49,8 +147,11 @@ async function write(file: PersistedFile): Promise<void> {
       provider: a.provider,
       email: a.email,
       label: a.label ?? null,
-      host: a.host,
-      port: a.port,
+      username: a.username ?? a.email,
+      imap: a.imap,
+      smtp: a.smtp,
+      fetchWindow: a.fetchWindow ?? null,
+      fetchHistoryFromMs: a.fetchHistoryFromMs ?? null,
       encryptedPassword: a.encryptedPassword,
       createdAt: a.createdAt
     }))
@@ -64,8 +165,11 @@ function toUi(account: PersistedAccount): Account {
     provider: account.provider,
     email: account.email,
     label: account.label ?? null,
-    host: account.host,
-    port: account.port,
+    username: account.username ?? account.email,
+    imap: account.imap,
+    smtp: account.smtp,
+    fetchWindow: account.fetchWindow ?? null,
+    fetchHistoryFromMs: account.fetchHistoryFromMs ?? null,
     createdAt: account.createdAt
   }
 }
@@ -77,23 +181,33 @@ export async function list(): Promise<Account[]> {
 
 export async function add(draft: AccountDraft): Promise<Account> {
   if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error('OS secure storage is not available; cannot store account password safely.')
+    throw i18nError('errors.secureStorageStorePassword')
   }
-  const { host, port } = resolveImapHost(draft)
+  const imap = normalizeServer(draft.imap, 'imap')
+  const smtp = normalizeServer(draft.smtp, 'smtp')
+  const email = draft.email.trim()
+  const normalizedEmail = email.toLowerCase()
   const file = await read()
-
-  const normalizedEmail = draft.email.trim().toLowerCase()
   if (file.accounts.some((a) => a.email.toLowerCase() === normalizedEmail)) {
-    throw new Error(`An account for ${draft.email} already exists.`)
+    throw i18nError('errors.account.exists', { email })
   }
 
+  // The window is frozen into an absolute date at add time so the account's
+  // own backfill never drifts forward or gets pruned by the global setting.
+  const fetchWindow =
+    draft.fetchWindow && FETCH_WINDOW_VALUES.has(draft.fetchWindow)
+      ? draft.fetchWindow
+      : FETCH_WINDOW_DEFAULT
   const persisted: PersistedAccount = {
     id: randomUUID(),
-    provider: draft.provider,
-    email: draft.email.trim(),
+    provider: isProvider(draft.provider) ? draft.provider : 'custom',
+    email,
     label: null,
-    host,
-    port,
+    username: loginName(draft),
+    imap,
+    smtp,
+    fetchWindow,
+    fetchHistoryFromMs: resolveFetchWindowMs(fetchWindow, Date.now()),
     encryptedPassword: safeStorage.encryptString(draft.password).toString('base64'),
     createdAt: new Date().toISOString()
   }
@@ -111,6 +225,20 @@ export async function remove(id: string): Promise<void> {
     // DB may not be initialized in tests / pre-init; safe to ignore.
     console.warn('[accounts] failed to clear cached messages on remove:', err)
   }
+}
+
+/**
+ * Apply a new global sync date to every account: each one stops using its
+ * add-time fetch window and follows the Settings date again, which keeps the
+ * Settings page the single authoritative source after a deliberate change.
+ */
+export async function resetFetchWindows(): Promise<void> {
+  const file = await read()
+  for (const account of file.accounts) {
+    account.fetchWindow = null
+    account.fetchHistoryFromMs = null
+  }
+  await write(file)
 }
 
 export async function setLabel(id: string, label: string | null): Promise<Account> {
@@ -150,7 +278,7 @@ export async function getPassword(id: string): Promise<string | null> {
   const account = file.accounts.find((a) => a.id === id)
   if (!account) return null
   if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error('OS secure storage is not available; cannot read stored password.')
+    throw i18nError('errors.secureStorageReadPassword')
   }
   return safeStorage.decryptString(Buffer.from(account.encryptedPassword, 'base64'))
 }
