@@ -60,10 +60,6 @@ const DICTIONARIES: Record<ConcreteLanguage, Dictionary> = {
   'zh-CN': zhCN
 }
 
-export function getDictionary(language: ConcreteLanguage): Dictionary {
-  return DICTIONARIES[language]
-}
-
 export type MessageParams = Record<string, string | number>
 
 function interpolate(template: string, params: MessageParams): string {

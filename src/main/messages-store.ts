@@ -643,24 +643,6 @@ export function setCompletedLocal(accountId: string, uid: number, completedAt: n
   return true
 }
 
-/** Remove local completion for a cached message, including same-Message-Id tombstones. */
-export function clearCompletedLocal(accountId: string, uid: number): boolean {
-  const db = getDb()
-  const row = readCompletionTarget(accountId, uid)
-  if (row?.message_id) {
-    const result = db
-      .prepare(
-        `DELETE FROM completed_messages WHERE account_id = ? AND (uid = ? OR message_id = ?)`
-      )
-      .run(accountId, uid, row.message_id)
-    return result.changes > 0
-  }
-  const result = db
-    .prepare(`DELETE FROM completed_messages WHERE account_id = ? AND uid = ?`)
-    .run(accountId, uid)
-  return result.changes > 0
-}
-
 export function completeMessages(entries: { accountId: string; uid: number }[]): CompletedBatch {
   if (entries.length === 0) {
     throw new Error('completeMessages requires at least one entry')
@@ -787,30 +769,6 @@ export type AiOverlayState = {
   aiPriority: AiPriority | null
   aiNeedsReply: boolean | null
   categorizedAt: number
-}
-
-/**
- * Apply a full overlay (category + summary + priority + needs-reply +
- * categorized_at) to every local row with this Message-Id. Used when pulling
- * from the cloud — callers already ran the LWW comparison.
- */
-export function applyOverlayByMessageId(messageId: string, overlay: AiOverlayState): number {
-  const db = getDb()
-  const result = db
-    .prepare(
-      `UPDATE messages SET category_id = ?, ai_summary = ?, ai_priority = ?,
-         ai_needs_reply = ?, categorized_at = ?
-       WHERE message_id = ?`
-    )
-    .run(
-      overlay.categoryId,
-      overlay.aiSummary,
-      overlay.aiPriority,
-      overlay.aiNeedsReply === null ? null : overlay.aiNeedsReply ? 1 : 0,
-      overlay.categorizedAt,
-      messageId
-    )
-  return result.changes
 }
 
 /** Return the RFC 5322 Message-Id of a cached message, if we have it. */
@@ -1168,42 +1126,9 @@ export function deriveThreadKey(params: {
   return params.messageId
 }
 
-/** Every cached message in a conversation, oldest first. */
-export function listThreadMessages(threadKey: string, limit = 40): Message[] {
-  const db = getDb()
-  const rows = db
-    .prepare(
-      `SELECT * FROM messages_effective WHERE thread_key = ?
-       ORDER BY date_ms ASC LIMIT ?`
-    )
-    .all(threadKey, limit) as MessageRow[]
-  return rows.map(rowToMessage)
-}
-
 // ---------------------------------------------------------------------------
 // AI summaries (bucket digests + thread summaries) — cached in `ai_summaries`
 // ---------------------------------------------------------------------------
-
-export type CachedAiSummary<T> = {
-  value: T
-  generatedAt: number
-}
-
-function readCachedSummary<T>(
-  kind: 'digest' | 'thread',
-  scopeKey: string
-): CachedAiSummary<T> | null {
-  const db = getDb()
-  const row = db
-    .prepare(`SELECT content_json, generated_at FROM ai_summaries WHERE kind = ? AND scope_key = ?`)
-    .get(kind, scopeKey) as { content_json: string; generated_at: number } | undefined
-  if (!row) return null
-  try {
-    return { value: JSON.parse(row.content_json) as T, generatedAt: row.generated_at }
-  } catch {
-    return null
-  }
-}
 
 function writeCachedSummary(kind: 'digest' | 'thread', scopeKey: string, value: unknown): void {
   const db = getDb()
@@ -1216,16 +1141,8 @@ function writeCachedSummary(kind: 'digest' | 'thread', scopeKey: string, value: 
   ).run(kind, scopeKey, JSON.stringify(value), Date.now())
 }
 
-export function readCachedDigest<T>(scopeKey: string): CachedAiSummary<T> | null {
-  return readCachedSummary<T>('digest', scopeKey)
-}
-
 export function writeCachedDigest(scopeKey: string, value: unknown): void {
   writeCachedSummary('digest', scopeKey, value)
-}
-
-export function readCachedThreadSummary<T>(threadKey: string): CachedAiSummary<T> | null {
-  return readCachedSummary<T>('thread', threadKey)
 }
 
 export function writeCachedThreadSummary(threadKey: string, value: unknown): void {

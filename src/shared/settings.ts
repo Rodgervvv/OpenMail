@@ -125,8 +125,6 @@ export type AiApiTestResult = {
  */
 export type AiPriority = 'high' | 'normal' | 'low'
 
-export const AI_PRIORITIES: AiPriority[] = ['high', 'normal', 'low']
-
 /**
  * Bucket of AI calls the usage counter tracks. `categorize` covers the
  * background pass and manual re-analysis, `draft` covers reply drafting,
