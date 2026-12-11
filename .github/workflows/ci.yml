@@ -11,16 +11,16 @@ concurrency:
 
 jobs:
   check:
-    runs-on: macos-14
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
-      # Skip install scripts: lint/typecheck/build never load the native modules,
-      # and skipping them avoids rebuilding better-sqlite3 for Electron plus the
-      # Objective-C++ Contacts add-on on every PR.
+      # Skip install scripts: lint/typecheck/build never load the native
+      # modules, and skipping them avoids rebuilding better-sqlite3 for
+      # Electron plus the Objective-C++ Contacts add-on (macOS-only) here.
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run typecheck
