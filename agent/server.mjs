@@ -138,8 +138,7 @@ const server = createServer(async (req, res) => {
       return res.end(JSON.stringify({ error: `no route: ${key}` }))
     }
 
-    const body =
-      req.method === 'GET' ? Object.fromEntries(url.searchParams) : await readJson(req)
+    const body = req.method === 'GET' ? Object.fromEntries(url.searchParams) : await readJson(req)
     const result = await handler(body)
     ok(res, result)
   } catch (e) {
