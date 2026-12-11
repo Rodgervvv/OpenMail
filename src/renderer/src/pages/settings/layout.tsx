@@ -1,3 +1,4 @@
+import type { MessageKey } from '@shared/i18n'
 import {
   ArrowLeftIcon,
   CloudIcon,
@@ -10,48 +11,49 @@ import {
   UsersIcon
 } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
-
 import { Button } from '@/components/ui/button'
+import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 const WIDE_ROUTES = new Set(['/settings/categories'])
 
 type NavItem = {
   to: string
-  label: string
+  labelKey: MessageKey
   icon: React.ComponentType<{ className?: string }>
 }
 
 const NAV: NavItem[] = [
-  { to: '/settings/ai', label: 'AI provider', icon: SparklesIcon },
-  { to: '/settings/accounts', label: 'Accounts', icon: MailIcon },
-  { to: '/settings/contacts', label: 'Contacts', icon: UsersIcon },
-  { to: '/settings/categories', label: 'Categories', icon: TagsIcon },
-  { to: '/settings/sync', label: 'Sync', icon: RefreshCwIcon },
-  { to: '/settings/cloud', label: 'Cloud sync', icon: CloudIcon },
-  { to: '/settings/appearance', label: 'Appearance', icon: PaletteIcon },
-  { to: '/settings/about', label: 'About', icon: InfoIcon }
+  { to: '/settings/ai', labelKey: 'settings.navAi', icon: SparklesIcon },
+  { to: '/settings/accounts', labelKey: 'settings.navAccounts', icon: MailIcon },
+  { to: '/settings/contacts', labelKey: 'settings.navContacts', icon: UsersIcon },
+  { to: '/settings/categories', labelKey: 'settings.navCategories', icon: TagsIcon },
+  { to: '/settings/sync', labelKey: 'settings.navSync', icon: RefreshCwIcon },
+  { to: '/settings/cloud', labelKey: 'settings.navCloud', icon: CloudIcon },
+  { to: '/settings/appearance', labelKey: 'settings.navAppearance', icon: PaletteIcon },
+  { to: '/settings/about', labelKey: 'settings.navAbout', icon: InfoIcon }
 ]
 
 export function SettingsLayout(): React.JSX.Element {
+  const t = useT()
   const location = useLocation()
   const wide = WIDE_ROUTES.has(location.pathname)
   return (
-    <div className="flex h-svh flex-col">
+    <div className="bg-surface relative flex h-svh flex-col overflow-hidden">
       <header className="drag flex h-11 shrink-0 items-center gap-2 border-b pr-3 pl-20">
         <Button asChild variant="ghost" size="sm" className="no-drag">
           <Link to="/">
             <ArrowLeftIcon />
-            Back
+            {t('common.back')}
           </Link>
         </Button>
-        <h1 className="text-sm font-semibold">Settings</h1>
+        <h1 className="text-sm font-semibold">{t('settings.title')}</h1>
       </header>
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex min-h-0 flex-1 overflow-hidden">
         <nav
-          aria-label="Settings sections"
-          className="drag w-52 shrink-0 border-r bg-sidebar/40 px-2 py-4"
+          aria-label={t('settings.sectionsAria')}
+          className="drag w-52 shrink-0 border-r px-2 py-4"
         >
           <ul className="space-y-1">
             {NAV.map((item) => (
@@ -68,14 +70,14 @@ export function SettingsLayout(): React.JSX.Element {
                   }
                 >
                   <item.icon className="size-4" />
-                  {item.label}
+                  {t(item.labelKey)}
                 </NavLink>
               </li>
             ))}
           </ul>
         </nav>
 
-        <div className="flex-1 overflow-auto">
+        <div className="relative min-w-0 flex-1 overflow-auto">
           <div className={cn('mx-auto w-full px-6 py-8', wide ? 'max-w-5xl' : 'max-w-xl')}>
             <Outlet />
           </div>

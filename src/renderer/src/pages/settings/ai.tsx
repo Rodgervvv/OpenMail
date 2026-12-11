@@ -1,18 +1,43 @@
 import {
-  AI_PROVIDERS,
+  AI_API_CONFIG_DEFAULT,
+  AI_API_PROTOCOLS,
+  AI_AUTH_MODES,
+  AI_FEATURES_DEFAULT,
   AI_REPLY_PREFERENCES_DEFAULT,
+  type AiApiConfig,
+  type AiApiProtocol,
+  type AiAuthMode,
+  type AiFeatureToggles,
   type AiModel,
-  type AiProvider,
   type AiReplyPreferences,
+  type AiUsageSummary,
+  aiConfigRequiresKey,
   SUMMARY_LANGUAGES,
   type SummaryLanguage,
   type UiSettings
 } from '@shared/settings'
-import { CheckIcon, Loader2Icon } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import {
+  AlertCircleIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  EyeIcon,
+  EyeOffIcon,
+  Loader2Icon,
+  Trash2Icon
+} from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandItem,
+  CommandList
+} from '@/components/ui/command'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   Select,
   SelectContent,
@@ -21,85 +46,170 @@ import {
   SelectValue
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { ipcErrorMessage } from '@/lib/ipc-error'
+import { useI18n } from '@/lib/i18n'
+import { cn } from '@/lib/utils'
 
 type LoadState = 'idle' | 'loading' | 'error'
 
+type FormState = AiApiConfig
+
+function defaultsFor(protocol: AiApiProtocol): AiApiConfig {
+  const spec = AI_API_PROTOCOLS.find((p) => p.value === protocol) ?? AI_API_PROTOCOLS[0]
+  return {
+    protocol,
+    baseUrl: spec.defaultBaseUrl,
+    model: '',
+    authMode: 'bearer',
+    extraHeaders: ''
+  }
+}
+
+function isHttpUrl(url: string): boolean {
+  return /^https?:\/\/[^\s]+$/i.test(url.trim())
+}
+
 export function SettingsAiPage(): React.JSX.Element {
+  const { t, errorMessage } = useI18n()
+
   const [settings, setSettings] = useState<UiSettings | null>(null)
-  const [provider, setProvider] = useState<AiProvider | ''>('')
+  const [form, setForm] = useState<FormState>(AI_API_CONFIG_DEFAULT)
+  const [dirty, setDirty] = useState(false)
   const [apiKey, setApiKey] = useState('')
-  const [model, setModel] = useState('')
+  const [showKey, setShowKey] = useState(false)
+  const [removeKey, setRemoveKey] = useState(false)
+
   const [models, setModels] = useState<AiModel[]>([])
   const [modelsState, setModelsState] = useState<LoadState>('idle')
-  const [modelsError, setModelsError] = useState<string | null>(null)
+  const [modelsHint, setModelsHint] = useState<string | null>(null)
+  const [modelsOpen, setModelsOpen] = useState(false)
+
+  const [testState, setTestState] = useState<LoadState>('idle')
+  const [testResult, setTestResult] = useState<'ok' | 'error' | null>(null)
+  const [testMessage, setTestMessage] = useState<string | null>(null)
+
   const [saveState, setSaveState] = useState<LoadState>('idle')
   const [saveError, setSaveError] = useState<string | null>(null)
   const [savedFlash, setSavedFlash] = useState(false)
+
   const [replyPrefs, setReplyPrefs] = useState<AiReplyPreferences>(AI_REPLY_PREFERENCES_DEFAULT)
   const [prefsSaveState, setPrefsSaveState] = useState<LoadState>('idle')
   const [prefsSavedFlash, setPrefsSavedFlash] = useState(false)
   const [prefsError, setPrefsError] = useState<string | null>(null)
+  const [aiFeatures, setAiFeatures] = useState<AiFeatureToggles>(AI_FEATURES_DEFAULT)
+  const [usage, setUsage] = useState<AiUsageSummary | null>(null)
+  const [usageState, setUsageState] = useState<LoadState>('idle')
 
   useEffect(() => {
     window.api.settings.get().then((current) => {
       setSettings(current)
-      setProvider(current.aiProvider ?? '')
-      setModel(current.aiModel ?? '')
+      setForm(current.aiApi ?? AI_API_CONFIG_DEFAULT)
       setReplyPrefs(current.aiReplyPreferences ?? AI_REPLY_PREFERENCES_DEFAULT)
+      setAiFeatures(current.aiFeatures ?? AI_FEATURES_DEFAULT)
     })
+    window.api.settings.getAiUsage().then(setUsage)
   }, [])
 
-  // When provider changes, reset the form state.
-  useEffect(() => {
-    setApiKey('')
+  const hasStoredKey = Boolean(settings?.hasKey) && !removeKey
+  // `authMode` only exists for OpenAI-compatible servers; the native protocols
+  // always need their own key, whatever the mode selector says.
+  const needsKey = aiConfigRequiresKey(form)
+
+  const baseUrlValid = isHttpUrl(form.baseUrl)
+  const canSubmit =
+    baseUrlValid &&
+    form.model.trim().length > 0 &&
+    (!needsKey || hasStoredKey || apiKey.trim().length > 0)
+
+  const protocolSpec =
+    AI_API_PROTOCOLS.find((p) => p.value === form.protocol) ?? AI_API_PROTOCOLS[0]
+
+  function patchForm(patch: Partial<FormState>): void {
+    setDirty(true)
+    setTestResult(null)
+    setTestMessage(null)
+    setForm((prev) => ({ ...prev, ...patch }))
+  }
+
+  function changeProtocol(protocol: AiApiProtocol): void {
+    const next = AI_API_PROTOCOLS.find((p) => p.value === protocol) ?? AI_API_PROTOCOLS[0]
+    // Always land on the new protocol's default URL: the path shapes differ
+    // per protocol, so carrying a hand-typed gateway URL across a switch
+    // would silently fail instead of helping.
+    patchForm({ protocol, baseUrl: next.defaultBaseUrl })
     setModels([])
-    setModelsState('idle')
-    setModelsError(null)
-    if (settings && provider) {
-      setModel(settings.aiProvider === provider ? (settings.aiModel ?? '') : '')
-    } else {
-      setModel('')
+    setModelsHint(null)
+  }
+
+  /** Everything main needs to talk to the endpoint (key optional). */
+  function credentials() {
+    return {
+      ...form,
+      baseUrl: form.baseUrl.trim(),
+      model: form.model.trim(),
+      extraHeaders: form.extraHeaders.trim(),
+      apiKey: removeKey ? undefined : apiKey.trim() || undefined,
+      clearKey: removeKey
     }
-  }, [provider, settings])
+  }
+
+  async function handleTest(): Promise<void> {
+    setTestState('loading')
+    setTestResult(null)
+    setTestMessage(null)
+    try {
+      const result = await window.api.settings.testAiApi(credentials())
+      setTestResult(result.ok ? 'ok' : 'error')
+      setTestMessage(
+        result.ok
+          ? t('ai.testOk', { ms: result.latencyMs })
+          : `${t('ai.testFailedBadge')}${result.status ? ` (${result.status})` : ''}: ${result.error ?? ''}`
+      )
+      setTestState('idle')
+    } catch (err) {
+      setTestResult('error')
+      setTestMessage(errorMessage(err))
+      setTestState('error')
+    }
+  }
 
   async function handleLoadModels(): Promise<void> {
-    if (!provider) return
-    const usingStoredKey = !apiKey
-    if (usingStoredKey && !settings?.hasKey[provider]) {
-      setModelsError('Enter an API key first.')
-      setModelsState('error')
-      return
-    }
     setModelsState('loading')
-    setModelsError(null)
+    setModelsHint(null)
     try {
-      const list = await window.api.settings.listModels(provider, apiKey || undefined)
+      const list = await window.api.settings.listModels(form, apiKey.trim() || undefined)
       setModels(list)
       setModelsState('idle')
+      setModelsHint(
+        list.length > 0 ? t('ai.modelsLoaded', { count: list.length }) : t('ai.modelsUnavailable')
+      )
+      if (list.length > 0) setModelsOpen(true)
     } catch (err) {
-      setModelsError(ipcErrorMessage(err))
+      setModels([])
       setModelsState('error')
+      // Listing is optional for many endpoints — frame it as a hint, not a
+      // hard error, and keep free-form model entry as the primary path.
+      setModelsHint(`${t('ai.modelsUnavailable')} (${errorMessage(err)})`)
     }
   }
 
   async function handleSave(): Promise<void> {
-    if (!provider) return
+    if (!canSubmit) return
     setSaveState('loading')
     setSaveError(null)
     try {
-      let next = settings
-      if (apiKey) {
-        next = await window.api.settings.setApiKey(provider, apiKey)
-      }
-      next = await window.api.settings.setProvider(provider, model || null)
+      const next = await window.api.settings.setAiApi(credentials())
       setSettings(next)
+      setForm(next.aiApi ?? defaultsFor(form.protocol))
       setApiKey('')
+      setRemoveKey(false)
+      setDirty(false)
       setSaveState('idle')
+      setTestResult(null)
+      setTestMessage(null)
       setSavedFlash(true)
       setTimeout(() => setSavedFlash(false), 1500)
     } catch (err) {
-      setSaveError(ipcErrorMessage(err))
+      setSaveError(errorMessage(err))
       setSaveState('error')
     }
   }
@@ -115,8 +225,24 @@ export function SettingsAiPage(): React.JSX.Element {
       setPrefsSavedFlash(true)
       setTimeout(() => setPrefsSavedFlash(false), 1500)
     } catch (err) {
-      setPrefsError(ipcErrorMessage(err))
+      setPrefsError(errorMessage(err))
       setPrefsSaveState('error')
+    }
+  }
+
+  async function handleFeatureToggle(key: keyof AiFeatureToggles, value: boolean): Promise<void> {
+    const next = await window.api.settings.setAiFeatures({ ...aiFeatures, [key]: value })
+    setSettings(next)
+    setAiFeatures(next.aiFeatures)
+  }
+
+  async function handleResetUsage(): Promise<void> {
+    setUsageState('loading')
+    try {
+      setUsage(await window.api.settings.resetAiUsage())
+      toast(t('ai.usageReset'))
+    } finally {
+      setUsageState('idle')
     }
   }
 
@@ -128,124 +254,367 @@ export function SettingsAiPage(): React.JSX.Element {
       const next = await window.api.settings.setSummaryLanguage(value)
       setSettings(next)
     } catch (err) {
-      setSaveError(ipcErrorMessage(err))
+      setSaveError(errorMessage(err))
     }
   }
 
-  const keyStatus =
-    provider && settings?.hasKey[provider] ? 'Stored key on file.' : 'No key stored yet.'
-  const canSave =
-    Boolean(provider) && (apiKey.length > 0 || settings?.hasKey[provider as AiProvider])
+  const keyStatus = removeKey
+    ? t('ai.noKeyStored')
+    : settings?.hasKey
+      ? t('ai.storedKeyOnFile')
+      : t('ai.noKeyStored')
+
+  const filteredModels = useMemo(() => {
+    const q = form.model.trim().toLowerCase()
+    if (!q) return models
+    return models.filter((m) => m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q))
+  }, [models, form.model])
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-8">
       <div>
-        <h2 className="text-base font-semibold">AI provider</h2>
-        <p className="text-sm text-muted-foreground">
-          Mail Samurai uses this provider to categorize incoming mail.
-        </p>
+        <h2 className="text-base font-semibold">{t('ai.title')}</h2>
+        <p className="text-sm text-muted-foreground">{t('ai.description')}</p>
+      </div>
+
+      {/* Protocol — the wire format, not a vendor. */}
+      <div className="space-y-2">
+        <Label>{t('ai.protocol')}</Label>
+        <div className="flex flex-wrap gap-2">
+          {AI_API_PROTOCOLS.map((p) => (
+            <button
+              key={p.value}
+              type="button"
+              onClick={() => changeProtocol(p.value)}
+              className={cn(
+                'rounded-md border px-3 py-1.5 text-sm transition-colors',
+                form.protocol === p.value
+                  ? 'border-primary bg-primary/10 font-medium text-foreground'
+                  : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+              )}
+              aria-pressed={form.protocol === p.value}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">{t('ai.protocolHint')}</p>
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="provider">Provider</Label>
-        <Select value={provider} onValueChange={(v) => setProvider(v as AiProvider)}>
-          <SelectTrigger id="provider" className="w-full">
-            <SelectValue placeholder="Select a provider" />
-          </SelectTrigger>
-          <SelectContent>
-            {AI_PROVIDERS.map((p) => (
-              <SelectItem key={p.value} value={p.value}>
-                {p.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <Label htmlFor="ai-base-url">{t('ai.baseUrl')}</Label>
+        <Input
+          id="ai-base-url"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={protocolSpec.baseUrlPlaceholder}
+          value={form.baseUrl}
+          onChange={(e) => patchForm({ baseUrl: e.target.value })}
+        />
+        {!baseUrlValid && form.baseUrl.length > 0 ? (
+          <p className="text-xs text-destructive">{t('ai.baseUrlInvalid')}</p>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            {t('ai.baseUrlHint', { url: protocolSpec.baseUrlPlaceholder })}
+          </p>
+        )}
       </div>
 
-      {provider && (
-        <>
-          <div className="space-y-2">
-            <Label htmlFor="apiKey">API key</Label>
+      {form.protocol === 'openai-compatible' && (
+        <div className="space-y-2">
+          <Label htmlFor="ai-auth-mode">{t('ai.authMode')}</Label>
+          <Select
+            value={form.authMode}
+            onValueChange={(v) => patchForm({ authMode: v as AiAuthMode })}
+          >
+            <SelectTrigger id="ai-auth-mode" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {AI_AUTH_MODES.map((mode) => (
+                <SelectItem key={mode.value} value={mode.value}>
+                  {t(mode.labelKey)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              AI_AUTH_MODES.find((m) => m.value === form.authMode)?.hintKey ?? 'ai.authBearerHint'
+            )}
+          </p>
+        </div>
+      )}
+
+      {needsKey && (
+        <div className="space-y-2">
+          <Label htmlFor="ai-api-key">{t('ai.apiKey')}</Label>
+          <div className="flex gap-2">
             <Input
-              id="apiKey"
-              type="password"
+              id="ai-api-key"
+              type={showKey ? 'text' : 'password'}
               autoComplete="off"
               spellCheck={false}
-              placeholder={settings?.hasKey[provider] ? '•••••••••••• (stored)' : 'Paste key'}
+              placeholder={
+                settings?.hasKey && !removeKey ? t('ai.storedKeyPlaceholder') : t('ai.pasteKey')
+              }
               value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
+              onChange={(e) => {
+                setApiKey(e.target.value)
+                if (e.target.value) setRemoveKey(false)
+              }}
             />
-            <p className="text-xs text-muted-foreground">{keyStatus}</p>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="model">Model</Label>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label={showKey ? t('ai.hideKey') : t('ai.showKey')}
+              onClick={() => setShowKey((v) => !v)}
+            >
+              {showKey ? <EyeOffIcon /> : <EyeIcon />}
+            </Button>
+            {(settings?.hasKey || removeKey) && (
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
-                onClick={handleLoadModels}
-                disabled={modelsState === 'loading'}
+                size="icon"
+                aria-label={t('ai.clearKey')}
+                onClick={() => {
+                  setRemoveKey(true)
+                  setApiKey('')
+                }}
+                disabled={removeKey}
               >
-                {modelsState === 'loading' && <Loader2Icon className="animate-spin" />}
-                {models.length > 0 ? 'Refresh models' : 'Load models'}
+                <Trash2Icon />
               </Button>
-            </div>
-            <Select value={model} onValueChange={setModel} disabled={models.length === 0}>
-              <SelectTrigger id="model" className="w-full">
-                <SelectValue
-                  placeholder={models.length === 0 ? 'Load models to pick one' : 'Select a model'}
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {models.map((m) => (
-                  <SelectItem key={m.id} value={m.id}>
-                    {m.label}
-                  </SelectItem>
-                ))}
-                {model && !models.some((m) => m.id === model) && (
-                  <SelectItem value={model}>{model} (saved)</SelectItem>
-                )}
-              </SelectContent>
-            </Select>
-            {modelsError && <p className="text-xs text-destructive">{modelsError}</p>}
+            )}
           </div>
-        </>
+          <p className="text-xs text-muted-foreground">
+            {keyStatus}
+            {settings?.hasKey && apiKey.length === 0 && !removeKey ? ` ${t('ai.keepKeyHint')}` : ''}
+          </p>
+        </div>
       )}
 
-      <div className="flex items-center gap-3 pt-2">
-        <Button onClick={handleSave} disabled={!canSave || saveState === 'loading'}>
+      <div className="space-y-2">
+        <Label htmlFor="ai-extra-headers">{t('ai.extraHeaders')}</Label>
+        <Textarea
+          id="ai-extra-headers"
+          rows={3}
+          spellCheck={false}
+          placeholder={'HTTP-Referer: https://example.com\nX-Title: OpenMail'}
+          value={form.extraHeaders}
+          onChange={(e) => patchForm({ extraHeaders: e.target.value })}
+        />
+        <p className="text-xs text-muted-foreground">{t('ai.extraHeadersHint')}</p>
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="ai-model">{t('ai.model')}</Label>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleLoadModels}
+            disabled={modelsState === 'loading' || !baseUrlValid}
+          >
+            {modelsState === 'loading' && <Loader2Icon className="animate-spin" />}
+            {models.length > 0 ? t('ai.refreshModels') : t('ai.loadModels')}
+          </Button>
+        </div>
+        <Popover open={modelsOpen} onOpenChange={setModelsOpen}>
+          <PopoverTrigger asChild>
+            <div className="relative">
+              <Input
+                id="ai-model"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={protocolSpec.modelPlaceholder}
+                value={form.model}
+                onChange={(e) => {
+                  patchForm({ model: e.target.value })
+                  if (models.length > 0) setModelsOpen(true)
+                }}
+                disabled={modelsState === 'loading'}
+              />
+              {models.length > 0 && (
+                <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              )}
+            </div>
+          </PopoverTrigger>
+          <PopoverContent
+            align="start"
+            sideOffset={4}
+            className="w-[min(34rem,90vw)] p-0"
+            onOpenAutoFocus={(e) => e.preventDefault()}
+          >
+            <Command shouldFilter={false}>
+              <CommandList className="max-h-64">
+                <CommandEmpty>{t('ai.noModelMatches')}</CommandEmpty>
+                <CommandGroup>
+                  {filteredModels.map((m) => (
+                    <CommandItem
+                      key={m.id}
+                      value={m.id}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onSelect={() => {
+                        patchForm({ model: m.id })
+                        setModelsOpen(false)
+                      }}
+                      className={cn(m.id === form.model && 'bg-accent text-accent-foreground')}
+                    >
+                      <span className="truncate text-sm">{m.id}</span>
+                      {m.label !== m.id && (
+                        <span className="ml-2 truncate text-xs text-muted-foreground">
+                          {m.label}
+                        </span>
+                      )}
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              </CommandList>
+            </Command>
+          </PopoverContent>
+        </Popover>
+        {modelsHint && <p className="text-xs text-muted-foreground">{modelsHint}</p>}
+        {!modelsHint && <p className="text-xs text-muted-foreground">{t('ai.modelHint')}</p>}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 pt-2">
+        <Button
+          onClick={handleSave}
+          disabled={!canSubmit || saveState === 'loading' || testState === 'loading'}
+        >
           {saveState === 'loading' && <Loader2Icon className="animate-spin" />}
-          Save
+          {t('common.save')}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={handleTest}
+          disabled={!canSubmit || testState === 'loading' || saveState === 'loading'}
+        >
+          {testState === 'loading' && <Loader2Icon className="animate-spin" />}
+          {testState === 'loading' ? t('ai.testing') : t('ai.testConnection')}
         </Button>
         {savedFlash && (
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
             <CheckIcon className="size-3.5" />
-            Saved
+            {t('common.saved')}
+          </span>
+        )}
+        {testResult === 'ok' && (
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <CheckIcon className="size-3.5" />
+            {testMessage ?? t('ai.testOk', { ms: 0 })}
+          </span>
+        )}
+        {testResult === 'error' && (
+          <span className="flex items-center gap-1 text-xs text-destructive">
+            <AlertCircleIcon className="size-3.5" />
+            {testMessage}
           </span>
         )}
         {saveError && <span className="text-xs text-destructive">{saveError}</span>}
       </div>
 
+      {dirty && <p className="-mt-4 text-xs text-muted-foreground">{t('common.unsavedChanges')}</p>}
+
       <div className="space-y-4 border-t pt-6">
         <div>
-          <h3 className="text-sm font-semibold">Reply instructions</h3>
-          <p className="text-sm text-muted-foreground">
-            Custom instructions the AI follows every time you use "Draft with AI" in the compose
-            window. Tone, signature, language, length — anything goes.
-          </p>
+          <h3 className="text-sm font-semibold">{t('ai.features')}</h3>
+          <p className="text-sm text-muted-foreground">{t('ai.featuresDescription')}</p>
+        </div>
+        {(
+          [
+            ['categorize', 'ai.featureCategorize', 'ai.featureCategorizeHint'],
+            ['summarize', 'ai.featureSummarize', 'ai.featureSummarizeHint'],
+            ['draftReplies', 'ai.featureDraftReplies', 'ai.featureDraftRepliesHint'],
+            ['digest', 'ai.featureDigest', 'ai.featureDigestHint'],
+            ['threadSummary', 'ai.featureThreadSummary', 'ai.featureThreadSummaryHint'],
+            ['rewrite', 'ai.featureRewrite', 'ai.featureRewriteHint']
+          ] as const
+        ).map(([key, labelKey, hintKey]) => (
+          <Label
+            key={key}
+            htmlFor={`ai-feature-${key}`}
+            className="flex cursor-pointer items-start gap-3"
+          >
+            <input
+              id={`ai-feature-${key}`}
+              type="checkbox"
+              checked={aiFeatures[key]}
+              onChange={(e) => handleFeatureToggle(key, e.target.checked)}
+              className="mt-0.5 size-4 rounded border-input"
+            />
+            <span className="space-y-0.5">
+              <span className="block text-sm font-medium">{t(labelKey)}</span>
+              <span className="block text-xs font-normal text-muted-foreground">{t(hintKey)}</span>
+            </span>
+          </Label>
+        ))}
+      </div>
+
+      <div className="space-y-4 border-t pt-6">
+        <div>
+          <h3 className="text-sm font-semibold">{t('ai.usage')}</h3>
+          <p className="text-sm text-muted-foreground">{t('ai.usageDescription')}</p>
+        </div>
+        {!usage || usage.total.calls === 0 ? (
+          <p className="text-sm text-muted-foreground">{t('ai.usageEmpty')}</p>
+        ) : (
+          <div className="space-y-1 rounded-lg bg-muted px-4 py-3 text-sm">
+            <p className="font-medium">{t('ai.usageCalls', { count: usage.total.calls })}</p>
+            <p className="text-muted-foreground">
+              {t('ai.usageTokens', {
+                input: usage.total.inputTokens,
+                output: usage.total.outputTokens
+              })}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {t('ai.usageByKind', {
+                categorize: usage.byKind.categorize.calls,
+                draft: usage.byKind.draft.calls,
+                digest: usage.byKind.digest.calls,
+                thread: usage.byKind.thread.calls,
+                rewrite: usage.byKind.rewrite.calls,
+                test: usage.byKind.test.calls
+              })}
+            </p>
+            {usage.sinceMs && (
+              <p className="text-xs text-muted-foreground">
+                {t('ai.usageSince', {
+                  date: new Date(usage.sinceMs).toLocaleDateString()
+                })}
+              </p>
+            )}
+          </div>
+        )}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={handleResetUsage}
+          disabled={usageState === 'loading' || !usage || usage.total.calls === 0}
+        >
+          {t('ai.resetUsage')}
+        </Button>
+      </div>
+
+      <div className="space-y-4 border-t pt-6">
+        <div>
+          <h3 className="text-sm font-semibold">{t('ai.replyInstructions')}</h3>
+          <p className="text-sm text-muted-foreground">{t('ai.replyInstructionsDescription')}</p>
         </div>
 
         <div className="space-y-2">
           <Label htmlFor="reply-instructions" className="sr-only">
-            Custom instructions
+            {t('ai.customInstructions')}
           </Label>
           <Textarea
             id="reply-instructions"
-            placeholder={
-              'e.g. "Write in Spanish, use tú not usted. Never use emojis. Keep replies under 4 sentences. Sign as Nicolás."'
-            }
+            placeholder={t('ai.replyInstructionsPlaceholder')}
             value={replyPrefs.instructions}
             onChange={(e) => setReplyPrefs((p) => ({ ...p, instructions: e.target.value }))}
             disabled={prefsSaveState === 'loading'}
@@ -256,12 +625,12 @@ export function SettingsAiPage(): React.JSX.Element {
         <div className="flex items-center gap-3">
           <Button onClick={handleSaveReplyPrefs} disabled={prefsSaveState === 'loading'}>
             {prefsSaveState === 'loading' && <Loader2Icon className="animate-spin" />}
-            Save instructions
+            {t('ai.saveInstructions')}
           </Button>
           {prefsSavedFlash && (
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
               <CheckIcon className="size-3.5" />
-              Saved
+              {t('common.saved')}
             </span>
           )}
           {prefsError && <span className="text-xs text-destructive">{prefsError}</span>}
@@ -270,12 +639,8 @@ export function SettingsAiPage(): React.JSX.Element {
 
       <div className="space-y-2 border-t pt-6">
         <div>
-          <h3 className="text-sm font-semibold">Summary language</h3>
-          <p className="text-sm text-muted-foreground">
-            Language used for the one-sentence summary shown in the message list. Pick one to force
-            every summary into that language, or leave it on auto to match the email's original
-            language.
-          </p>
+          <h3 className="text-sm font-semibold">{t('ai.summaryLanguage')}</h3>
+          <p className="text-sm text-muted-foreground">{t('ai.summaryLanguageDescription')}</p>
         </div>
         <Select
           value={settings?.summaryLanguage ?? 'auto'}
@@ -288,7 +653,7 @@ export function SettingsAiPage(): React.JSX.Element {
           <SelectContent>
             {SUMMARY_LANGUAGES.map((l) => (
               <SelectItem key={l.value} value={l.value}>
-                {l.label}
+                {t(l.labelKey)}
               </SelectItem>
             ))}
           </SelectContent>

@@ -25,6 +25,14 @@ CREATE TABLE IF NOT EXISTS messages (
   body_html     TEXT,
   fetched_at_ms INTEGER NOT NULL,
   archived_at_ms INTEGER,
+  -- AI verdict columns, added by migration on pre-existing DBs.
+  category_id   TEXT,
+  ai_summary    TEXT,
+  ai_priority   TEXT,
+  ai_needs_reply INTEGER,
+  categorized_at INTEGER,
+  in_reply_to   TEXT,
+  thread_key    TEXT,
   PRIMARY KEY (account_id, uid_validity, uid)
 );
 
@@ -112,6 +120,8 @@ CREATE TABLE IF NOT EXISTS cloud_event_buffer (
   message_id     TEXT    NOT NULL PRIMARY KEY,
   category_id    TEXT,
   ai_summary     TEXT,
+  ai_priority    TEXT,
+  ai_needs_reply INTEGER,
   categorized_at INTEGER NOT NULL,
   /** Event id so older buffered payloads lose to newer ones on upsert. */
   event_id       INTEGER NOT NULL
@@ -166,14 +176,55 @@ function migrate(instance: Database.Database): void {
   if (!names.has('ai_summary')) {
     instance.exec(`ALTER TABLE messages ADD COLUMN ai_summary TEXT`)
   }
+  if (!names.has('ai_priority')) {
+    instance.exec(`ALTER TABLE messages ADD COLUMN ai_priority TEXT`)
+  }
+  if (!names.has('ai_needs_reply')) {
+    instance.exec(`ALTER TABLE messages ADD COLUMN ai_needs_reply INTEGER`)
+  }
   if (!names.has('categorized_at')) {
     instance.exec(`ALTER TABLE messages ADD COLUMN categorized_at INTEGER`)
   }
   if (!names.has('archived_at_ms')) {
     instance.exec(`ALTER TABLE messages ADD COLUMN archived_at_ms INTEGER`)
   }
+  if (!names.has('in_reply_to')) {
+    instance.exec(`ALTER TABLE messages ADD COLUMN in_reply_to TEXT`)
+  }
+  if (!names.has('thread_key')) {
+    instance.exec(`ALTER TABLE messages ADD COLUMN thread_key TEXT`)
+  }
   instance.exec(`CREATE INDEX IF NOT EXISTS idx_messages_category ON messages(category_id)`)
   instance.exec(`CREATE INDEX IF NOT EXISTS idx_messages_archived ON messages(archived_at_ms)`)
+  instance.exec(`CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_key)`)
+  // Backfill rows synced before thread tracking: their own Message-Id is the
+  // best thread root we have (an old message might name a newer root, but
+  // self-rooting groups replies one level off — acceptable.)
+  instance.exec(
+    `UPDATE messages SET thread_key = message_id WHERE thread_key IS NULL AND message_id IS NOT NULL`
+  )
+  instance.exec(`
+    CREATE TABLE IF NOT EXISTS ai_summaries (
+      kind       TEXT    NOT NULL CHECK(kind IN ('digest','thread')),
+      scope_key  TEXT    NOT NULL,
+      content_json TEXT  NOT NULL,
+      generated_at INTEGER NOT NULL,
+      PRIMARY KEY (kind, scope_key)
+    )
+  `)
+
+  // The cloud-event buffer gained priority/needs-reply columns after the AI
+  // verdict expanded. Older user DBs get them added in place.
+  const bufferCols = instance.prepare(`PRAGMA table_info(cloud_event_buffer)`).all() as {
+    name: string
+  }[]
+  const bufferNames = new Set(bufferCols.map((c) => c.name))
+  if (!bufferNames.has('ai_priority')) {
+    instance.exec(`ALTER TABLE cloud_event_buffer ADD COLUMN ai_priority TEXT`)
+  }
+  if (!bufferNames.has('ai_needs_reply')) {
+    instance.exec(`ALTER TABLE cloud_event_buffer ADD COLUMN ai_needs_reply INTEGER`)
+  }
   instance.exec(`
     CREATE TABLE IF NOT EXISTS completed_messages (
       account_id      TEXT    NOT NULL,

@@ -9,6 +9,13 @@ body,
   overflow: hidden;
 }
 
+/* Nothing in the app should scroll the document itself — each page owns its
+   own scroll container. This also keeps the vibrancy material fixed to the
+   window instead of dragging with a scrolled body. */
+html {
+  overflow: clip;
+}
+
 :root {
   --sidebar: hsl(0 0% 98%);
   --sidebar-foreground: hsl(240 5.3% 26.1%);
@@ -48,4 +55,61 @@ body,
 
 @utility no-drag {
   -webkit-app-region: no-drag;
+}
+
+/* -------------------------------------------------------------------------
+   macOS native chrome: vibrancy / translucency + system accent color.
+   `main.ts`'s ThemeProvider toggles these classes on <html>.
+   ------------------------------------------------------------------------- */
+
+/* Both glass materials put a native NSVisualEffectView behind the window and
+   let the renderer paint on top of it. `default` keeps no material and falls
+   back to the neutral gray window background. */
+html.window-vibrant body,
+html.window-translucent body {
+  background-color: transparent;
+}
+
+/* Every top-level panel — the sidebar on the inbox pages and the whole
+   settings window — shares the SAME tint, so the interface has one visual
+   style no matter which page you are on. Per the HIG the tint is a neutral
+   system gray (never pure black / white), so the material reads as glass. */
+
+/* Window material. The material itself decides how much shows through, so
+   there is no separate density setting: `vibrant` is the lighter glass,
+   `translucent` the deeper one. Both are neutral gray — no accent or
+   wallpaper color is mixed into the tint, so what you see through the window
+   is the real desktop behind it, never a colored style. */
+
+/* Light glass: thinner tint over the system sidebar material. */
+html.window-vibrant .bg-sidebar,
+html.window-vibrant .bg-surface {
+  background-color: color-mix(in oklab, var(--surface) 58%, transparent);
+}
+
+/* Deep glass: thicker tint over the under-window material — the desktop is
+   only faintly visible, and body text keeps strong contrast. */
+html.window-translucent .bg-sidebar,
+html.window-translucent .bg-surface {
+  background-color: color-mix(in oklab, var(--surface) 84%, transparent);
+}
+
+/* Sidebar selection and hover use the system accent color when enabled. */
+html.use-system-accent {
+  --sidebar-accent: color-mix(in oklab, var(--sys-accent, #007aff) 16%, transparent);
+  --sidebar-accent-foreground: var(--foreground);
+  --primary: var(--sys-accent, #007aff);
+  --ring: color-mix(in oklab, var(--sys-accent, #007aff) 60%, transparent);
+}
+
+/* macOS reduces motion; honor the same switch in the web layer. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

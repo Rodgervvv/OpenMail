@@ -1,14 +1,20 @@
 import { BrowserWindow } from 'electron'
 import { ImapFlow } from 'imapflow'
-import type { Account } from '../shared/settings'
-import { ARCHIVE_RETENTION_MS, COMPLETED_CACHE_RETENTION_MS } from '../shared/settings'
+import type { Account, FetchSummary } from '../shared/settings'
+import {
+  ARCHIVE_RETENTION_MS,
+  accountSyncFloorMs,
+  COMPLETED_CACHE_RETENTION_MS
+} from '../shared/settings'
 import * as accounts from './accounts-store'
 import { getPassword } from './accounts-store'
 import { categorizePendingMessages } from './ai-auto'
 import { syncCloudNow } from './cloud-sync'
-import { syncAccount } from './imap-sync'
+import { type SyncResult, syncAccount } from './imap-sync'
+import { imapTransport } from './mail-server'
 import { prunePermanent, updateFlags } from './messages-store'
 import { getPollIntervalMinutes, getSyncFromMs, getUiSettings } from './settings-store'
+import { updateDockBadge } from './window-style'
 
 const STARTUP_DELAY_MS = 2_000
 const REALTIME_IDLE_MAX_MS = 29 * 60 * 1000
@@ -24,7 +30,7 @@ const REALTIME_SYNC_DEBOUNCE_MS = 1_500
  */
 const CLOUD_POLL_MS = 30_000
 
-const inFlight = new Map<string, Promise<void>>()
+const inFlight = new Map<string, Promise<SyncResult | null>>()
 const realtimeWorkers = new Map<string, RealtimeWorker>()
 let timer: NodeJS.Timeout | null = null
 let currentIntervalMs: number | null = null
@@ -44,36 +50,89 @@ export function notifyChanged(accountId?: string): void {
   for (const win of BrowserWindow.getAllWindows()) {
     win.webContents.send('messages:changed', { accountId })
   }
+  // Sidebar counts just changed, so refresh the Dock badge too.
+  updateDockBadge()
 }
 
-async function runOne(accountId: string): Promise<void> {
+/** The floor each account syncs from, keyed by account id (null = all mail). */
+async function syncFloors(list: Account[]): Promise<Map<string, number | null>> {
+  const globalSyncFromMs = await getSyncFromMs()
+  return new Map(list.map((account) => [account.id, accountSyncFloorMs(account, globalSyncFromMs)]))
+}
+
+/** Prune every account against its own floor. */
+async function pruneAll(list: Account[]): Promise<void> {
+  const floors = await syncFloors(list)
+  prunePermanent(floors, ARCHIVE_RETENTION_MS, COMPLETED_CACHE_RETENTION_MS)
+}
+
+/** Sync one account and return its result (null when the account is gone). */
+async function doSync(accountId: string): Promise<SyncResult | null> {
+  const list = await accounts.list()
+  const account = list.find((a) => a.id === accountId)
+  if (!account) return null
+  const globalSyncFromMs = await getSyncFromMs()
+  const result = await syncAccount(account, accountSyncFloorMs(account, globalSyncFromMs))
+  console.log(
+    `[sync] ${account.email} added=${result.added} updated=${result.updated} archived=${result.archived} deleted=${result.deleted}`
+  )
+  notifyChanged(accountId)
+  // Fire-and-forget: the categorizer serializes itself internally, so
+  // concurrent sync runs across accounts collapse into a single pass.
+  categorizePendingMessages().catch((err) =>
+    console.error('[ai] auto-categorize pass failed:', err)
+  )
+  return result
+}
+
+/** Run `work`, or wait out the run already in flight for that account. */
+function coalesce(
+  accountId: string,
+  work: () => Promise<SyncResult | null>
+): Promise<SyncResult | null> {
   const existing = inFlight.get(accountId)
   if (existing) return existing
   const promise = (async () => {
     try {
-      const list = await accounts.list()
-      const account = list.find((a) => a.id === accountId)
-      if (!account) return
-      const syncFromMs = await getSyncFromMs()
-      prunePermanent(syncFromMs, ARCHIVE_RETENTION_MS, COMPLETED_CACHE_RETENTION_MS)
-      const result = await syncAccount(account, syncFromMs)
-      console.log(
-        `[sync] ${account.email} added=${result.added} updated=${result.updated} archived=${result.archived} deleted=${result.deleted}`
-      )
-      notifyChanged(accountId)
-      // Fire-and-forget: the categorizer serializes itself internally, so
-      // concurrent sync runs across accounts collapse into a single pass.
-      categorizePendingMessages().catch((err) =>
-        console.error('[ai] auto-categorize pass failed:', err)
-      )
+      return await work()
     } catch (err) {
       console.error(`[sync] account=${accountId} failed:`, err)
+      return null
     } finally {
       inFlight.delete(accountId)
     }
   })()
   inFlight.set(accountId, promise)
   return promise
+}
+
+async function runOne(accountId: string): Promise<void> {
+  await coalesce(accountId, () => doSync(accountId))
+}
+
+/** The manual "fetch everything now" action behind the sidebar button. */
+export async function fetchAllNow(): Promise<FetchSummary> {
+  const list = await accounts.list()
+  await pruneAll(list)
+  const results = await Promise.all(
+    list.map((account) =>
+      coalesce(account.id, async () => {
+        const globalSyncFromMs = await getSyncFromMs()
+        const result = await syncAccount(account, accountSyncFloorMs(account, globalSyncFromMs))
+        notifyChanged(account.id)
+        return result
+      })
+    )
+  )
+  // One categorization pass at the end instead of one per account.
+  categorizePendingMessages().catch((err) =>
+    console.error('[ai] auto-categorize pass failed:', err)
+  )
+  notifyChanged()
+  return {
+    added: results.reduce((sum, result) => sum + (result?.added ?? 0), 0),
+    failed: results.filter((result) => result === null).length
+  }
 }
 
 function attachImapErrorHandler(client: ImapFlow, accountEmail: string): ImapFlow {
@@ -89,10 +148,8 @@ function attachImapErrorHandler(client: ImapFlow, accountEmail: string): ImapFlo
 function makeRealtimeClient(account: Account, password: string): ImapFlow {
   return attachImapErrorHandler(
     new ImapFlow({
-      host: account.host,
-      port: account.port,
-      secure: true,
-      auth: { user: account.email, pass: password },
+      ...imapTransport(account.imap),
+      auth: { user: account.username || account.email, pass: password },
       logger: false,
       disableAutoIdle: true,
       maxIdleTime: REALTIME_IDLE_MAX_MS,
@@ -286,9 +343,8 @@ export async function reloadRealtimeSync(): Promise<void> {
 
 export async function syncAll(): Promise<void> {
   const list = await accounts.list()
-  // Defense-in-depth global prune across all accounts.
-  const syncFromMs = await getSyncFromMs()
-  prunePermanent(syncFromMs, ARCHIVE_RETENTION_MS, COMPLETED_CACHE_RETENTION_MS)
+  // Defense-in-depth prune, each account against its own sync floor.
+  await pruneAll(list)
   await Promise.all(list.map((a) => runOne(a.id)))
   notifyChanged()
 }

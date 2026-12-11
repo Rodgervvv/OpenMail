@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/command'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
+import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 type Props = {
@@ -71,6 +72,7 @@ export function AddressInput({
   placeholder,
   className
 }: Props): React.JSX.Element {
+  const t = useT()
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [open, setOpen] = useState(false)
   const [fragment, setFragment] = useState('')
@@ -216,7 +218,7 @@ export function AddressInput({
       >
         <Command shouldFilter={false}>
           <CommandList>
-            <CommandEmpty>No matches.</CommandEmpty>
+            <CommandEmpty>{t('addressInput.noMatches')}</CommandEmpty>
             <CommandGroup>
               {displayContacts.map((c) => (
                 <CommandItem

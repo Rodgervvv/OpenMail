@@ -3,16 +3,12 @@ import { CheckIcon, Loader2Icon, RefreshCwIcon, UsersIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { ipcErrorMessage } from '@/lib/ipc-error'
+import { useI18n } from '@/lib/i18n'
 
 type AsyncState = 'idle' | 'loading' | 'error' | 'success'
 
-function formatDate(ms: number | null): string {
-  if (ms == null) return 'never'
-  return new Date(ms).toLocaleString()
-}
-
 export function SettingsContactsPage(): React.JSX.Element {
+  const { t, errorMessage } = useI18n()
   const [state, setState] = useState<MacContactsState | null>(null)
   const [action, setAction] = useState<AsyncState>('idle')
   const [error, setError] = useState<string | null>(null)
@@ -35,7 +31,7 @@ export function SettingsContactsPage(): React.JSX.Element {
       await refresh()
       setAction('idle')
     } catch (err) {
-      setError(ipcErrorMessage(err))
+      setError(errorMessage(err))
       setAction('error')
     }
   }
@@ -49,7 +45,7 @@ export function SettingsContactsPage(): React.JSX.Element {
       await refresh()
       setAction('success')
     } catch (err) {
-      setError(ipcErrorMessage(err))
+      setError(errorMessage(err))
       setAction('error')
     }
   }
@@ -62,22 +58,20 @@ export function SettingsContactsPage(): React.JSX.Element {
       setLastCount(null)
       setAction('idle')
     } catch (err) {
-      setError(ipcErrorMessage(err))
+      setError(errorMessage(err))
       setAction('error')
     }
   }
 
   if (!state) {
-    return <div className="text-sm text-muted-foreground">Loading…</div>
+    return <div className="text-sm text-muted-foreground">{t('common.loading')}</div>
   }
 
   if (state.status === 'unsupported') {
     return (
       <section className="space-y-3">
         <Header />
-        <p className="text-sm text-muted-foreground">
-          macOS Contacts integration is only available on macOS.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('contactsSettings.macosOnly')}</p>
       </section>
     )
   }
@@ -89,7 +83,7 @@ export function SettingsContactsPage(): React.JSX.Element {
       <div className="rounded-md border bg-card p-4 text-sm">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <div className="font-medium">macOS Contacts</div>
+            <div className="font-medium">{t('contactsSettings.macName')}</div>
             <StatusLine state={state} lastCount={lastCount} />
           </div>
           <StatusBadge status={state.status} />
@@ -97,13 +91,10 @@ export function SettingsContactsPage(): React.JSX.Element {
 
         {state.status === 'notDetermined' && (
           <div className="mt-4 flex flex-col gap-2">
-            <p className="text-xs text-muted-foreground">
-              Mail Samurai will ask macOS for permission. Once granted, names from your address book
-              override whatever shows up in email headers.
-            </p>
+            <p className="text-xs text-muted-foreground">{t('contactsSettings.connectHint')}</p>
             <Button onClick={handleConnect} disabled={action === 'loading'} className="w-fit">
               {action === 'loading' ? <Loader2Icon className="animate-spin" /> : <UsersIcon />}
-              Connect Mac Contacts
+              {t('contactsSettings.connect')}
             </Button>
           </div>
         )}
@@ -111,21 +102,21 @@ export function SettingsContactsPage(): React.JSX.Element {
         {state.status === 'denied' && (
           <div className="mt-4 space-y-2">
             <p className="text-xs text-muted-foreground">
-              Access was denied. Grant it in{' '}
+              {t('contactsSettings.deniedHintPrefix')}{' '}
               <span className="font-medium text-foreground">
                 System Settings → Privacy &amp; Security → Contacts
               </span>
-              , then come back and import.
+              {t('contactsSettings.deniedHintSuffix')}
             </p>
             <Button variant="outline" onClick={refresh} disabled={action === 'loading'}>
-              <RefreshCwIcon /> Check again
+              <RefreshCwIcon /> {t('contactsSettings.checkAgain')}
             </Button>
           </div>
         )}
 
         {state.status === 'restricted' && (
           <p className="mt-3 text-xs text-muted-foreground">
-            Contacts access is blocked by parental controls or an MDM profile.
+            {t('contactsSettings.restrictedHint')}
           </p>
         )}
 
@@ -133,11 +124,13 @@ export function SettingsContactsPage(): React.JSX.Element {
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <Button onClick={handleImport} disabled={action === 'loading'}>
               {action === 'loading' ? <Loader2Icon className="animate-spin" /> : <RefreshCwIcon />}
-              {state.storedAddresses === 0 ? 'Import now' : 'Refresh import'}
+              {state.storedAddresses === 0
+                ? t('contactsSettings.importNow')
+                : t('contactsSettings.refreshImport')}
             </Button>
             {state.storedAddresses > 0 && (
               <Button variant="outline" onClick={handleDisconnect} disabled={action === 'loading'}>
-                Disconnect
+                {t('cloud.disconnect')}
               </Button>
             )}
           </div>
@@ -151,7 +144,7 @@ export function SettingsContactsPage(): React.JSX.Element {
 
         {action === 'success' && !error && (
           <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-            <CheckIcon className="size-3.5 text-emerald-500" /> Imported.
+            <CheckIcon className="size-3.5 text-emerald-500" /> {t('contactsSettings.imported')}
           </div>
         )}
       </div>
@@ -160,12 +153,11 @@ export function SettingsContactsPage(): React.JSX.Element {
 }
 
 function Header(): React.JSX.Element {
+  const t = useI18n().t
   return (
     <div>
-      <h2 className="text-lg font-semibold">Contacts</h2>
-      <p className="text-sm text-muted-foreground">
-        Use names from your macOS Contacts app when autocompleting recipients.
-      </p>
+      <h2 className="text-lg font-semibold">{t('contactsSettings.title')}</h2>
+      <p className="text-sm text-muted-foreground">{t('contactsSettings.description')}</p>
     </div>
   )
 }
@@ -177,35 +169,42 @@ function StatusLine({
   state: MacContactsState
   lastCount: number | null
 }): React.JSX.Element {
+  const t = useI18n().t
   if (state.status !== 'authorized') {
     return (
       <span className="text-xs text-muted-foreground">
         {state.status === 'notDetermined'
-          ? 'Not connected yet.'
+          ? t('contactsSettings.notConnectedYet')
           : state.status === 'denied'
-            ? 'Permission denied by the user.'
-            : 'Blocked.'}
+            ? t('contactsSettings.permissionDenied')
+            : t('contactsSettings.blocked')}
       </span>
     )
   }
   const count = lastCount ?? state.storedAddresses
   return (
     <span className="text-xs text-muted-foreground">
-      {count} address{count === 1 ? '' : 'es'} imported · last refresh{' '}
-      {formatDate(state.lastImportedAt)}
+      {t('contactsSettings.importedSummary', {
+        count,
+        when:
+          state.lastImportedAt == null
+            ? t('common.never')
+            : new Date(state.lastImportedAt).toLocaleString()
+      })}
     </span>
   )
 }
 
 function StatusBadge({ status }: { status: MacContactsState['status'] }): React.JSX.Element {
+  const t = useI18n().t
   const label =
     status === 'authorized'
-      ? 'Connected'
+      ? t('contactsSettings.connected')
       : status === 'denied'
-        ? 'Denied'
+        ? t('contactsSettings.denied')
         : status === 'restricted'
-          ? 'Restricted'
-          : 'Not connected'
+          ? t('contactsSettings.restricted')
+          : t('contactsSettings.notConnected')
   const tone =
     status === 'authorized'
       ? 'bg-emerald-500/15 text-emerald-600'

@@ -1,4 +1,5 @@
 import type {
+  AiPriority,
   CompletedBatch,
   EmailAddress,
   InlineAttachment,
@@ -26,9 +27,23 @@ type MessageRow = {
   snippet: string | null
   category_id: string | null
   ai_summary: string | null
+  ai_priority: string | null
+  ai_needs_reply: number | null
   categorized_at: number | null
   archived_at_ms: number | null
   completed_at_ms: number | null
+  in_reply_to: string | null
+  thread_key: string | null
+}
+
+function parsePriority(value: string | null): AiPriority | null {
+  return value === 'high' || value === 'normal' || value === 'low' ? value : null
+}
+
+function parseNeedsReply(value: number | null): boolean | null {
+  if (value === 1) return true
+  if (value === 0) return false
+  return null
 }
 
 type MessageRowWithBody = MessageRow & {
@@ -71,9 +86,13 @@ function rowToMessage(row: MessageRow): Message {
     snippet: row.snippet,
     categoryId: row.category_id,
     aiSummary: row.ai_summary,
+    aiPriority: parsePriority(row.ai_priority),
+    aiNeedsReply: parseNeedsReply(row.ai_needs_reply),
     categorizedAt: row.categorized_at,
     archivedAt: row.archived_at_ms,
-    completedAt: row.completed_at_ms
+    completedAt: row.completed_at_ms,
+    inReplyTo: row.in_reply_to,
+    threadKey: row.thread_key
   }
 }
 
@@ -136,6 +155,21 @@ export function getCounts(): MessageCounts {
     )
     .get() as { n: number }
   const otherTotal = otherTotalRow.n
+  const importantRow = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM messages_effective
+       WHERE seen = 0 AND ai_priority = 'high'
+         AND effective_archived = 0 AND effective_completed = 0`
+    )
+    .get() as { n: number }
+  const importantUnread = importantRow.n
+  const needsReplyRow = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM messages_effective
+       WHERE ai_needs_reply = 1 AND effective_archived = 0 AND effective_completed = 0`
+    )
+    .get() as { n: number }
+  const needsReplyTotal = needsReplyRow.n
   const archiveUnread: Record<string, number> = {}
   let archiveUnreadTotal = 0
   const archiveRows = db
@@ -172,7 +206,9 @@ export function getCounts(): MessageCounts {
     archiveUnread,
     archiveUnreadTotal,
     completedRecent,
-    completedRecentTotal
+    completedRecentTotal,
+    importantUnread,
+    needsReplyTotal
   }
 }
 
@@ -202,6 +238,16 @@ export function listMessages(query: MessagesQuery): Message[] {
     where.push('effective_completed = 0')
   } else if (query.completed) {
     where.push('effective_completed = 1')
+  }
+  if (query.important) {
+    where.push("ai_priority = 'high'")
+    where.push('effective_archived = 0')
+    where.push('effective_completed = 0')
+  }
+  if (query.needsReply) {
+    where.push('ai_needs_reply = 1')
+    where.push('effective_archived = 0')
+    where.push('effective_completed = 0')
   }
   const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''
   const orderSql = query.completed ? 'completed_at_ms DESC, date_ms DESC' : 'date_ms DESC'
@@ -237,6 +283,65 @@ export function setAiSummary(accountId: string, uid: number, summary: string | n
     .prepare(`UPDATE messages SET ai_summary = ? WHERE account_id = ? AND uid = ?`)
     .run(value, accountId, uid)
   return result.changes > 0
+}
+
+/**
+ * Persist the AI verdict's extra signals: priority + needs-reply. Passing
+ * `null` clears them — used when the user re-tags a message by hand, so a
+ * stale "urgent / needs reply" verdict doesn't outlive the AI decision.
+ */
+export function setAiMeta(
+  accountId: string,
+  uid: number,
+  meta: { priority: AiPriority | null; needsReply: boolean | null }
+): boolean {
+  const db = getDb()
+  const result = db
+    .prepare(
+      `UPDATE messages SET ai_priority = ?, ai_needs_reply = ? WHERE account_id = ? AND uid = ?`
+    )
+    .run(meta.priority, meta.needsReply === null ? null : meta.needsReply ? 1 : 0, accountId, uid)
+  return result.changes > 0
+}
+
+/** Direct write of one verdict field — backs the manual overrides. */
+export function setNeedsReplyLocal(accountId: string, uid: number, needsReply: boolean): boolean {
+  const db = getDb()
+  const result = db
+    .prepare(
+      `UPDATE messages SET ai_needs_reply = ?, categorized_at = ? WHERE account_id = ? AND uid = ?`
+    )
+    .run(needsReply ? 1 : 0, Date.now(), accountId, uid)
+  return result.changes > 0
+}
+
+/**
+ * Clear `categorized_at` for the given messages so the background pass
+ * reviews them again. Only stamps under the target rows — never touches
+ * categories or summaries (a fresh AI verdict overwrites those when it lands).
+ */
+export function resetCategorization(entries: { accountId: string; uid: number }[]): number {
+  if (entries.length === 0) return 0
+  const db = getDb()
+  const stmt = db.prepare(
+    `UPDATE messages SET categorized_at = NULL WHERE account_id = ? AND uid = ?`
+  )
+  let changed = 0
+  db.transaction(() => {
+    for (const e of entries) changed += stmt.run(e.accountId, e.uid).changes
+  })()
+  return changed
+}
+
+/**
+ * Refs for the bulk "analyze again" action: every cached, not-completed
+ * message matching the list view's current bucket. Capped so a huge inbox
+ * doesn't queue thousands of model calls from one click.
+ */
+export function listRefsForReanalysis(query: MessagesQuery): { accountId: string; uid: number }[] {
+  return listMessages({ ...query, limit: 1000 })
+    .filter((m) => m.completedAt === null)
+    .map((m) => ({ accountId: m.accountId, uid: m.uid }))
 }
 
 export function getMessage(accountId: string, uid: number): MessageWithBody | null {
@@ -319,6 +424,10 @@ export type UpsertMessage = {
   bodyText: string | null
   bodyHtml: string | null
   inlineAttachments: UpsertInlineAttachment[]
+  /** Bare Message-Id this message replies to (no angle brackets). */
+  inReplyTo?: string | null
+  /** Bare Message-Id of the thread root, shared by every message in it. */
+  threadKey?: string | null
 }
 
 const INSERT_SQL = `
@@ -326,12 +435,12 @@ INSERT INTO messages (
   account_id, uid_validity, uid, message_id, subject,
   from_name, from_address, to_json, cc_json,
   date_ms, flags_json, seen, flagged, snippet,
-  body_text, body_html, fetched_at_ms
+  body_text, body_html, fetched_at_ms, in_reply_to, thread_key
 ) VALUES (
   @accountId, @uidValidity, @uid, @messageId, @subject,
   @fromName, @fromAddress, @toJson, @ccJson,
   @dateMs, @flagsJson, @seen, @flagged, @snippet,
-  @bodyText, @bodyHtml, @fetchedAtMs
+  @bodyText, @bodyHtml, @fetchedAtMs, @inReplyTo, @threadKey
 )
 ON CONFLICT (account_id, uid_validity, uid) DO UPDATE SET
   message_id = excluded.message_id,
@@ -382,7 +491,9 @@ export function upsertMessages(messages: UpsertMessage[]): void {
         snippet: m.snippet,
         bodyText: m.bodyText,
         bodyHtml: m.bodyHtml,
-        fetchedAtMs: now
+        fetchedAtMs: now,
+        inReplyTo: m.inReplyTo ?? null,
+        threadKey: m.threadKey ?? m.messageId ?? null
       })
       // Replace inline attachments for this message.
       deleteAttachments.run(m.accountId, m.uidValidity, m.uid)
@@ -669,27 +780,36 @@ export function listRefsByMessageId(
   }))
 }
 
+/** The full per-message AI state that travels between devices. */
+export type AiOverlayState = {
+  categoryId: string | null
+  aiSummary: string | null
+  aiPriority: AiPriority | null
+  aiNeedsReply: boolean | null
+  categorizedAt: number
+}
+
 /**
- * Apply a full overlay (category + summary + categorized_at) to every local
- * row with this Message-Id. Used when pulling from the cloud — we don't want
- * to clobber a local value that's newer than the cloud's, so the caller is
- * expected to have already won the LWW comparison before reaching here.
+ * Apply a full overlay (category + summary + priority + needs-reply +
+ * categorized_at) to every local row with this Message-Id. Used when pulling
+ * from the cloud — callers already ran the LWW comparison.
  */
-export function applyOverlayByMessageId(
-  messageId: string,
-  overlay: {
-    categoryId: string | null
-    aiSummary: string | null
-    categorizedAt: number
-  }
-): number {
+export function applyOverlayByMessageId(messageId: string, overlay: AiOverlayState): number {
   const db = getDb()
   const result = db
     .prepare(
-      `UPDATE messages SET category_id = ?, ai_summary = ?, categorized_at = ?
+      `UPDATE messages SET category_id = ?, ai_summary = ?, ai_priority = ?,
+         ai_needs_reply = ?, categorized_at = ?
        WHERE message_id = ?`
     )
-    .run(overlay.categoryId, overlay.aiSummary, overlay.categorizedAt, messageId)
+    .run(
+      overlay.categoryId,
+      overlay.aiSummary,
+      overlay.aiPriority,
+      overlay.aiNeedsReply === null ? null : overlay.aiNeedsReply ? 1 : 0,
+      overlay.categorizedAt,
+      messageId
+    )
   return result.changes
 }
 
@@ -715,24 +835,31 @@ export function listCategorizedForBackfill(): {
   messageId: string
   categoryId: string | null
   aiSummary: string | null
+  aiPriority: AiPriority | null
+  aiNeedsReply: boolean | null
   categorizedAt: number
 }[] {
   const db = getDb()
   const rows = db
     .prepare(
-      `SELECT DISTINCT message_id, category_id, ai_summary, categorized_at FROM messages
+      `SELECT DISTINCT message_id, category_id, ai_summary, ai_priority, ai_needs_reply, categorized_at
+       FROM messages
        WHERE categorized_at IS NOT NULL AND message_id IS NOT NULL`
     )
     .all() as {
     message_id: string
     category_id: string | null
     ai_summary: string | null
+    ai_priority: string | null
+    ai_needs_reply: number | null
     categorized_at: number
   }[]
   return rows.map((r) => ({
     messageId: r.message_id,
     categoryId: r.category_id,
     aiSummary: r.ai_summary,
+    aiPriority: parsePriority(r.ai_priority),
+    aiNeedsReply: parseNeedsReply(r.ai_needs_reply),
     categorizedAt: r.categorized_at
   }))
 }
@@ -743,24 +870,31 @@ export function listCategorizedForBackfill(): {
  * `message_id` and apply it. Newer events (higher `event_id`) overwrite
  * older ones so the buffer is always "the latest pending overlay" per msg.
  */
-export function bufferCloudOverlay(event: {
-  messageId: string
-  categoryId: string | null
-  aiSummary: string | null
-  categorizedAt: number
-  eventId: number
-}): void {
+export function bufferCloudOverlay(
+  event: AiOverlayState & { messageId: string; eventId: number }
+): void {
   const db = getDb()
   db.prepare(
-    `INSERT INTO cloud_event_buffer (message_id, category_id, ai_summary, categorized_at, event_id)
-     VALUES (?, ?, ?, ?, ?)
+    `INSERT INTO cloud_event_buffer
+       (message_id, category_id, ai_summary, ai_priority, ai_needs_reply, categorized_at, event_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(message_id) DO UPDATE SET
        category_id = excluded.category_id,
        ai_summary = excluded.ai_summary,
+       ai_priority = excluded.ai_priority,
+       ai_needs_reply = excluded.ai_needs_reply,
        categorized_at = excluded.categorized_at,
        event_id = excluded.event_id
      WHERE excluded.event_id > cloud_event_buffer.event_id`
-  ).run(event.messageId, event.categoryId, event.aiSummary, event.categorizedAt, event.eventId)
+  ).run(
+    event.messageId,
+    event.categoryId,
+    event.aiSummary,
+    event.aiPriority,
+    event.aiNeedsReply === null ? null : event.aiNeedsReply ? 1 : 0,
+    event.categorizedAt,
+    event.eventId
+  )
 }
 
 /**
@@ -774,25 +908,35 @@ export function drainCloudOverlayBuffer(): number {
     message_id: string
     category_id: string | null
     ai_summary: string | null
+    ai_priority: string | null
+    ai_needs_reply: number | null
     categorized_at: number
   }
   // Only consider buffered events whose target message now exists locally.
   const applicable = db
     .prepare(
-      `SELECT b.message_id, b.category_id, b.ai_summary, b.categorized_at
+      `SELECT b.message_id, b.category_id, b.ai_summary, b.ai_priority, b.ai_needs_reply, b.categorized_at
        FROM cloud_event_buffer b
        WHERE EXISTS (SELECT 1 FROM messages m WHERE m.message_id = b.message_id)`
     )
     .all() as BufferRow[]
   if (applicable.length === 0) return 0
   const updateStmt = db.prepare(
-    `UPDATE messages SET category_id = ?, ai_summary = ?, categorized_at = ?
+    `UPDATE messages SET category_id = ?, ai_summary = ?, ai_priority = ?, ai_needs_reply = ?,
+       categorized_at = ?
      WHERE message_id = ?`
   )
   const dropStmt = db.prepare(`DELETE FROM cloud_event_buffer WHERE message_id = ?`)
   db.transaction(() => {
     for (const row of applicable) {
-      updateStmt.run(row.category_id, row.ai_summary, row.categorized_at, row.message_id)
+      updateStmt.run(
+        row.category_id,
+        row.ai_summary,
+        row.ai_priority,
+        row.ai_needs_reply,
+        row.categorized_at,
+        row.message_id
+      )
       dropStmt.run(row.message_id)
     }
   })()
@@ -833,6 +977,7 @@ export type ReconcileResult = {
  *   keep their original stamp so we don't restart the countdown.
  * - Rows whose `archived_at_ms < now - archiveRetentionMs` are deleted.
  * - Rows whose `date_ms < syncFromMs` are always deleted (out of scope).
+ *   `syncFromMs === 0` means "all mail": nothing is out of scope.
  */
 export function reconcileInbox(params: {
   accountId: string
@@ -912,14 +1057,18 @@ export function deleteAllForAccount(
 }
 
 /**
- * Global pre-sync cleanup. Removes messages that fell out of the sync window,
- * archived copies whose retention has expired, and heavy cached rows for
- * completed messages whose recent-undo window has passed. Completed tombstones
- * remain until the message date falls outside `syncFromMs` so IMAP won't
- * rehydrate them into the inbox.
+ * Pre-sync cleanup, applied per account. Removes messages that fell out of
+ * that account's sync window, archived copies whose retention has expired,
+ * and heavy cached rows for completed messages whose recent-undo window has
+ * passed. Completed tombstones remain until the message date falls outside
+ * the account's floor so IMAP won't rehydrate them into the inbox.
+ *
+ * `accountFloors` maps account id → earliest synced date (null = all mail,
+ * nothing is ever pruned by date). Accounts missing from the map are left
+ * untouched; they have no messages that still matter.
  */
 export function prunePermanent(
-  syncFromMs: number,
+  accountFloors: Map<string, number | null>,
   archiveRetentionMs: number,
   completedRetentionMs: number
 ): number {
@@ -927,28 +1076,43 @@ export function prunePermanent(
   const now = Date.now()
   const archiveCutoff = now - archiveRetentionMs
   const completedCutoff = now - completedRetentionMs
-  db.prepare(
+  let changes = 0
+  // Resolve the candidate rows per account first. A tuple `IN (subquery on
+  // messages_effective)` delete trips SQLite's parser on some databases, so
+  // the deletes below address each candidate group explicitly instead.
+  const candidates = db.prepare(
+    `SELECT account_id, uid_validity, uid FROM messages_effective
+     WHERE account_id = ?
+       AND ((? IS NOT NULL AND date_ms < ?)
+        OR (archived_at_ms IS NOT NULL AND archived_at_ms < ?)
+        OR (completed_at_ms IS NOT NULL AND completed_at_ms < ?))`
+  )
+  const attachments = db.prepare(
     `DELETE FROM inline_attachments
-     WHERE (account_id, uid_validity, uid) IN
-       (SELECT account_id, uid_validity, uid FROM messages_effective
-        WHERE date_ms < ?
-           OR (archived_at_ms IS NOT NULL AND archived_at_ms < ?)
-           OR (completed_at_ms IS NOT NULL AND completed_at_ms < ?))`
-  ).run(syncFromMs, archiveCutoff, completedCutoff)
-  const result = db
-    .prepare(
-      `DELETE FROM messages
-       WHERE (account_id, uid_validity, uid) IN
-        (SELECT account_id, uid_validity, uid FROM messages_effective
-         WHERE date_ms < ?
-            OR (archived_at_ms IS NOT NULL AND archived_at_ms < ?)
-            OR (completed_at_ms IS NOT NULL AND completed_at_ms < ?))`
-    )
-    .run(syncFromMs, archiveCutoff, completedCutoff)
-  const tombstones = db
-    .prepare(`DELETE FROM completed_messages WHERE message_date_ms < ?`)
-    .run(syncFromMs)
-  return result.changes + tombstones.changes
+     WHERE account_id = ? AND uid_validity = ? AND uid = ?`
+  )
+  const rows = db.prepare(
+    `DELETE FROM messages WHERE account_id = ? AND uid_validity = ? AND uid = ?`
+  )
+  const tombstones = db.prepare(
+    `DELETE FROM completed_messages
+     WHERE account_id = ? AND (? IS NOT NULL AND message_date_ms < ?)`
+  )
+  db.transaction(() => {
+    for (const [accountId, floor] of accountFloors) {
+      const doomed = candidates.all(accountId, floor, floor, archiveCutoff, completedCutoff) as {
+        account_id: string
+        uid_validity: number
+        uid: number
+      }[]
+      for (const row of doomed) {
+        attachments.run(row.account_id, row.uid_validity, row.uid)
+        changes += rows.run(row.account_id, row.uid_validity, row.uid).changes
+      }
+      changes += tombstones.run(accountId, floor, floor).changes
+    }
+  })()
+  return changes
 }
 
 export function getSyncState(accountId: string): {
@@ -971,4 +1135,210 @@ export function setSyncState(accountId: string, uidValidity: number, lastSyncMs:
      ON CONFLICT(account_id) DO UPDATE SET uid_validity = excluded.uid_validity,
                                             last_sync_ms = excluded.last_sync_ms`
   ).run(accountId, uidValidity, lastSyncMs)
+}
+
+/** Parse a References header into bare Message-Ids, in order. */
+export function parseReferencesHeader(raw: string | string[] | undefined): string[] {
+  if (!raw) return []
+  const list = Array.isArray(raw) ? raw : [raw]
+  const out: string[] = []
+  for (const entry of list) {
+    for (const part of entry.split(/\s+/)) {
+      const bare = part.replace(/[<>]/g, '').trim()
+      if (bare?.includes('@')) out.push(bare)
+    }
+  }
+  return out
+}
+
+/**
+ * Derive the thread key for a message: the first (root-most) Message-Id in
+ * its References chain, else its In-Reply-To parent. Same thread across
+ * accounts resolves to the same key because it comes from headers, not our
+ * local ids. Falls back to the message's own Message-Id.
+ */
+export function deriveThreadKey(params: {
+  messageId: string | null
+  inReplyTo: string | null
+  references: string[]
+}): string | null {
+  const refs = params.references.filter((r) => r.includes('@'))
+  if (refs.length > 0) return refs[0]
+  if (params.inReplyTo?.includes('@')) return params.inReplyTo
+  return params.messageId
+}
+
+/** Every cached message in a conversation, oldest first. */
+export function listThreadMessages(threadKey: string, limit = 40): Message[] {
+  const db = getDb()
+  const rows = db
+    .prepare(
+      `SELECT * FROM messages_effective WHERE thread_key = ?
+       ORDER BY date_ms ASC LIMIT ?`
+    )
+    .all(threadKey, limit) as MessageRow[]
+  return rows.map(rowToMessage)
+}
+
+// ---------------------------------------------------------------------------
+// AI summaries (bucket digests + thread summaries) — cached in `ai_summaries`
+// ---------------------------------------------------------------------------
+
+export type CachedAiSummary<T> = {
+  value: T
+  generatedAt: number
+}
+
+function readCachedSummary<T>(
+  kind: 'digest' | 'thread',
+  scopeKey: string
+): CachedAiSummary<T> | null {
+  const db = getDb()
+  const row = db
+    .prepare(`SELECT content_json, generated_at FROM ai_summaries WHERE kind = ? AND scope_key = ?`)
+    .get(kind, scopeKey) as { content_json: string; generated_at: number } | undefined
+  if (!row) return null
+  try {
+    return { value: JSON.parse(row.content_json) as T, generatedAt: row.generated_at }
+  } catch {
+    return null
+  }
+}
+
+function writeCachedSummary(kind: 'digest' | 'thread', scopeKey: string, value: unknown): void {
+  const db = getDb()
+  db.prepare(
+    `INSERT INTO ai_summaries (kind, scope_key, content_json, generated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(kind, scope_key) DO UPDATE SET
+       content_json = excluded.content_json,
+       generated_at = excluded.generated_at`
+  ).run(kind, scopeKey, JSON.stringify(value), Date.now())
+}
+
+export function readCachedDigest<T>(scopeKey: string): CachedAiSummary<T> | null {
+  return readCachedSummary<T>('digest', scopeKey)
+}
+
+export function writeCachedDigest(scopeKey: string, value: unknown): void {
+  writeCachedSummary('digest', scopeKey, value)
+}
+
+export function readCachedThreadSummary<T>(threadKey: string): CachedAiSummary<T> | null {
+  return readCachedSummary<T>('thread', threadKey)
+}
+
+export function writeCachedThreadSummary(threadKey: string, value: unknown): void {
+  writeCachedSummary('thread', threadKey, value)
+}
+
+/**
+ * Lightweight message list for prompt-building: the newest N messages' From,
+ * Subject, summary/snippet and body preview for a bucket. Full bodies are
+ * fetched separately only for the few messages the digest actually cites.
+ */
+export function listMessagePreviewsForAi(
+  query: MessagesQuery,
+  limit = 25
+): {
+  subject: string | null
+  from: string
+  date: number
+  preview: string
+  seen: boolean
+}[] {
+  return listMessages({ ...query, limit }).map((m) => ({
+    subject: m.subject,
+    from: m.from?.name ?? m.from?.address ?? '',
+    date: m.date,
+    preview: (m.aiSummary ?? m.snippet ?? '').replace(/\s+/g, ' ').trim().slice(0, 240),
+    seen: m.seen
+  }))
+}
+
+/**
+ * Human-readable label for the bucket a query describes, used in digest
+ * prompts. Kept out of the IPC layer so the prompt wording lives with the
+ * data model.
+ */
+export function describeBucket(
+  query: MessagesQuery,
+  labels: {
+    category: string | null
+    other: string
+    inbox: string
+    account: string | null
+  }
+): string {
+  if (query.categoryId) return labels.category ?? 'Category'
+  if (query.other) return labels.other
+  if (query.archived) return 'Archived'
+  if (query.completed) return 'Completed'
+  if (query.important) return 'Important'
+  if (query.needsReply) return 'Needs reply'
+  return labels.account ?? labels.inbox
+}
+
+/**
+ * Every message in the thread, oldest first — full bodies for the thread
+ * summarizer.
+ */
+export function listThreadBodies(
+  threadKey: string,
+  limit = 20
+): { from: string; date: number; body: string }[] {
+  const db = getDb()
+  const rows = db
+    .prepare(
+      `SELECT date_ms, from_name, from_address, body_text, snippet, ai_summary
+       FROM messages_effective WHERE thread_key = ? ORDER BY date_ms ASC LIMIT ?`
+    )
+    .all(threadKey, limit) as {
+    date_ms: number
+    from_name: string | null
+    from_address: string | null
+    body_text: string | null
+    snippet: string | null
+    ai_summary: string | null
+  }[]
+  return rows.map((r) => ({
+    from: r.from_name ?? r.from_address ?? '',
+    date: r.date_ms,
+    body: (r.body_text ?? r.snippet ?? '').trim()
+  }))
+}
+
+/**
+ * Heal thread grouping as new replies arrive. Any local row whose
+ * Message-Id (or old self-rooted thread_key) appears in this message's
+ * References chain gets re-keyed onto the thread root. Old rows synced before
+ * thread tracking were backfilled with `thread_key = message_id`, so this is
+ * how they get joined to the real conversation.
+ */
+export function linkThread(params: {
+  threadKey: string
+  references: string[]
+  messageId: string | null
+}): number {
+  const refs = params.references.filter((r) => r.includes('@')).slice(0, 50)
+  if (refs.length === 0) return 0
+  const db = getDb()
+  const placeholders = refs.map(() => '?').join(', ')
+  const stmt = db.prepare(
+    `UPDATE messages SET thread_key = ?
+     WHERE thread_key != ?
+       AND (message_id IN (${placeholders}) OR thread_key IN (${placeholders}))`
+  )
+  return stmt.run(params.threadKey, params.threadKey, ...refs, ...refs).changes
+}
+
+/** Stable cache key for a bucket digest — one per list view. */
+export function digestBucketKey(query: MessagesQuery): string {
+  if (query.categoryId) return `cat:${query.categoryId}`
+  if (query.other) return 'other'
+  if (query.archived) return query.accountId ? `archived:${query.accountId}` : 'archived'
+  if (query.completed) return 'completed'
+  if (query.important) return 'important'
+  if (query.needsReply) return 'needs-reply'
+  return query.accountId ? `inbox:${query.accountId}` : 'inbox'
 }

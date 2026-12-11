@@ -26,7 +26,7 @@ export function resolveCategoryAction(
 /**
  * Execute the post-categorization action for a single message. Actions that
  * explicitly target IMAP still do so; the local `complete` action only hides
- * the message in Mail Samurai. Errors are logged but never thrown — the
+ * the message in OpenMail. Errors are logged but never thrown — the
  * categorization itself has already been persisted, and we don't want a flaky
  * IMAP move to poison the AI pass.
  */

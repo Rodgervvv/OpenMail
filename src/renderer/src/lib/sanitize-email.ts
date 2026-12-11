@@ -1,7 +1,7 @@
 import type { InlineAttachment } from '@shared/settings'
 import DOMPurify from 'dompurify'
 
-const EMAIL_SHORTCUT_SCRIPT_NONCE = 'mail-samurai-email-shortcuts'
+const EMAIL_SHORTCUT_SCRIPT_NONCE = 'openmail-email-shortcuts'
 
 /**
  * Turn a stored message's HTML body into a self-contained HTML document that
@@ -171,7 +171,7 @@ window.addEventListener('keydown', (event) => {
   if (key !== 'e' && key !== 'r' && key !== 'f' && key !== 'i') return
   parent.postMessage(
     {
-      type: 'mail-samurai:email-shortcut',
+      type: 'openmail:email-shortcut',
       key,
       shiftKey: event.shiftKey
     },

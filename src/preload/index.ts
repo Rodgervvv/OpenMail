@@ -1,14 +1,27 @@
 import { electronAPI } from '@electron-toolkit/preload'
 import { contextBridge, ipcRenderer } from 'electron'
+import type { UiLanguage } from '../shared/i18n'
 import type {
   Account,
   AccountDraft,
   AccountsApi,
   AiApi,
+  AiApiConfig,
+  AiApiCredentials,
+  AiApiTestResult,
+  AiDigestRequest,
+  AiDigestResult,
   AiDraftReplyRequest,
+  AiFeatureToggles,
   AiModel,
-  AiProvider,
+  AiPriority,
+  AiReanalyzeRequest,
+  AiReanalyzeResult,
   AiReplyPreferences,
+  AiRewriteRequest,
+  AiRewriteResult,
+  AiThreadSummary,
+  AiUsageSummary,
   AppApi,
   AppInfo,
   CategorizationResult,
@@ -24,6 +37,7 @@ import type {
   ContactsQuery,
   EmailDraft,
   ExportLogsResult,
+  FetchSummary,
   MacContactsImportResult,
   MacContactsState,
   MacContactsStatus,
@@ -38,17 +52,18 @@ import type {
   SyncApi,
   ThemePreference,
   UiSettings,
-  UpdateState
+  UpdateState,
+  WindowStyle
 } from '../shared/settings'
 
 const settings: SettingsApi = {
   get: () => ipcRenderer.invoke('settings:get') as Promise<UiSettings>,
-  setProvider: (provider, model) =>
-    ipcRenderer.invoke('settings:setProvider', provider, model) as Promise<UiSettings>,
-  setApiKey: (provider, apiKey) =>
-    ipcRenderer.invoke('settings:setApiKey', provider, apiKey) as Promise<UiSettings>,
-  listModels: (provider: AiProvider, apiKey?: string) =>
-    ipcRenderer.invoke('settings:listModels', provider, apiKey) as Promise<AiModel[]>,
+  setAiApi: (credentials: AiApiCredentials) =>
+    ipcRenderer.invoke('settings:setAiApi', credentials) as Promise<UiSettings>,
+  listModels: (config: AiApiConfig, apiKey?: string) =>
+    ipcRenderer.invoke('settings:listModels', config, apiKey) as Promise<AiModel[]>,
+  testAiApi: (credentials: AiApiCredentials) =>
+    ipcRenderer.invoke('settings:testAiApi', credentials) as Promise<AiApiTestResult>,
   setSyncFromMs: (ms: number) =>
     ipcRenderer.invoke('settings:setSyncFromMs', ms) as Promise<UiSettings>,
   setPollIntervalMinutes: (minutes: number) =>
@@ -72,10 +87,20 @@ const settings: SettingsApi = {
     ipcRenderer.invoke('settings:reorderCategories', orderedIds) as Promise<UiSettings>,
   setTheme: (theme: ThemePreference) =>
     ipcRenderer.invoke('settings:setTheme', theme) as Promise<UiSettings>,
+  setWindowStyle: (style: WindowStyle) =>
+    ipcRenderer.invoke('settings:setWindowStyle', style) as Promise<UiSettings>,
+  setUseSystemAccent: (enabled: boolean) =>
+    ipcRenderer.invoke('settings:setUseSystemAccent', enabled) as Promise<UiSettings>,
   setSummaryLanguage: (language: SummaryLanguage) =>
     ipcRenderer.invoke('settings:setSummaryLanguage', language) as Promise<UiSettings>,
+  setUiLanguage: (language: UiLanguage) =>
+    ipcRenderer.invoke('settings:setUiLanguage', language) as Promise<UiSettings>,
   setAiReplyPreferences: (preferences: AiReplyPreferences) =>
-    ipcRenderer.invoke('settings:setAiReplyPreferences', preferences) as Promise<UiSettings>
+    ipcRenderer.invoke('settings:setAiReplyPreferences', preferences) as Promise<UiSettings>,
+  setAiFeatures: (features: AiFeatureToggles) =>
+    ipcRenderer.invoke('settings:setAiFeatures', features) as Promise<UiSettings>,
+  getAiUsage: () => ipcRenderer.invoke('settings:getAiUsage') as Promise<AiUsageSummary>,
+  resetAiUsage: () => ipcRenderer.invoke('settings:resetAiUsage') as Promise<AiUsageSummary>
 }
 
 const accounts: AccountsApi = {
@@ -111,6 +136,10 @@ const messages: MessagesApi = {
     ipcRenderer.invoke('messages:listPendingBatches') as Promise<PendingArchiveBatch[]>,
   send: (draft: EmailDraft) => ipcRenderer.invoke('messages:send', draft) as Promise<void>,
   counts: () => ipcRenderer.invoke('messages:counts') as Promise<MessageCounts>,
+  setNeedsReply: (accountId: string, uid: number, needsReply: boolean) =>
+    ipcRenderer.invoke('messages:setNeedsReply', accountId, uid, needsReply) as Promise<void>,
+  setPriority: (accountId: string, uid: number, priority: AiPriority | null) =>
+    ipcRenderer.invoke('messages:setPriority', accountId, uid, priority) as Promise<void>,
   onChanged: (handler: () => void) => {
     const listener = (): void => handler()
     ipcRenderer.on('messages:changed', listener)
@@ -121,14 +150,23 @@ const messages: MessagesApi = {
 }
 
 const sync: SyncApi = {
-  trigger: (accountId?: string) => ipcRenderer.invoke('sync:trigger', accountId) as Promise<void>
+  trigger: (accountId?: string) => ipcRenderer.invoke('sync:trigger', accountId) as Promise<void>,
+  fetchAll: () => ipcRenderer.invoke('sync:fetchAll') as Promise<FetchSummary>
 }
 
 const ai: AiApi = {
   categorize: (accountId: string, uid: number) =>
     ipcRenderer.invoke('ai:categorize', accountId, uid) as Promise<CategorizationResult>,
   draftReply: (request: AiDraftReplyRequest) =>
-    ipcRenderer.invoke('ai:draftReply', request) as Promise<string>
+    ipcRenderer.invoke('ai:draftReply', request) as Promise<string>,
+  reanalyze: (request: AiReanalyzeRequest) =>
+    ipcRenderer.invoke('ai:reanalyze', request) as Promise<AiReanalyzeResult>,
+  digest: (request: AiDigestRequest) =>
+    ipcRenderer.invoke('ai:digest', request) as Promise<AiDigestResult>,
+  summarizeThread: (accountId: string, uid: number) =>
+    ipcRenderer.invoke('ai:summarizeThread', accountId, uid) as Promise<AiThreadSummary>,
+  rewrite: (request: AiRewriteRequest) =>
+    ipcRenderer.invoke('ai:rewrite', request) as Promise<AiRewriteResult>
 }
 
 const contacts: ContactsApi = {
@@ -155,6 +193,26 @@ const cloud: CloudApi = {
 
 const appApi: AppApi = {
   info: () => ipcRenderer.invoke('app:info') as Promise<AppInfo>,
+  locale: () => ipcRenderer.invoke('app:locale') as Promise<string>,
+  getAccentColor: () => ipcRenderer.invoke('app:getAccentColor') as Promise<string | null>,
+  getSystemColorScheme: () =>
+    ipcRenderer.invoke('app:getSystemColorScheme') as Promise<'dark' | 'light'>,
+  onSystemColorSchemeChanged: (handler: (scheme: 'dark' | 'light') => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, scheme: 'dark' | 'light'): void =>
+      handler(scheme)
+    ipcRenderer.on('app:systemColorSchemeChanged', listener)
+    return () => {
+      ipcRenderer.removeListener('app:systemColorSchemeChanged', listener)
+    }
+  },
+  onAccentColorChanged: (handler: (color: string | null) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, color: string | null): void =>
+      handler(color)
+    ipcRenderer.on('app:accentColorChanged', listener)
+    return () => {
+      ipcRenderer.removeListener('app:accentColorChanged', listener)
+    }
+  },
   getUpdateState: () => ipcRenderer.invoke('app:getUpdateState') as Promise<UpdateState>,
   checkForUpdates: () => ipcRenderer.invoke('app:checkForUpdates') as Promise<UpdateState>,
   quitAndInstall: () => ipcRenderer.invoke('app:quitAndInstall') as Promise<void>,

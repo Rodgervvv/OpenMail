@@ -1,10 +1,38 @@
 import { chromium } from 'playwright'
 import { fileURLToPath } from 'url'
+import fs from 'fs'
+import os from 'os'
 import path from 'path'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
-const browser = await chromium.launch()
+// Prefer the browser revision Playwright expects; fall back to any cached
+// headless shell so the icon pipeline works offline and across versions.
+function cachedHeadlessShell() {
+  const root = path.join(os.homedir(), 'Library/Caches/ms-playwright')
+  try {
+    const dirs = fs
+      .readdirSync(root)
+      .filter((d) => d.startsWith('chromium_headless_shell-'))
+      .sort((a, b) => parseInt(a.split('-')[1], 10) - parseInt(b.split('-')[1], 10))
+      .reverse()
+    for (const d of dirs) {
+      const exe = path.join(root, d, 'chrome-headless-shell-mac-arm64', 'chrome-headless-shell')
+      if (fs.existsSync(exe)) return exe
+    }
+  } catch {}
+  return undefined
+}
+
+let browser
+try {
+  browser = await chromium.launch()
+} catch {
+  const executablePath = cachedHeadlessShell()
+  if (!executablePath) throw new Error('No Playwright browser available')
+  browser = await chromium.launch({ executablePath })
+}
+
 const context = await browser.newContext({
   viewport: { width: 1024, height: 1024 },
   deviceScaleFactor: 1,

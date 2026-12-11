@@ -1,5 +1,7 @@
 import {
   type Account,
+  type AiDigestResult,
+  type AiThreadSummary,
   accountDisplayName,
   type Category,
   type CompletedBatch,
@@ -10,16 +12,22 @@ import {
 } from '@shared/settings'
 import {
   ArchiveRestoreIcon,
+  BookOpenIcon,
   CheckIcon,
   CornerUpLeftIcon,
   CornerUpRightIcon,
   FilterIcon,
+  FlameIcon,
   Loader2Icon,
   MailIcon,
   MailOpenIcon,
+  MessagesSquareIcon,
   RefreshCwIcon,
   ReplyAllIcon,
-  SparklesIcon
+  ReplyIcon,
+  SparklesIcon,
+  WandSparklesIcon,
+  XIcon
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
@@ -35,6 +43,7 @@ import {
 } from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { categoryIconComponent } from '@/lib/category-icon'
+import { type TFunction, useI18n, useT } from '@/lib/i18n'
 import { buildSanitizedEmailDocument } from '@/lib/sanitize-email'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
@@ -54,7 +63,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 type MessageAction = 'complete' | 'uncomplete' | 'unarchive'
 type ReaderShortcut = MessageAction | 'primaryAction' | 'replyAll' | 'forward' | 'replyAllWithAi'
 
-function formatDate(ms: number): string {
+function formatDate(locale: string, ms: number): string {
   const d = new Date(ms)
   const now = new Date()
   const sameDay =
@@ -62,20 +71,20 @@ function formatDate(ms: number): string {
     d.getMonth() === now.getMonth() &&
     d.getDate() === now.getDate()
   if (sameDay) {
-    return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    return d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
   }
   const sameYear = d.getFullYear() === now.getFullYear()
-  return d.toLocaleDateString([], {
+  return d.toLocaleDateString(locale, {
     month: 'short',
     day: 'numeric',
     ...(sameYear ? {} : { year: 'numeric' })
   })
 }
 
-function senderLabel(message: Message): string {
+function senderLabel(t: TFunction, message: Message): string {
   if (message.from?.name) return message.from.name
   if (message.from?.address) return message.from.address
-  return '(unknown sender)'
+  return t('inbox.unknownSender')
 }
 
 function primaryActionForMessage(
@@ -111,6 +120,10 @@ type Props = {
    * still inside the recent-retention window.
    */
   completedScoped?: boolean
+  /** The "Important" bucket — messages the AI flagged as high priority. */
+  importantScoped?: boolean
+  /** The "Needs reply" bucket — messages the AI flagged as awaiting an answer. */
+  needsReplyScoped?: boolean
 }
 
 export function InboxPage({
@@ -118,8 +131,12 @@ export function InboxPage({
   categoryScoped = false,
   otherScoped = false,
   archiveScoped = false,
-  completedScoped = false
+  completedScoped = false,
+  importantScoped = false,
+  needsReplyScoped = false
 }: Props): React.JSX.Element {
+  const { t, language, errorMessage } = useI18n()
+  const locale = language
   const params = useParams<{ accountId?: string; id?: string }>()
   const accountId = accountScoped ? params.accountId : undefined
   const categoryId = categoryScoped ? params.id : undefined
@@ -162,7 +179,7 @@ export function InboxPage({
     })
   }, [])
 
-  const loadMessages = useCallback(async () => {
+  const buildQuery = useCallback((): MessagesQuery => {
     const query: MessagesQuery = { accountId, limit: 1000 }
     if (categoryId) {
       query.categoryId = categoryId
@@ -172,13 +189,29 @@ export function InboxPage({
       query.archived = true
     } else if (completedScoped) {
       query.completed = true
+    } else if (importantScoped) {
+      query.important = true
+    } else if (needsReplyScoped) {
+      query.needsReply = true
     } else {
       query.inbox = true
     }
-    const list = await window.api.messages.list(query)
+    return query
+  }, [
+    accountId,
+    categoryId,
+    otherScoped,
+    archiveScoped,
+    completedScoped,
+    importantScoped,
+    needsReplyScoped
+  ])
+
+  const loadMessages = useCallback(async () => {
+    const list = await window.api.messages.list(buildQuery())
     if (!isMountedRef.current) return
     setMessages(list)
-  }, [accountId, categoryId, otherScoped, archiveScoped, completedScoped])
+  }, [buildQuery])
 
   // Refetch when the route changes.
   useEffect(() => {
@@ -208,24 +241,28 @@ export function InboxPage({
 
   const currentAccount = accountId ? accountById.get(accountId) : undefined
   const currentCategory = categoryId ? categories.find((c) => c.id === categoryId) : undefined
-  const accountLabel = currentAccount ? accountDisplayName(currentAccount) : 'Inbox'
+  const accountLabel = currentAccount ? accountDisplayName(currentAccount) : t('nav.inbox')
   const headerTitle = categoryId
-    ? (currentCategory?.name ?? 'Category')
+    ? (currentCategory?.name ?? t('inbox.unknownCategory'))
     : otherScoped
       ? allowUncategorized
-        ? 'Other'
-        : 'Inbox'
+        ? t('nav.other')
+        : t('nav.inbox')
       : archiveScoped
         ? accountId
-          ? `${accountLabel} · Archive`
-          : 'All Archived'
+          ? t('inbox.titleArchive', { account: accountLabel })
+          : t('nav.allArchived')
         : completedScoped
           ? accountId
-            ? `${accountLabel} · Completed`
-            : 'Completed'
-          : accountId
-            ? `${accountLabel} · Inbox`
-            : 'All Inboxes'
+            ? t('inbox.titleCompleted', { account: accountLabel })
+            : t('nav.completed')
+          : importantScoped
+            ? t('inbox.titleImportant')
+            : needsReplyScoped
+              ? t('inbox.titleNeedsReply')
+              : accountId
+                ? t('inbox.titleInbox', { account: accountLabel })
+                : t('nav.allInboxes')
   // The renderer tracks the currently-undoable local/server action and its
   // toast so Cmd+Z and the Undo button have a concrete inverse to fire.
   const activeActionRef = useRef<{
@@ -260,6 +297,56 @@ export function InboxPage({
       await loadMessages()
     } finally {
       if (isMountedRef.current) setRefreshing(false)
+    }
+  }
+
+  const [analyzing, setAnalyzing] = useState(false)
+  /**
+   * Re-run the AI for the whole bucket currently on screen. Clears the cached
+   * verdict of every visible message and lets the background pass work through
+   * them — the same code path as a fresh sync, just user-triggered.
+   */
+  async function handleAnalyzeAll(): Promise<void> {
+    if (!messages || messages.length === 0 || analyzing) return
+    setAnalyzing(true)
+    try {
+      const result = await window.api.ai.reanalyze({ query: buildQuery() })
+      toast(t('inbox.analyzeQueued', { count: result.queued }))
+      await loadMessages()
+    } catch (err) {
+      toast.error(errorMessage(err))
+    } finally {
+      if (isMountedRef.current) setAnalyzing(false)
+    }
+  }
+
+  // --- Catch-up digest ------------------------------------------------------
+  // On-demand summary of the bucket on screen. Lives above the message list
+  // so it reads as "here's the gist of this view", and collapses to a button
+  // when there's nothing to show (empty bucket / feature off / error).
+  const [digest, setDigest] = useState<AiDigestResult | null>(null)
+  const [digesting, setDigesting] = useState(false)
+  const [digestOpen, setDigestOpen] = useState(true)
+  const [digestFeatureOn, setDigestFeatureOn] = useState(false)
+
+  useEffect(() => {
+    window.api.settings.get().then((s) => {
+      if (isMountedRef.current) setDigestFeatureOn(s.aiFeatures.digest)
+    })
+  }, [])
+
+  async function handleDigest(): Promise<void> {
+    if (digesting) return
+    setDigesting(true)
+    try {
+      const result = await window.api.ai.digest({ query: buildQuery() })
+      if (!isMountedRef.current) return
+      setDigest(result.points.length > 0 ? result : null)
+      setDigestOpen(true)
+    } catch (err) {
+      toast.error(errorMessage(err))
+    } finally {
+      if (isMountedRef.current) setDigesting(false)
     }
   }
 
@@ -307,9 +394,11 @@ export function InboxPage({
               ? await window.api.messages.complete(entriesArg)
               : await window.api.messages.uncomplete(entriesArg)
 
-        const label = mode === 'complete' ? 'Completed' : 'Moved to inbox'
+        const label = mode === 'complete' ? t('inbox.toastCompleted') : t('inbox.toastMovedToInbox')
         const description =
-          entries.length === 1 ? entries[0].subject || '(no subject)' : `${entries.length} messages`
+          entries.length === 1
+            ? entries[0].subject || t('inbox.noSubject')
+            : t('inbox.toastMessageCount', { count: entries.length })
         const duration =
           'scheduledAt' in batch ? Math.max(1000, batch.scheduledAt - Date.now()) : 5000
         const undo = (): void => {
@@ -329,7 +418,7 @@ export function InboxPage({
           description,
           duration,
           action: {
-            label: 'Undo',
+            label: t('common.undo'),
             onClick: () => undoActiveBatch()
           },
           onAutoClose: () => {
@@ -342,10 +431,12 @@ export function InboxPage({
         activeActionRef.current = { toastId, selectionBefore, undo }
       } catch (err) {
         console.error(`${mode} enqueue failed:`, err)
-        toast.error(mode === 'complete' ? 'Complete failed' : 'Move failed')
+        toast.error(
+          mode === 'complete' ? t('inbox.toastCompleteFailed') : t('inbox.toastMoveFailed')
+        )
       }
     },
-    [undoActiveBatch]
+    [undoActiveBatch, t]
   )
 
   const handleMessageAction = useCallback(
@@ -521,7 +612,7 @@ export function InboxPage({
   return (
     <ResizablePanelGroup orientation="horizontal" className="h-full">
       <ResizablePanel id="messages" defaultSize="35%" minSize="20%" maxSize="55%">
-        <div className="flex h-full flex-col border-r">
+        <div className="bg-surface flex h-full flex-col border-r">
           <div className="drag flex h-11 shrink-0 items-center justify-between gap-2 border-b px-4">
             <h2 className="truncate text-sm font-semibold">{headerTitle}</h2>
             <div className="flex items-center gap-1">
@@ -534,14 +625,14 @@ export function InboxPage({
                       'no-drag rounded p-1 text-muted-foreground hover:bg-muted',
                       unreadOnly && 'bg-muted text-foreground'
                     )}
-                    aria-label="Show unread only"
+                    aria-label={t('inbox.showUnreadOnly')}
                     aria-pressed={unreadOnly}
                   >
                     <FilterIcon className="size-4" />
                   </button>
                 </TooltipTrigger>
                 <TooltipContent>
-                  {unreadOnly ? 'Showing unread only' : 'Show unread only'}
+                  {unreadOnly ? t('inbox.showingUnreadOnly') : t('inbox.showUnreadOnly')}
                 </TooltipContent>
               </Tooltip>
               {(categoryScoped || otherScoped) && visibleMessages && visibleMessages.length > 0 && (
@@ -551,12 +642,56 @@ export function InboxPage({
                       type="button"
                       onClick={handleCompleteAll}
                       className="no-drag rounded p-1 text-muted-foreground hover:bg-muted"
-                      aria-label="Complete all"
+                      aria-label={t('inbox.completeAll')}
                     >
                       <CheckIcon className="size-4" />
                     </button>
                   </TooltipTrigger>
-                  <TooltipContent>Complete all</TooltipContent>
+                  <TooltipContent>{t('inbox.completeAll')}</TooltipContent>
+                </Tooltip>
+              )}
+              {digestFeatureOn && visibleMessages && visibleMessages.length > 0 && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={handleDigest}
+                      disabled={digesting}
+                      className="no-drag rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-50"
+                      aria-label={t('inbox.digest')}
+                    >
+                      {digesting ? (
+                        <Loader2Icon className="size-4 animate-spin" />
+                      ) : (
+                        <BookOpenIcon className="size-4" />
+                      )}
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {digesting ? t('inbox.digesting') : t('inbox.digest')}
+                  </TooltipContent>
+                </Tooltip>
+              )}
+              {visibleMessages && visibleMessages.length > 0 && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={handleAnalyzeAll}
+                      disabled={analyzing || refreshing}
+                      className="no-drag rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-50"
+                      aria-label={t('inbox.analyzeAll')}
+                    >
+                      {analyzing ? (
+                        <Loader2Icon className="size-4 animate-spin" />
+                      ) : (
+                        <WandSparklesIcon className="size-4" />
+                      )}
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {analyzing ? t('inbox.analyzingNow') : t('inbox.analyzeAll')}
+                  </TooltipContent>
                 </Tooltip>
               )}
               <Tooltip>
@@ -566,7 +701,7 @@ export function InboxPage({
                     onClick={handleRefresh}
                     disabled={refreshing}
                     className="no-drag rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-50"
-                    aria-label="Refresh"
+                    aria-label={t('inbox.refresh')}
                   >
                     {refreshing ? (
                       <Loader2Icon className="size-4 animate-spin" />
@@ -575,7 +710,7 @@ export function InboxPage({
                     )}
                   </button>
                 </TooltipTrigger>
-                <TooltipContent>Sync now</TooltipContent>
+                <TooltipContent>{t('inbox.syncNow')}</TooltipContent>
               </Tooltip>
             </div>
           </div>
@@ -584,7 +719,7 @@ export function InboxPage({
             className="flex-1 overflow-auto focus:outline-none"
             tabIndex={0}
             role="listbox"
-            aria-label="Messages"
+            aria-label={t('inbox.messagesAria')}
             aria-activedescendant={
               selectedIndex >= 0 && visibleMessages
                 ? `message-${visibleMessages[selectedIndex].accountId}-${visibleMessages[selectedIndex].uidValidity}-${visibleMessages[selectedIndex].uid}`
@@ -592,21 +727,64 @@ export function InboxPage({
             }
             onKeyDown={handleListKeyDown}
           >
+            {digest && digest.points.length > 0 && (
+              <div className="border-b bg-muted/40 px-4 py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                    <BookOpenIcon className="size-3.5" />
+                    {t('inbox.digestTitle', { count: digest.covered })}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setDigestOpen((v) => !v)}
+                      className="rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted"
+                    >
+                      {digestOpen ? t('inbox.collapse') : t('inbox.expand')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDigest(null)}
+                      aria-label={t('inbox.dismissDigest')}
+                      className="rounded p-1 text-muted-foreground hover:bg-muted"
+                    >
+                      <XIcon className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+                {digestOpen && (
+                  <ul className="mt-2 space-y-1 text-sm text-foreground">
+                    {digest.points.map((point) => (
+                      <li key={point} className="flex gap-2">
+                        <span aria-hidden="true" className="text-muted-foreground">
+                          •
+                        </span>
+                        <span>{point}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
             {visibleMessages === null ? (
-              <div className="px-4 py-6 text-sm text-muted-foreground">Loading…</div>
+              <div className="px-4 py-6 text-sm text-muted-foreground">{t('common.loading')}</div>
             ) : visibleMessages.length === 0 ? (
               <div className="px-4 py-6 text-sm text-muted-foreground">
                 {unreadOnly
-                  ? 'No unread messages.'
+                  ? t('inbox.emptyUnread')
                   : categoryId
-                    ? 'No messages in this category yet.'
+                    ? t('inbox.emptyCategory')
                     : otherScoped
-                      ? 'No other messages.'
+                      ? t('inbox.emptyOther')
                       : archiveScoped
-                        ? 'No archived messages yet.'
+                        ? t('inbox.emptyArchive')
                         : completedScoped
-                          ? 'No completed messages recently.'
-                          : 'Inbox zero. Nice.'}
+                          ? t('inbox.emptyCompleted')
+                          : importantScoped
+                            ? t('inbox.emptyImportant')
+                            : needsReplyScoped
+                              ? t('inbox.emptyNeedsReply')
+                              : t('inbox.emptyInbox')}
               </div>
             ) : (
               <ul>
@@ -659,26 +837,42 @@ export function InboxPage({
                                 aria-hidden="true"
                                 className="absolute top-[18px] left-2 size-2 rounded-full bg-sky-500"
                               />
-                              <span className="sr-only">Unread</span>
+                              <span className="sr-only">{t('inbox.unread')}</span>
                             </>
                           )}
                           <div className="flex w-full items-baseline justify-between gap-2">
                             <span
                               className={cn(
-                                'truncate text-sm',
+                                'flex min-w-0 items-center gap-1.5 truncate text-sm',
                                 unread ? 'font-semibold' : 'font-medium'
                               )}
                             >
-                              {senderLabel(m)}
+                              {(m.aiPriority === 'high' || m.aiNeedsReply) && (
+                                <span className="flex shrink-0 items-center gap-1">
+                                  {m.aiPriority === 'high' && (
+                                    <FlameIcon
+                                      aria-label={t('inbox.urgentFlag')}
+                                      className="size-3.5 text-rose-500"
+                                    />
+                                  )}
+                                  {m.aiNeedsReply && (
+                                    <ReplyIcon
+                                      aria-label={t('inbox.needsReply')}
+                                      className="size-3.5 text-amber-600"
+                                    />
+                                  )}
+                                </span>
+                              )}
+                              <span className="truncate">{senderLabel(t, m)}</span>
                             </span>
                             <span className="shrink-0 text-xs text-muted-foreground">
-                              {formatDate(m.date)}
+                              {formatDate(locale, m.date)}
                             </span>
                           </div>
                           <div
                             className={cn('line-clamp-1 w-full text-sm', unread && 'font-medium')}
                           >
-                            {m.subject || '(no subject)'}
+                            {m.subject || t('inbox.noSubject')}
                           </div>
                           {(m.aiSummary || m.snippet) && (
                             <div
@@ -710,7 +904,9 @@ export function InboxPage({
       </ResizablePanel>
       <ResizableHandle />
       <ResizablePanel id="reader" defaultSize="65%" minSize="35%">
-        <MessageReader selected={selected} onMessageAction={handleMessageAction} />
+        <div className="bg-surface h-full">
+          <MessageReader selected={selected} onMessageAction={handleMessageAction} />
+        </div>
       </ResizablePanel>
     </ResizablePanelGroup>
   )
@@ -727,6 +923,7 @@ function MessageMeta({
   allowUncategorized: boolean
   account: Account | null
 }): React.JSX.Element | null {
+  const t = useT()
   const isAnalyzing = message.categorizedAt === null
   const CategoryIcon = category ? categoryIconComponent(category.icon) : null
   const categoryLabel = isAnalyzing
@@ -734,7 +931,7 @@ function MessageMeta({
     : category
       ? category.name
       : allowUncategorized && message.categoryId === null
-        ? 'Other'
+        ? t('nav.other')
         : null
   const accountLabel = account ? accountDisplayName(account) : null
 
@@ -745,7 +942,7 @@ function MessageMeta({
       {isAnalyzing ? (
         <span className="flex items-center gap-1">
           <Loader2Icon className="size-3 animate-spin" />
-          <span>Analyzing…</span>
+          <span>{t('inbox.analyzing')}</span>
         </span>
       ) : (
         categoryLabel && (
@@ -766,12 +963,15 @@ function ToolbarButton({
   hotkey,
   onClick,
   disabled,
+  pressed,
   children
 }: {
   label: string
   hotkey?: string
   onClick: () => void
   disabled?: boolean
+  /** Renders a toggled state (used by the AI flag buttons). */
+  pressed?: boolean
   children: React.ReactNode
 }): React.JSX.Element {
   return (
@@ -782,7 +982,11 @@ function ToolbarButton({
           onClick={onClick}
           disabled={disabled}
           aria-label={label}
-          className="no-drag flex h-7 w-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-60"
+          aria-pressed={pressed}
+          className={cn(
+            'no-drag flex h-7 w-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-60',
+            pressed && 'bg-muted text-foreground'
+          )}
         >
           {children}
         </button>
@@ -796,6 +1000,7 @@ function ToolbarButton({
 }
 
 function MessageToolbar({
+  t,
   message,
   onToggleSeen,
   categories,
@@ -805,8 +1010,16 @@ function MessageToolbar({
   onReply,
   onReplyAll,
   onForward,
-  onReplyAllWithAi
+  onReplyAllWithAi,
+  onReanalyze,
+  reanalyzing,
+  onToggleNeedsReply,
+  onToggleImportant,
+  onSummarizeThread,
+  summarizingThread,
+  threadFeatureOn
 }: {
+  t: TFunction
   message: MessageWithBody
   onToggleSeen: () => void
   categories: Category[]
@@ -817,6 +1030,13 @@ function MessageToolbar({
   onReplyAll: () => void
   onForward: () => void
   onReplyAllWithAi: () => void
+  onReanalyze: () => void
+  reanalyzing: boolean
+  onToggleNeedsReply: () => void
+  onToggleImportant: () => void
+  onSummarizeThread: () => void
+  summarizingThread: boolean
+  threadFeatureOn: boolean
 }): React.JSX.Element {
   const isCategorized = message.categorizedAt !== null
   // Radix Select treats '' as the placeholder state — use it when the message
@@ -836,13 +1056,13 @@ function MessageToolbar({
   return (
     <div className="drag flex h-11 shrink-0 items-center gap-1 border-b px-3">
       <ToolbarButton
-        label={message.seen ? 'Mark as unread' : 'Mark as read'}
+        label={message.seen ? t('inbox.markAsUnread') : t('inbox.markAsRead')}
         onClick={onToggleSeen}
       >
         {message.seen ? <MailIcon className="size-4" /> : <MailOpenIcon className="size-4" />}
       </ToolbarButton>
       <ToolbarButton
-        label={returnToInbox ? 'Move back to inbox' : 'Complete'}
+        label={returnToInbox ? t('inbox.moveBackToInbox') : t('inbox.complete')}
         hotkey="E"
         onClick={onPrimaryAction}
       >
@@ -853,18 +1073,59 @@ function MessageToolbar({
         )}
       </ToolbarButton>
       <span className="mx-1 h-5 w-px bg-border" />
-      <ToolbarButton label="Reply" onClick={onReply}>
+      <ToolbarButton label={t('inbox.reply')} onClick={onReply}>
         <CornerUpLeftIcon className="size-4" />
       </ToolbarButton>
-      <ToolbarButton label="Reply All" hotkey="R" onClick={onReplyAll}>
+      <ToolbarButton label={t('inbox.replyAll')} hotkey="R" onClick={onReplyAll}>
         <ReplyAllIcon className="size-4" />
       </ToolbarButton>
-      <ToolbarButton label="Forward" hotkey="F" onClick={onForward}>
+      <ToolbarButton label={t('inbox.forward')} hotkey="F" onClick={onForward}>
         <CornerUpRightIcon className="size-4" />
       </ToolbarButton>
-      <ToolbarButton label="Reply All with AI" hotkey="I" onClick={onReplyAllWithAi}>
+      <ToolbarButton label={t('inbox.replyAllWithAi')} hotkey="I" onClick={onReplyAllWithAi}>
         <SparklesIcon className="size-4" />
       </ToolbarButton>
+      <span className="mx-1 h-5 w-px bg-border" />
+      <ToolbarButton
+        label={
+          message.aiPriority === 'high' ? t('inbox.unmarkImportant') : t('inbox.markImportant')
+        }
+        onClick={onToggleImportant}
+        pressed={message.aiPriority === 'high'}
+      >
+        <FlameIcon className="size-4" />
+      </ToolbarButton>
+      <ToolbarButton
+        label={message.aiNeedsReply ? t('inbox.unmarkNeedsReply') : t('inbox.markNeedsReply')}
+        onClick={onToggleNeedsReply}
+        pressed={message.aiNeedsReply === true}
+      >
+        <ReplyIcon className="size-4" />
+      </ToolbarButton>
+      <ToolbarButton
+        label={reanalyzing ? t('inbox.analyzingNow') : t('inbox.analyzeAgain')}
+        onClick={onReanalyze}
+        disabled={reanalyzing}
+      >
+        {reanalyzing ? (
+          <Loader2Icon className="size-4 animate-spin" />
+        ) : (
+          <WandSparklesIcon className="size-4" />
+        )}
+      </ToolbarButton>
+      {threadFeatureOn && (
+        <ToolbarButton
+          label={summarizingThread ? t('inbox.summarizingThread') : t('inbox.summarizeThread')}
+          onClick={onSummarizeThread}
+          disabled={summarizingThread}
+        >
+          {summarizingThread ? (
+            <Loader2Icon className="size-4 animate-spin" />
+          ) : (
+            <MessagesSquareIcon className="size-4" />
+          )}
+        </ToolbarButton>
+      )}
       <Select
         value={selectValue}
         onValueChange={(value) => {
@@ -874,12 +1135,14 @@ function MessageToolbar({
         <SelectTrigger
           size="sm"
           className="no-drag ml-1 h-7 border-0 bg-transparent px-2 text-xs shadow-none hover:bg-muted data-[state=open]:bg-muted"
-          aria-label="Category"
+          aria-label={t('inbox.categoryAria')}
         >
-          <SelectValue placeholder="Uncategorized" />
+          <SelectValue placeholder={t('inbox.uncategorized')} />
         </SelectTrigger>
         <SelectContent>
-          {allowUncategorized && <SelectItem value={OTHER_CATEGORY_VALUE}>Other</SelectItem>}
+          {allowUncategorized && (
+            <SelectItem value={OTHER_CATEGORY_VALUE}>{t('nav.other')}</SelectItem>
+          )}
           {categories.map((c) => (
             <SelectItem key={c.id} value={c.id}>
               {c.name}
@@ -901,6 +1164,7 @@ function MessageReader({
     message: Pick<MessageWithBody, 'accountId' | 'uid' | 'subject' | 'archivedAt' | 'completedAt'>
   ) => void
 }): React.JSX.Element {
+  const { t, language, errorMessage } = useI18n()
   const [message, setMessage] = useState<MessageWithBody | null>(null)
   const [loading, setLoading] = useState(false)
   const [loadRemoteImages, setLoadRemoteImages] = useState(false)
@@ -911,6 +1175,22 @@ function MessageReader({
     mode: ComposeMode
     aiPromptOpen?: boolean
   } | null>(null)
+  const [reanalyzing, setReanalyzing] = useState(false)
+  const [threadSummary, setThreadSummaryState] = useState<AiThreadSummary | null>(null)
+  const [summarizingThread, setSummarizingThread] = useState(false)
+  const [threadFeatureOn, setThreadFeatureOn] = useState(false)
+
+  useEffect(() => {
+    window.api.settings.get().then((s) => setThreadFeatureOn(s.aiFeatures.threadSummary))
+  }, [])
+
+  // Drop the summary card when the user opens a different message. (The
+  // effect body doesn't read `selected`; it exists so this runs on selection
+  // changes.)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs on selection change
+  useEffect(() => {
+    setThreadSummaryState(null)
+  }, [selected])
 
   useEffect(() => {
     let cancelled = false
@@ -1023,16 +1303,16 @@ function MessageReader({
 
   if (!selected) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-        Select a message
+      <div className="bg-surface flex h-full items-center justify-center text-sm text-muted-foreground">
+        {t('inbox.selectMessage')}
       </div>
     )
   }
 
   if (loading || !message) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-        Loading…
+      <div className="bg-surface flex h-full items-center justify-center text-sm text-muted-foreground">
+        {t('common.loading')}
       </div>
     )
   }
@@ -1052,24 +1332,91 @@ function MessageReader({
   async function handleSetCategory(categoryId: string | null): Promise<void> {
     if (!message) return
     if (message.categorizedAt !== null && message.categoryId === categoryId) return
-    const previousCategoryId = message.categoryId
-    const previousCategorizedAt = message.categorizedAt
-    setMessage({ ...message, categoryId, categorizedAt: Date.now() })
+    const previous = {
+      categoryId: message.categoryId,
+      categorizedAt: message.categorizedAt,
+      aiPriority: message.aiPriority,
+      aiNeedsReply: message.aiNeedsReply
+    }
+    // A manual tag clears the AI priority/needs-reply verdict in the main
+    // process too, so drop them optimistically here.
+    setMessage({
+      ...message,
+      categoryId,
+      categorizedAt: Date.now(),
+      aiPriority: null,
+      aiNeedsReply: null
+    })
     try {
       await window.api.messages.setCategory(message.accountId, message.uid, categoryId)
     } catch (err) {
       console.error('setCategory failed:', err)
-      setMessage((prev) =>
-        prev
-          ? { ...prev, categoryId: previousCategoryId, categorizedAt: previousCategorizedAt }
-          : prev
-      )
+      setMessage((prev) => (prev ? { ...prev, ...previous } : prev))
+    }
+  }
+
+  /** Re-run the AI verdict for just this message. */
+  async function handleReanalyze(): Promise<void> {
+    if (!message || reanalyzing) return
+    setReanalyzing(true)
+    setMessage({ ...message, categorizedAt: null })
+    try {
+      await window.api.ai.reanalyze({ accountId: message.accountId, uid: message.uid })
+      const fresh = await window.api.messages.get(message.accountId, message.uid)
+      if (fresh) setMessage(fresh)
+    } catch (err) {
+      toast.error(errorMessage(err))
+      setMessage((prev) => (prev ? { ...prev, categorizedAt: message.categorizedAt } : prev))
+    } finally {
+      setReanalyzing(false)
+    }
+  }
+
+  async function handleToggleNeedsReply(): Promise<void> {
+    if (!message) return
+    const next = !(message.aiNeedsReply ?? false)
+    setMessage({ ...message, aiNeedsReply: next, categorizedAt: Date.now() })
+    try {
+      await window.api.messages.setNeedsReply(message.accountId, message.uid, next)
+    } catch (err) {
+      console.error('setNeedsReply failed:', err)
+      setMessage((prev) => (prev ? { ...prev, aiNeedsReply: message.aiNeedsReply } : prev))
+    }
+  }
+
+  async function handleToggleImportant(): Promise<void> {
+    if (!message) return
+    const next = message.aiPriority === 'high' ? null : 'high'
+    setMessage({ ...message, aiPriority: next })
+    try {
+      await window.api.messages.setPriority(message.accountId, message.uid, next)
+    } catch (err) {
+      console.error('setPriority failed:', err)
+      setMessage((prev) => (prev ? { ...prev, aiPriority: message.aiPriority } : prev))
+    }
+  }
+
+  // --- Conversation summary -------------------------------------------------
+  // Cached per thread in the main process; the reader only asks on click so
+  // token spend stays user-driven. State + effects live with the other reader
+  // hooks (top of the component) — see `threadSummary` below the loading guard.
+  async function handleSummarizeThread(): Promise<void> {
+    if (!message || summarizingThread) return
+    setSummarizingThread(true)
+    try {
+      const result = await window.api.ai.summarizeThread(message.accountId, message.uid)
+      setThreadSummaryState(result)
+    } catch (err) {
+      toast.error(errorMessage(err))
+    } finally {
+      setSummarizingThread(false)
     }
   }
 
   return (
     <article className="flex h-full flex-col">
       <MessageToolbar
+        t={t}
         message={message}
         onToggleSeen={handleToggleSeen}
         categories={categories}
@@ -1080,24 +1427,75 @@ function MessageReader({
         onReplyAll={() => setCompose({ mode: 'replyAll' })}
         onForward={() => setCompose({ mode: 'forward' })}
         onReplyAllWithAi={() => setCompose({ mode: 'replyAll', aiPromptOpen: true })}
+        onReanalyze={handleReanalyze}
+        reanalyzing={reanalyzing}
+        onToggleNeedsReply={handleToggleNeedsReply}
+        onToggleImportant={handleToggleImportant}
+        onSummarizeThread={handleSummarizeThread}
+        summarizingThread={summarizingThread}
+        threadFeatureOn={threadFeatureOn}
       />
       <header className="shrink-0 border-b px-6 pt-6 pb-4">
+        {(message.aiPriority === 'high' || message.aiNeedsReply) && (
+          <div className="mb-3 flex flex-wrap items-center gap-1.5">
+            {message.aiPriority === 'high' && (
+              <span className="flex items-center gap-1 rounded-full bg-rose-500/10 px-2 py-0.5 text-xs font-medium text-rose-600">
+                <FlameIcon className="size-3.5" />
+                {t('inbox.important')}
+              </span>
+            )}
+            {message.aiNeedsReply && (
+              <span className="flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700">
+                <ReplyIcon className="size-3.5" />
+                {t('inbox.needsReply')}
+              </span>
+            )}
+          </div>
+        )}
         {message.aiSummary && (
           <div className="mb-4 rounded-lg bg-muted px-4 py-3 text-sm whitespace-pre-line text-muted-foreground">
             {message.aiSummary}
           </div>
         )}
-        <h1 className="text-xl font-semibold">{message.subject || '(no subject)'}</h1>
+        {threadSummary && (
+          <div className="mb-4 rounded-lg border bg-muted/40 px-4 py-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <MessagesSquareIcon className="size-3.5" />
+                {t('inbox.threadSummaryTitle', { count: threadSummary.messageCount })}
+              </span>
+              <button
+                type="button"
+                onClick={() => setThreadSummaryState(null)}
+                aria-label={t('inbox.dismissDigest')}
+                className="rounded p-1 text-muted-foreground hover:bg-muted"
+              >
+                <XIcon className="size-3.5" />
+              </button>
+            </div>
+            <ul className="mt-2 space-y-1 text-sm">
+              {threadSummary.points.map((point) => (
+                <li key={point} className="flex gap-2">
+                  <span aria-hidden="true" className="text-muted-foreground">
+                    •
+                  </span>
+                  <span>{point}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <h1 className="text-xl font-semibold">{message.subject || t('inbox.noSubject')}</h1>
         <div className="mt-2 text-sm text-muted-foreground">
-          <span className="font-medium text-foreground">{senderLabel(message)}</span>
+          <span className="font-medium text-foreground">{senderLabel(t, message)}</span>
           {message.from?.address && message.from.name && (
             <span className="ml-2">&lt;{message.from.address}&gt;</span>
           )}
-          <span className="ml-3">{new Date(message.date).toLocaleString()}</span>
+          <span className="ml-3">{new Date(message.date).toLocaleString(language)}</span>
         </div>
         {message.to.length > 0 && (
           <div className="mt-1 text-xs text-muted-foreground">
-            To:{' '}
+            {t('inbox.toLabel')}{' '}
             {message.to.map((a) => (a.name ? `${a.name} <${a.address}>` : a.address)).join(', ')}
           </div>
         )}
@@ -1106,6 +1504,7 @@ function MessageReader({
         // Iframe scrolls its own content — give it the full remaining space.
         <div className="min-h-0 flex-1">
           <SandboxedHtmlFrame
+            iframeTitle={t('inbox.emailBodyTitle')}
             html={message.bodyHtml}
             attachments={message.inlineAttachments}
             loadRemoteImages={loadRemoteImages}
@@ -1118,7 +1517,7 @@ function MessageReader({
         </div>
       ) : (
         <div className="flex-1 p-6">
-          <p className="text-sm text-muted-foreground">(empty message)</p>
+          <p className="text-sm text-muted-foreground">{t('inbox.emptyBody')}</p>
         </div>
       )}
       <ComposeDialog
@@ -1155,11 +1554,13 @@ function MessageReader({
  * left every email at the iframe's default 150 px height).
  */
 function SandboxedHtmlFrame({
+  iframeTitle,
   html,
   attachments,
   loadRemoteImages,
   onShortcut
 }: {
+  iframeTitle: string
   html: string
   attachments: MessageWithBody['inlineAttachments']
   loadRemoteImages: boolean
@@ -1180,7 +1581,7 @@ function SandboxedHtmlFrame({
       if (
         !event.data ||
         typeof event.data !== 'object' ||
-        event.data.type !== 'mail-samurai:email-shortcut' ||
+        event.data.type !== 'openmail:email-shortcut' ||
         typeof event.data.key !== 'string'
       ) {
         return
@@ -1203,7 +1604,7 @@ function SandboxedHtmlFrame({
   return (
     <iframe
       ref={frameRef}
-      title="Email body"
+      title={iframeTitle}
       // Scripts run in an opaque origin with a CSP nonce that only whitelists
       // our shortcut bridge. Popups still route externally via main.
       sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
