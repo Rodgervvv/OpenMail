@@ -1,0 +1,18 @@
+# Normalize line endings; keep the shell script executable everywhere.
+* text=auto eol=lf
+
+*.sh            text eol=lf
+*.png           binary
+*.ico           binary
+*.icns          binary
+*.node          binary
+*.dmg           binary
+*.zip           binary
+*.exe           binary
+*.p8            binary
+*.p12           binary
+
+# Generated files that should not skew diffs or language stats.
+package-lock.json     linguist-generated=true
+site/package-lock.json linguist-generated=true
+release.sh            linguist-detectable=true
