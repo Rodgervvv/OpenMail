@@ -86,6 +86,9 @@ Cross-build facts worth remembering:
   notarized; without it both Mac arches are ad-hoc signed and Windows stays
   unsigned (SmartScreen prompt). `build-all.mjs` verifies every Mac bundle with
   `codesign --verify --deep --strict` after packaging.
+- `build/entitlements.mac.plist` must keep
+  `com.apple.security.cs.disable-library-validation`, or an ad-hoc build dies
+  at launch because dyld refuses to load the Electron framework.
 - The script restores the host's native binaries (and the Contacts symlink) on
   exit so `npm run dev` keeps working.
 

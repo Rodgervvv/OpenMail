@@ -86,6 +86,11 @@ Cross-build facts worth remembering:
   runtime and the Windows installer stays unsigned (SmartScreen prompt).
   `build-all.mjs` parses that file itself and verifies every Mac bundle with
   `codesign --verify --deep --strict` after packaging.
+- `build/entitlements.mac.plist` must keep
+  `com.apple.security.cs.disable-library-validation`: ad-hoc signatures have
+  no Team ID, so dyld refuses to load `Electron Framework.framework` (signed
+  by another identity) and the app dies at launch with "Code signature ... not
+  valid for use in process". Removing it breaks every unsigned build.
 - The script restores the host's native binaries on exit so `npm run dev` keeps
   working.
 
