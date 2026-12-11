@@ -121,7 +121,7 @@ export function SettingsAboutPage(): React.JSX.Element {
             onClick={() => handleOpen('https://github.com/Rodgervvv/OpenMail')}
             className="font-medium text-foreground underline-offset-2 hover:underline"
           >
-            Nicolás López
+            Rodger
           </button>
           {t('about.descriptionSuffix')}
         </p>

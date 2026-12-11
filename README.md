@@ -39,4 +39,6 @@ installer, with ad-hoc Mac signatures and an unsigned Windows installer.
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+MIT — see [LICENSE](./LICENSE). OpenMail is derived from the original
+mail-samurai project by Nicolás López; that copyright notice is preserved as
+the MIT license requires.
