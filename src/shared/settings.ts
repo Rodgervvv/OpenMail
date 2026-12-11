@@ -194,7 +194,7 @@ export const COMPLETED_CACHE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 export const PENDING_ARCHIVE_DEFER_MS = 5_000
 export const PENDING_ARCHIVE_STALE_MS = 20_000
 
-export const POLL_DEFAULT_MINUTES = 15
+export const POLL_DEFAULT_MINUTES = 5
 export const POLL_MIN_MINUTES = 1
 export const POLL_MAX_MINUTES = 1440
 
@@ -1439,6 +1439,13 @@ export type UpdateState = {
   message?: string
   /** Download progress 0..1 while status === 'downloading'. */
   progress?: number
+  /**
+   * The update was downloaded but cannot be installed in-app because the
+   * running build is ad-hoc signed (unsigned builds fail Squirrel's signature
+   * check, so the relaunch would silently do nothing). The user installs it
+   * manually from the downloaded file instead.
+   */
+  manualInstall?: boolean
 }
 
 export type AppInfo = {
