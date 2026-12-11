@@ -8,6 +8,12 @@
     <true/>
     <key>com.apple.security.cs.allow-dyld-environment-variables</key>
     <true/>
+    <!-- Ad-hoc signatures carry no Team ID, so dyld's library validation refuses
+         to load Electron Framework.framework (signed by a different identity)
+         and the app dies at launch. Developer ID builds need this too when the
+         bundled native add-ons are signed separately. -->
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
     <key>com.apple.security.personal-information.addressbook</key>
     <true/>
   </dict>

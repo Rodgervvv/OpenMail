@@ -276,6 +276,23 @@ function verifyMacApps(signing) {
       fail(`${label}: still ad-hoc signed although credentials were provided`)
     }
     console.log(`  ${label}: ${identity} — flags=${flags || 'none'}`)
+    // A valid signature is not enough: dyld also refuses to load the Electron
+    // framework when the app and the framework carry different identities (the
+    // ad-hoc case). Launch the binary for a moment and require it to stay up.
+    // The host arch can only execute its own build; x64 on arm64 needs Rosetta.
+    const hostMatches = label === `mac-${process.arch === 'x64' ? 'x64' : 'arm64'}`
+    if (hostMatches) {
+      const binary = join(appPath, 'Contents/MacOS/OpenMail')
+      const launch = spawnSync(binary, [], { timeout: 6000, encoding: 'utf8' })
+      // `timeout` means it kept running until we killed it — that is a pass.
+      // Any other exit (dyld error, crash) is a failure.
+      if (launch.error?.code !== 'ETIMEDOUT' && launch.status !== null) {
+        fail(
+          `${label}: app exited immediately at launch (status ${launch.status})\n${launch.stderr ?? ''}`
+        )
+      }
+      console.log(`  ${label}: launched and stayed running`)
+    }
   }
 }
 
