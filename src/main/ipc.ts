@@ -169,7 +169,7 @@ export function registerIpcHandlers(): void {
       version: readPackageVersion(),
       name: 'OpenMail',
       homepage: GITHUB_HOMEPAGE,
-      author: 'Nicolás López'
+      author: 'Rodger'
     })
   )
   ipcMain.handle('app:locale', (): string => app.getLocale())
