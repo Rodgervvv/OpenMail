@@ -54,15 +54,21 @@ function fail(message) {
 }
 
 function usage() {
-  console.log('usage: node scripts/build-all.mjs [--platform=all|mac|win] [--arch=arm64|x64]')
+  console.log(
+    'usage: node scripts/build-all.mjs [--platform=all|mac|win] [--arch=arm64|x64] [--publish]'
+  )
 }
 
 function parseArgs(argv) {
-  const opts = { platform: 'all', arch: null }
+  const opts = { platform: 'all', arch: null, publish: false }
   for (const raw of argv) {
     if (raw === '--help' || raw === '-h') {
       usage()
       process.exit(0)
+    }
+    if (raw === '--publish') {
+      opts.publish = true
+      continue
     }
     const [key, value] = raw.split('=')
     if (value == null || value === '') fail(`unknown argument "${raw}"`)
@@ -221,7 +227,9 @@ function packageEverything(opts, signing) {
   if (!existsSync(cli)) fail('electron-builder is not installed')
   const args = [
     cli,
-    '--publish=never',
+    // `--publish` is only set by release.sh, which has already tagged and
+    // pushed; a plain `npm run dist` never uploads anything.
+    opts.publish ? '--publish=always' : '--publish=never',
     `--config.directories.output=${OUT_DIR}`,
     ...platformFlags(opts)
   ]
