@@ -1,0 +1,38 @@
+version: 2
+updates:
+  # App dependencies. Native modules (better-sqlite3, the Contacts add-on) and
+  # Electron itself are upgraded deliberately — a bump here must be followed by
+  # `npm run dist` and a launch check of the packaged app.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # Electron majors change the native ABI; upgrade them by hand.
+      - dependency-name: electron
+        update-types: ["version-update:semver-major"]
+      - dependency-name: better-sqlite3
+        update-types: ["version-update:semver-major"]
+
+  # Landing page — independent package tree.
+  - package-ecosystem: npm
+    directory: /site
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      site-minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # GitHub Actions used by the Pages workflow.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

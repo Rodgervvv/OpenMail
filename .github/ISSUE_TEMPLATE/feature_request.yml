@@ -1,0 +1,35 @@
+name: Feature request
+description: Suggest a capability or a change in behaviour.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please describe the problem before the solution — it makes it much
+        easier to judge whether the proposed design is the right one.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do that OpenMail makes hard or impossible?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What you would like to happen.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: Other apps' approaches, workarounds, or design ideas.
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Project constraints
+      description: OpenMail deliberately keeps a narrow scope. Confirm your idea fits it.
+      options:
+        - label: It works over plain IMAP/SMTP — no OAuth app or proprietary API.
+        - label: It does not require a fixed AI vendor or a hosted backend run by the project.

@@ -8,10 +8,9 @@
   "files": {
     "includes": [
       "src/**/*.{ts,tsx,js,jsx,json}",
-      "e2e/**/*.{ts,tsx,js,jsx,json}",
+      "agent/**/*.{mjs,cjs}",
       "scripts/**/*.{js,mjs,cjs}",
-      "*.{ts,tsx,js,json,mjs,cjs}",
-      "!e2e/.artifacts/**"
+      "*.{ts,tsx,js,json,mjs,cjs}"
     ],
     "ignoreUnknown": true
   },

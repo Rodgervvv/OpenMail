@@ -1,0 +1,67 @@
+name: Bug report
+description: Something is broken or behaves unexpectedly.
+title: "[Bug] "
+labels: ["bug", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. For a security problem, **do not** file an
+        issue — use [SECURITY.md](../blob/main/SECURITY.md) instead.
+  - type: input
+    id: version
+    attributes:
+      label: OpenMail version
+      description: Settings → About shows it.
+      placeholder: 2.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Windows (x64)
+        - Windows (ARM64)
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Mail provider
+      description: Where the problem shows up. Pick "Not provider-specific" if unsure.
+      options:
+        - Gmail / Google Workspace
+        - iCloud
+        - Outlook / Microsoft 365
+        - Fastmail
+        - QQ / 163 / other Chinese providers
+        - Self-hosted / other IMAP
+        - Not provider-specific
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, and what actually happened.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Add an account with …
+        2. Open …
+        3. See …
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (optional)
+      description: |
+        Settings → About → Export logs produces an attachable bundle. Skim it
+        first — it should not contain message bodies or credentials.
+      render: text
