@@ -46,10 +46,6 @@ function getNative(): NativeModule | null {
   return nativeCache
 }
 
-export function isSupported(): boolean {
-  return getNative() !== null
-}
-
 export function getAuthStatus(): MacContactsStatus {
   const n = getNative()
   if (!n) return 'unsupported'

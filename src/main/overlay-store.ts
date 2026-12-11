@@ -25,8 +25,7 @@ import type {
   Category,
   CategoryAction,
   CategoryCountMode,
-  CategoryIcon,
-  SummaryLanguage
+  CategoryIcon
 } from '../shared/settings'
 import { type LibsqlCredentials, libsqlQuery, libsqlRows } from './libsql-client'
 
@@ -268,17 +267,6 @@ export async function pushCategories(
   await libsqlQuery(creds, statements)
 }
 
-export async function softDeleteCategory(
-  creds: LibsqlCredentials,
-  id: string,
-  deletedAt: number
-): Promise<void> {
-  await libsqlQuery(creds, {
-    sql: 'UPDATE categories SET deleted_at = ?, updated_at = ? WHERE id = ?',
-    params: [deletedAt, deletedAt, id]
-  })
-}
-
 // ---------------------------------------------------------------------------
 // Key-value settings
 // ---------------------------------------------------------------------------
@@ -328,10 +316,3 @@ export const KV_KEYS = {
   allowUncategorized: 'settings.allowUncategorized',
   uncategorizedCountMode: 'settings.uncategorizedCountMode'
 } as const
-
-export type SyncedKv = {
-  uncategorizedAction: CategoryAction
-  summaryLanguage: SummaryLanguage
-  allowUncategorized: boolean
-  uncategorizedCountMode: CategoryCountMode
-}
