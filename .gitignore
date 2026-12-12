@@ -32,6 +32,9 @@ release
 native/**/build/
 native/**/prebuilds/
 
+# Icon preview sheet (regenerate from build/icon-src/icon-1024.png when needed)
+build/icon-src/preview/
+
 # TypeScript incremental build info
 *.tsbuildinfo
 
