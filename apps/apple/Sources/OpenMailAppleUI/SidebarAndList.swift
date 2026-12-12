@@ -76,13 +76,17 @@ public struct SidebarView: View {
                             if model.isSyncing {
                                 ProgressView().controlSize(.small)
                             } else {
-                                Image(systemName: "arrow.clockwise")
+                                // "new mail arriving" reads better than a generic
+                                // refresh arrow for a mailbox action.
+                                Image(systemName: "arrow.down.message")
+                                    .imageScale(.large)
                             }
                         }
-                        .frame(width: 32, height: 32)
+                        .frame(width: 38, height: 38)
                         .contentShape(Circle())
                     }
                     .glassSecondaryAction()
+                    .controlSize(.large)
                     .buttonBorderShape(.circle)
                     .help(model.isSyncing ? t("nav.fetchingAll") : t("nav.fetchAll"))
                     .disabled(model.isSyncing || model.accounts.isEmpty)
