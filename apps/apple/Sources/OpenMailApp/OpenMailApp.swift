@@ -1,4 +1,5 @@
 import OpenMailApple
+import OpenMailApple
 import OpenMailAppleUI
 import SwiftUI
 
@@ -52,11 +53,9 @@ struct OpenMailAppMain: App {
             MailCommands(model: model)
         }
 
-        Settings {
-            SettingsView()
-                .environment(model)
-                .appAppearance(model.preferences.theme)
-        }
+        // Settings opens as a sheet from the main window so it shares the
+        // same model instance; ⌘, is wired through the command below.
+
     }
 }
 
@@ -86,14 +85,13 @@ struct RootView: View {
         .sheet(isPresented: $showingSettings) {
             SettingsView().environment(model)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .openSettings)) { _ in
+            showingSettings = true
+        }
         .sheet(isPresented: $showingCompose) {
             ComposeView(mode: .new, isPresented: $showingCompose).environment(model)
         }
-        .safeAreaInset(edge: .bottom) {
-            if let status = model.statusMessage ?? model.errorMessage {
-                StatusBar(text: status, isError: model.errorMessage != nil)
-            }
-        }
+
     }
 
     private var windowTitle: String {
@@ -102,52 +100,38 @@ struct RootView: View {
     }
 }
 
-/// A slim status strip at the bottom, matching the web build's footer.
-struct StatusBar: View {
-    let text: String
-    let isError: Bool
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(isError ? Color.red : Color.green.opacity(0.8))
-                .frame(width: 6, height: 6)
-            Text(text)
-                .font(.system(size: 11))
-                .foregroundStyle(isError ? .red : Theme.secondary)
-                .lineLimit(1)
-            Spacer()
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
-        .background(.bar)
-    }
+extension Notification.Name {
+    static let openSettings = Notification.Name("openmail.openSettings")
 }
 
 struct MailCommands: Commands {
     let model: AppModel
 
     var body: some Commands {
-        CommandMenu("邮件") {
-            Button("收取新邮件") { Task { await model.syncNow() } }
+        CommandGroup(replacing: .appSettings) {
+            Button(t("nav.settings")) { NotificationCenter.default.post(name: .openSettings, object: nil) }
+                .keyboardShortcut(",", modifiers: .command)
+        }
+        CommandMenu(t("mail.menu")) {
+            Button(t("nav.fetchAll")) { Task { await model.syncNow() } }
                 .keyboardShortcut("r", modifiers: .command)
             Divider()
-            Button("标记为已读") {
+            Button(t("inbox.markAsRead")) {
                 if let message = model.selectedMessage { model.markSeen(message, seen: true) }
             }
             .keyboardShortcut("u", modifiers: [.command, .shift])
-            Button("标记为未读") {
+            Button(t("inbox.markAsUnread")) {
                 if let message = model.selectedMessage { model.markSeen(message, seen: false) }
             }
-            Button("切换旗标") {
+            Button(t("inbox.markImportant")) {
                 if let message = model.selectedMessage { model.toggleFlag(message) }
             }
             .keyboardShortcut("l", modifiers: [.command, .shift])
         }
-        CommandMenu("AI") {
-            Button("汇总当前视图") { Task { await model.digestCurrentView() } }
+        CommandMenu(t("mail.aiMenu")) {
+            Button(t("inbox.digest")) { Task { await model.digestCurrentView() } }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
-            Button("分析当前视图全部") { Task { await model.analyzeCurrentView() } }
+            Button(t("inbox.analyzeAll")) { Task { await model.analyzeCurrentView() } }
         }
     }
 }
