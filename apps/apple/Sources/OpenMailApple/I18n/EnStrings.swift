@@ -587,7 +587,6 @@ public let enStrings: [String: String] = [
   "mail.menu": "Mail",
   "mail.aiMenu": "AI",
   "inbox.noSelection": "No message selected",
-  "inbox.noSelectionHint": "Choose a message from the list.",
   "compose.message": "Message",
   "compose.draftReply": "Draft reply",
   "compose.sendHint": "⌘↩ to send",

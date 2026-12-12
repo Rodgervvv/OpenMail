@@ -26,22 +26,28 @@ struct OpenMailAppMain: App {
                 }
         }
         .windowStyle(.titleBar)
-        .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: 1240, height: 820)
         .commands {
             MailCommands(model: model)
         }
 
-        // Settings opens as a sheet from the main window so it shares the
-        // same model instance; ⌘, is wired through the command below.
-
+        // Settings is a real window of its own (a plain `Window` scene keeps
+        // close, minimize and zoom all active, which a `Settings` scene
+        // disables). ⌘, opens it through the command below.
+        Window("OpenMail", id: "settings") {
+            SettingsView()
+                .environment(model)
+                .appAppearance(model.preferences.theme)
+                .navigationTitle(t("nav.settings"))
+        }
+        .defaultSize(width: 760, height: 620)
+        .windowResizability(.contentMinSize)
     }
 }
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
-    @State private var showingSettings = false
-    @State private var showingCompose = false
+    @Environment(\.openWindow) private var openWindow
     @State private var composeMode: ComposeView.Mode = .new
     @State private var showingComposeSheet = false
 
@@ -60,11 +66,13 @@ struct RootView: View {
         } detail: {
             ReaderView()
         }
-        .navigationTitle(windowTitle)
+        .navigationTitle("")
         .id(model.i18nRevision)
         .toolbar {
-            // Mail's toolbar in one strip: compose at the left, then fetch,
-            // list actions and (once a message is open) the reading actions.
+            // Mail's toolbar: compose on the left, then grouped capsules of
+            // actions, with search trailing. `ControlGroup` gives the same
+            // native segmented capsule Mail uses (one rounded container with
+            // hairline separators), instead of free-floating icons.
             ToolbarItem(placement: .navigation) {
                 Button {
                     composeMode = .new
@@ -75,59 +83,73 @@ struct RootView: View {
                 .help(t("nav.newMessage"))
                 .disabled(model.accounts.isEmpty)
             }
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    Task { await model.syncNow() }
-                } label: {
-                    if model.isSyncing { ProgressView().controlSize(.small) }
-                    else { Image(systemName: "arrow.clockwise") }
-                }
-                .help(model.isSyncing ? t("nav.fetchingAll") : t("nav.fetchAll"))
-                .disabled(model.isSyncing || model.accounts.isEmpty)
-
-                Toggle(isOn: Binding(get: { model.showUnreadOnly },
-                                     set: { model.showUnreadOnly = $0; model.reloadMessages() })) {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
-                }
-                .toggleStyle(.button)
-                .help(t("inbox.showUnreadOnly"))
-
-                Button {
-                    model.markAllVisibleCompleted()
-                } label: { Image(systemName: "checkmark.circle") }
-                .disabled(model.messages.isEmpty)
-                .help(t("inbox.completeAll"))
-
-                if let message = model.selectedMessage {
+            ToolbarItem(placement: .primaryAction) {
+                ControlGroup {
                     Button {
-                        composeMode = .reply(message)
-                        showingComposeSheet = true
-                    } label: { Image(systemName: "arrowshape.turn.up.left") }
-                        .help(t("inbox.reply"))
-                    Button {
-                        composeMode = .forward(message)
-                        showingComposeSheet = true
-                    } label: { Image(systemName: "arrowshape.turn.up.right") }
-                        .help(t("inbox.forward"))
-                    Button { model.toggleFlag(message) } label: {
-                        Image(systemName: message.flagged ? "flag.fill" : "flag")
+                        Task { await model.syncNow() }
+                    } label: {
+                        if model.isSyncing { ProgressView().controlSize(.small) }
+                        else { Image(systemName: "arrow.clockwise") }
                     }
-                    .help(t("inbox.markImportant"))
-                    Button { model.deleteMessageRow(message) } label: {
-                        Image(systemName: "trash")
-                    }
-                    .help(t("categories.actionDelete"))
-                }
+                    .help(model.isSyncing ? t("nav.fetchingAll") : t("nav.fetchAll"))
+                    .disabled(model.isSyncing || model.accounts.isEmpty)
 
+                    Button {
+                        model.showUnreadOnly.toggle()
+                        model.reloadMessages()
+                    } label: {
+                        Image(systemName: model.showUnreadOnly
+                              ? "line.3.horizontal.decrease.circle.fill"
+                              : "line.3.horizontal.decrease.circle")
+                    }
+                    .help(t("inbox.showUnreadOnly"))
+
+                    Button {
+                        model.markAllVisibleCompleted()
+                    } label: { Image(systemName: "checkmark.circle") }
+                    .disabled(model.messages.isEmpty)
+                    .help(t("inbox.completeAll"))
+                }
+            }
+            if let message = model.selectedMessage {
+                ToolbarItem(placement: .primaryAction) {
+                    ControlGroup {
+                        Button {
+                            composeMode = .reply(message)
+                            showingComposeSheet = true
+                        } label: { Image(systemName: "arrowshape.turn.up.left") }
+                            .help(t("inbox.reply"))
+                        Button {
+                            composeMode = .replyAll(message)
+                            showingComposeSheet = true
+                        } label: { Image(systemName: "arrowshape.turn.up.left.2") }
+                            .help(t("inbox.replyAll"))
+                        Button {
+                            composeMode = .forward(message)
+                            showingComposeSheet = true
+                        } label: { Image(systemName: "arrowshape.turn.up.right") }
+                            .help(t("inbox.forward"))
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    ControlGroup {
+                        Button { model.toggleFlag(message) } label: {
+                            Image(systemName: message.flagged ? "flag.fill" : "flag")
+                        }
+                        .help(t("inbox.markImportant"))
+                        Button { model.deleteMessageRow(message) } label: {
+                            Image(systemName: "trash")
+                        }
+                        .help(t("categories.actionDelete"))
+                    }
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
                 Menu {
                     if let message = model.selectedMessage {
                         Button(message.seen ? t("inbox.markAsUnread") : t("inbox.markAsRead")) {
                             model.markSeen(message, seen: !message.seen)
                         }
-                        Button {
-                            composeMode = .replyAll(message)
-                            showingComposeSheet = true
-                        } label: { Text(t("inbox.replyAll")) }
                         Button {
                             Task { await model.summarizeThread(message) }
                         } label: { Label(t("inbox.summarizeThread"), systemImage: "sparkles") }
@@ -143,7 +165,7 @@ struct RootView: View {
                     } label: { Label(t("inbox.analyzeAll"), systemImage: "wand.and.stars") }
                         .disabled(model.messages.isEmpty || !model.hasAIKey)
                     Divider()
-                    Button(t("nav.settings")) { NotificationCenter.default.post(name: .openSettings, object: nil) }
+                    Button(t("nav.settings")) { openWindow(id: "settings") }
                 } label: {
                     Image(systemName: "ellipsis")
                 }
@@ -156,34 +178,20 @@ struct RootView: View {
             set: { model.searchText = $0; model.reloadMessages() }
         ), placement: .toolbar, prompt: t("common.searchHint"))
         .onChange(of: model.scope) { _, _ in model.reloadMessages() }
-        .sheet(isPresented: $showingSettings) {
-            SettingsView().environment(model)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .openSettings)) { _ in
-            showingSettings = true
-        }
         .sheet(isPresented: $showingComposeSheet) {
             ComposeView(mode: composeMode, isPresented: $showingComposeSheet)
                 .environment(model)
         }
     }
-
-    private var windowTitle: String {
-        if model.accounts.count == 1 { return model.accounts[0].title }
-        return "OpenMail"
-    }
-}
-
-extension Notification.Name {
-    static let openSettings = Notification.Name("openmail.openSettings")
 }
 
 struct MailCommands: Commands {
     let model: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
-            Button(t("nav.settings")) { NotificationCenter.default.post(name: .openSettings, object: nil) }
+            Button(t("nav.settings")) { openWindow(id: "settings") }
                 .keyboardShortcut(",", modifiers: .command)
         }
         CommandMenu(t("mail.menu")) {
