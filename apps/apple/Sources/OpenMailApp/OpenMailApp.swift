@@ -11,28 +11,7 @@ struct OpenMailAppMain: App {
         let database = (try? Database(url: MailStore.defaultURL()))
             ?? (try! Database(url: MailStore.defaultURL()))
         let store = MailStore(database: database)
-        if CommandLine.arguments.contains("--seed-demo") {
-            Self.seedDemo(store: store)
-        }
         _model = State(initialValue: AppModel(store: store))
-    }
-
-    /// Development helper: points the app at Tools/mock-imap.mjs.
-    static func seedDemo(store: MailStore) {
-        let account = MailAccount(
-            displayName: "Mock Mailbox",
-            email: "rodger@example.com",
-            username: "rodger",
-            providerId: "custom",
-            imap: ServerEndpoint(host: "127.0.0.1", port: 1993, encryption: .plain),
-            smtp: ServerEndpoint(host: "127.0.0.1", port: 1025, encryption: .plain)
-        )
-        try? KeychainStore.save("test", account: KeychainStore.passwordAccountKey(for: account.id))
-        try? store.save(account: account)
-        try? store.save(category: MailCategory(name: "Work", prompt: "Anything from a colleague or a work tool.",
-                                               colorHex: "#3B82F6", symbol: "briefcase", sortIndex: 0))
-        try? store.save(category: MailCategory(name: "Updates", prompt: "Notifications and automated messages.",
-                                               colorHex: "#8B5CF6", symbol: "bell", sortIndex: 1))
     }
 
     var body: some Scene {
