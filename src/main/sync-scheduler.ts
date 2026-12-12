@@ -9,7 +9,7 @@ import {
 import * as accounts from './accounts-store'
 import { getPassword } from './accounts-store'
 import { categorizePendingMessages } from './ai-auto'
-import { syncCloudNow } from './cloud-sync'
+import { syncDeviceNow } from './device-sync'
 import { type SyncResult, syncAccount } from './imap-sync'
 import { imapTransport } from './mail-server'
 import { prunePermanent, updateFlags } from './messages-store'
@@ -22,20 +22,17 @@ const REALTIME_RECONNECT_BASE_MS = 5_000
 const REALTIME_RECONNECT_MAX_MS = 60_000
 const REALTIME_SYNC_DEBOUNCE_MS = 1_500
 /**
- * How often we pull the cloud event log. Independent of the IMAP interval
- * because the cost profile is different: an IMAP sync is a full mailbox
- * round-trip (heavy), whereas a cloud pull is a single HTTP call returning
- * only events newer than the local cursor. 30s gives listen-only devices an
- * almost-real-time feel without hammering anything.
+ * How often cross-device sync runs. A round is one folder listing plus the
+ * downloads that changed, so a minute is cheap and makes a second device
+ * feel live without hammering anything.
  */
-const CLOUD_POLL_MS = 30_000
+const DEVICE_SYNC_POLL_MS = 60_000
 
 const inFlight = new Map<string, Promise<SyncResult | null>>()
 const realtimeWorkers = new Map<string, RealtimeWorker>()
 let timer: NodeJS.Timeout | null = null
 let currentIntervalMs: number | null = null
-let cloudTimer: NodeJS.Timeout | null = null
-let cloudInFlight = false
+let deviceSyncTimer: NodeJS.Timeout | null = null
 
 type RealtimeWorker = {
   account: Account
@@ -370,21 +367,17 @@ async function applyInterval(): Promise<void> {
 }
 
 /**
- * Tick the cloud sync. No-op while disconnected (checked inside `syncCloudNow`)
- * and while a previous pull is still in flight, so overlapping ticks collapse.
+ * Tick cross-device sync. The engine serializes itself, so an overlapping
+ * tick (or a manual "Sync now") just queues one follow-up round.
  */
-async function pollCloud(): Promise<void> {
-  if (cloudInFlight) return
+async function pollDeviceSync(): Promise<void> {
   const settings = await getUiSettings()
-  if (!settings.cloud.enabled) return
-  cloudInFlight = true
+  if (!settings.deviceSync.enabled) return
   try {
-    await syncCloudNow()
+    await syncDeviceNow()
     notifyChanged()
   } catch (err) {
-    console.error('[cloud] poll failed:', err)
-  } finally {
-    cloudInFlight = false
+    console.error('[device-sync] poll failed:', err)
   }
 }
 
@@ -396,12 +389,17 @@ export function startScheduler(): void {
   applyInterval().catch((err) => console.error('[sync] failed to apply interval:', err))
   reloadRealtimeSync().catch((err) => console.error('[imap:idle] failed to start watchers:', err))
 
-  // Cloud pull runs on its own short timer so listen-only devices (and the
-  // primary's own UI) pick up changes from other devices within 30s.
-  if (!cloudTimer) {
-    cloudTimer = setInterval(() => {
-      pollCloud().catch((err) => console.error('[cloud] interval poll failed:', err))
-    }, CLOUD_POLL_MS)
+  // Cross-device pulls run on their own short timer so changes made on
+  // another device show up within a minute, independent of IMAP polling.
+  if (!deviceSyncTimer) {
+    deviceSyncTimer = setInterval(() => {
+      pollDeviceSync().catch((err) => console.error('[device-sync] interval failed:', err))
+    }, DEVICE_SYNC_POLL_MS)
+    // Kick one round shortly after launch so a device that was offline while
+    // another device changed things catches up without waiting a minute.
+    setTimeout(() => {
+      pollDeviceSync().catch((err) => console.error('[device-sync] startup round failed:', err))
+    }, STARTUP_DELAY_MS)
   }
 }
 
@@ -416,9 +414,9 @@ export function stopScheduler(): void {
     timer = null
     currentIntervalMs = null
   }
-  if (cloudTimer) {
-    clearInterval(cloudTimer)
-    cloudTimer = null
+  if (deviceSyncTimer) {
+    clearInterval(deviceSyncTimer)
+    deviceSyncTimer = null
   }
   for (const worker of [...realtimeWorkers.values()]) {
     stopRealtimeWorker(worker)

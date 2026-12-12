@@ -441,8 +441,8 @@ export type UiSettings = {
   summaryLanguage: SummaryLanguage
   /** Interface language. `system` follows the OS locale. */
   uiLanguage: UiLanguage
-  /** Cloud sync connection (empty/disabled when the user hasn't set one up). */
-  cloud: CloudConfig
+  /** Cross-device sync connection (disabled until the user sets one up). */
+  deviceSync: DeviceSyncConfig
   /** User's preferences for AI-generated reply drafts. */
   aiReplyPreferences: AiReplyPreferences
   /** Per-feature AI switches (categorize / summarize / draft). */
@@ -464,60 +464,145 @@ export const AI_REPLY_PREFERENCES_DEFAULT: AiReplyPreferences = {
   instructions: ''
 }
 
+// ---------------------------------------------------------------------------
+// Cross-device sync
+// ---------------------------------------------------------------------------
+
 /**
- * What the renderer sees about the user's Turso / libSQL connection. The
- * auth token is never exposed to the renderer — `hasToken` is the only signal.
- * The cloud DB stores cross-device "overlays" (category + AI summary) keyed
- * by the email's RFC 5322 Message-Id; email bodies stay fully local.
+ * Where the encrypted sync snapshots live. File transports (`webdav`,
+ * `folder`) work with any provider the user already has and are readable
+ * without a VPN from mainland China; `libsql` keeps the old Turso setup
+ * working for existing users. Every transport stores one encrypted snapshot
+ * per device, so devices never write the same file and never conflict.
  */
-export type CloudConfig = {
-  enabled: boolean
-  /** e.g. `https://my-db-user.turso.io`. Copy-pasted from the Turso dashboard. */
+export type DeviceSyncTransport = 'webdav' | 'folder' | 'libsql'
+
+/** WebDAV presets. `custom` covers NAS, Nextcloud and any other server. */
+export type WebDavPreset = 'jianguoyun' | 'custom'
+
+export const WEBDAV_PRESETS: {
+  value: WebDavPreset
+  labelKey: MessageKey
+  /** Pre-filled server URL (empty when the user must supply their own). */
+  url: string
+}[] = [
+  {
+    value: 'jianguoyun',
+    labelKey: 'deviceSync.presetJianguoyun',
+    url: 'https://dav.jianguoyun.com/dav/'
+  },
+  { value: 'custom', labelKey: 'deviceSync.presetCustom', url: '' }
+]
+
+/** The default folder created under the WebDAV root / sync folder. */
+export const DEVICE_SYNC_DIRECTORY = 'OpenMail'
+
+export type WebDavConfig = {
+  preset: WebDavPreset
+  /** Base URL, e.g. `https://dav.jianguoyun.com/dav/`. */
+  url: string
+  username: string
+  hasPassword: boolean
+  /** Subdirectory under the base URL. Defaults to `OpenMail`. */
+  directory: string
+  /** Accept self-signed certificates (common on local NAS servers). */
+  allowSelfSigned: boolean
+}
+
+export type FolderConfig = {
+  /** Absolute path the user picked; snapshots live under `<path>/OpenMail`. */
+  path: string
+}
+
+export type LibsqlConfig = {
+  /** e.g. `https://my-db-user.turso.io`. */
   databaseUrl: string
   hasToken: boolean
-  /** Epoch ms of the last successful pull from the cloud, or null before the first. */
+}
+
+/**
+ * What the renderer sees about cross-device sync. Secrets (passphrase,
+ * passwords, tokens) are never exposed — only `has*` booleans.
+ */
+export type DeviceSyncConfig = {
+  enabled: boolean
+  transport: DeviceSyncTransport | null
+  webdav: WebDavConfig | null
+  folder: FolderConfig | null
+  libsql: LibsqlConfig | null
+  /** A passphrase is on file. Required for file transports. */
+  hasPassphrase: boolean
+  /** Epoch ms of the last successful sync, or null before the first. */
   lastSyncedAt: number | null
+  /** Human-readable message from the last failure (cleared on success). */
+  lastError: string | null
+  /** Stable per-install id used as the remote snapshot file name. */
+  deviceId: string
+  deviceName: string
   /**
-   * Largest `events.id` this device has already consumed from the cloud log.
-   * Per-device cursor: 0 on a fresh connect (pulls the full backlog) and
-   * advances after every successful pull. Events older than the TTL have
-   * already been GC'd on the cloud side, so catching up only ever sees recent ones.
-   */
-  lastEventId: number
-  /**
-   * When true, this device only *consumes* cloud events — the background AI
-   * pass is disabled so it never burns tokens categorizing on its own. Useful
-   * when one "primary" device handles AI and the rest are secondaries that
-   * just mirror its decisions. Per-device preference; not synced.
+   * When true, the background AI pass is skipped on this device — it only
+   * consumes decisions made elsewhere. Per-device preference, not synced.
    */
   listenOnly: boolean
+  /** How many device snapshots were visible on the last successful sync. */
+  deviceCount: number
+  /** Records merged from other devices during the last sync. */
+  lastPullCount: number
+  /** Records pushed to the remote during the last sync. */
+  lastPushCount: number
 }
 
-/** Payload for `cloud.configure` — the token travels once, encrypted at rest. */
-export type CloudCredentials = {
+export type WebDavSetup = {
+  preset: WebDavPreset
+  url?: string
+  username: string
+  /** Empty/undefined keeps the stored password. */
+  password?: string
+  directory: string
+  allowSelfSigned?: boolean
+}
+
+export type FolderSetup = {
+  path: string
+}
+
+export type LibsqlSetup = {
   databaseUrl: string
-  authToken: string
+  /** Empty/undefined keeps the stored token. */
+  authToken?: string
 }
 
-export type CloudApi = {
-  get: () => Promise<CloudConfig>
-  /** Persist credentials, run a ping, then pull existing cloud state. */
-  configure: (creds: CloudCredentials) => Promise<CloudConfig>
-  /** Drop stored credentials and disable sync. */
-  disconnect: () => Promise<CloudConfig>
+/** Payload for `deviceSync.test` / `deviceSync.configure`. */
+export type DeviceSyncSetup = {
+  transport: DeviceSyncTransport
+  webdav?: WebDavSetup
+  folder?: FolderSetup
+  libsql?: LibsqlSetup
   /**
-   * Upload every locally-categorized message to the cloud event log. Call
-   * from the "primary" device only — not part of the default connect flow
-   * so secondary devices don't contaminate history with their local work.
-   * Returns the number of events uploaded.
+   * Encryption passphrase. Empty/undefined keeps the stored one. Required on
+   * first setup for `webdav` and `folder`.
    */
-  pushHistory: () => Promise<number>
-  /** Trigger a full pull now (and push any overlays the cloud is missing). */
-  syncNow: () => Promise<CloudConfig>
+  passphrase?: string
+}
+
+export type DeviceSyncApi = {
+  get: () => Promise<DeviceSyncConfig>
+  /** Validate a candidate setup without persisting anything. */
+  test: (setup: DeviceSyncSetup) => Promise<void>
+  /** Persist the setup, run a first sync, and return the resulting config. */
+  configure: (setup: DeviceSyncSetup) => Promise<DeviceSyncConfig>
+  /** Drop stored credentials and disable sync. Remote data is untouched. */
+  disconnect: () => Promise<DeviceSyncConfig>
+  /** Pull remote snapshots, merge, and push this device's snapshot. */
+  syncNow: () => Promise<DeviceSyncConfig>
   /** Toggle "listen only" mode — when on, the background AI pass is skipped. */
-  setListenOnly: (enabled: boolean) => Promise<CloudConfig>
-  /** Round-trip `SELECT 1` without persisting anything. */
-  test: (creds: CloudCredentials) => Promise<void>
+  setListenOnly: (enabled: boolean) => Promise<DeviceSyncConfig>
+  /** Rename this device (shown to the user; also identifies the snapshot). */
+  setDeviceName: (name: string) => Promise<DeviceSyncConfig>
+  /** Open a folder picker for the local-folder transport. */
+  pickFolder: () => Promise<string | null>
+  /** Fires after every sync with the fresh status. */
+  onChanged: (handler: (config: DeviceSyncConfig) => void) => () => void
 }
 
 /** Payload for `settings.setAiApi` — the key is optional (kept when omitted). */

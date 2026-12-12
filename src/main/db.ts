@@ -111,11 +111,12 @@ CREATE TABLE IF NOT EXISTS mac_contacts (
   imported_at_ms INTEGER NOT NULL
 ) WITHOUT ROWID;
 
--- Buffer for cloud events whose target message isn't cached locally yet.
--- Populated during cloud sync; drained whenever IMAP upserts a message whose
--- message_id matches a buffered event. Events are idempotent, so re-applying
--- is harmless; the buffer just avoids the "AI re-runs on a message the cloud
--- already categorized" case when a new device is still backfilling IMAP.
+-- Buffer for cross-device verdicts whose target message isn't cached locally
+-- yet. Populated during device sync; drained whenever IMAP upserts a message
+-- whose message_id matches a buffered event. Verdicts are idempotent, so
+-- re-applying is harmless; the buffer just avoids the "AI re-runs on a
+-- message another device already categorized" case while a new device is
+-- still backfilling IMAP. The event_id column carries the record's updatedAt.
 CREATE TABLE IF NOT EXISTS cloud_event_buffer (
   message_id     TEXT    NOT NULL PRIMARY KEY,
   category_id    TEXT,
@@ -197,6 +198,8 @@ function migrate(instance: Database.Database): void {
   instance.exec(`CREATE INDEX IF NOT EXISTS idx_messages_category ON messages(category_id)`)
   instance.exec(`CREATE INDEX IF NOT EXISTS idx_messages_archived ON messages(archived_at_ms)`)
   instance.exec(`CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_key)`)
+  // Cross-device overlays are looked up by Message-Id every sync round.
+  instance.exec(`CREATE INDEX IF NOT EXISTS idx_messages_message_id ON messages(message_id)`)
   // Backfill rows synced before thread tracking: their own Message-Id is the
   // best thread root we have (an old message might name a newer root, but
   // self-rooting groups replies one level off — acceptable.)

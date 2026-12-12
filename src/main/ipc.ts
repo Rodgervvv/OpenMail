@@ -32,8 +32,8 @@ import type {
   Category,
   CategoryAction,
   CategoryCountMode,
-  CloudCredentials,
   ContactsQuery,
+  DeviceSyncSetup,
   EmailDraft,
   ExportLogsResult,
   MessagesQuery,
@@ -50,23 +50,23 @@ import { digestBucket, rewriteText, summarizeThread } from './ai-digest'
 import { draftReply } from './ai-draft-reply'
 import { listModels } from './ai-models'
 import { checkForUpdatesManually, getUpdateState, quitAndInstallUpdate } from './auto-updater'
-import {
-  connectCloud,
-  disconnectCloud,
-  pushCategoriesIfConnected,
-  pushKvIfConnected,
-  pushLocalHistory,
-  pushMessageOverlay,
-  syncCloudNow,
-  testCloudConnection
-} from './cloud-sync'
 import * as contacts from './contacts-store'
+import {
+  connectDeviceSync,
+  disconnectDeviceSyncAndClear,
+  getDeviceSyncStatus,
+  renameDevice,
+  requestDeviceSyncSoon,
+  setListenOnly,
+  showSyncFolderDialog,
+  syncDeviceNow,
+  testDeviceSyncSetup
+} from './device-sync'
 import { setMessageSeen } from './imap-sync'
 import { testImapAuth } from './imap-test'
 import { getLogFilePath, readLogFiles } from './logger'
 import * as macContacts from './mac-contacts'
 import * as messages from './messages-store'
-import { KV_KEYS } from './overlay-store'
 import * as pendingArchive from './pending-archive'
 import * as store from './settings-store'
 import { sendDraft, testSmtpAuth } from './smtp-send'
@@ -137,7 +137,9 @@ async function buildLogBundle(): Promise<string> {
     lines.push(`Summary language: ${settings.summaryLanguage}`)
     lines.push(`Theme: ${settings.theme}`)
     lines.push(`Load remote images: ${settings.loadRemoteImages}`)
-    lines.push(`Cloud sync: ${settings.cloud.enabled ? 'enabled' : 'disabled'}`)
+    lines.push(
+      `Device sync: ${settings.deviceSync.enabled ? `${settings.deviceSync.transport ?? 'enabled'}` : 'disabled'}`
+    )
     lines.push(`Categories: ${settings.categories.length}`)
     lines.push(
       `AI features: categorize=${settings.aiFeatures.categorize ? 'on' : 'off'} summarize=${settings.aiFeatures.summarize ? 'on' : 'off'} draft=${settings.aiFeatures.draftReplies ? 'on' : 'off'}`
@@ -291,19 +293,16 @@ export function registerIpcHandlers(): void {
         allowUncategorized,
         uncategorizedCountMode
       )
-      // Fire-and-forget upload so other devices pick up the change on their
-      // next pull. The helper is a no-op when the user isn't connected.
-      pushCategoriesIfConnected(next.categories).catch(() => {})
-      pushKvIfConnected(KV_KEYS.uncategorizedAction, next.uncategorizedAction).catch(() => {})
-      pushKvIfConnected(KV_KEYS.allowUncategorized, next.allowUncategorized).catch(() => {})
-      pushKvIfConnected(KV_KEYS.uncategorizedCountMode, next.uncategorizedCountMode).catch(() => {})
+      // Push the change so other devices pick it up right away. The engine
+      // no-ops when sync is disabled or a round is already running.
+      syncDeviceNow().catch(() => {})
       return next
     }
   )
 
   ipcMain.handle('settings:reorderCategories', async (_event, orderedIds: string[]) => {
     const next = await store.reorderCategories(orderedIds)
-    pushCategoriesIfConnected(next.categories).catch(() => {})
+    syncDeviceNow().catch(() => {})
     return next
   })
 
@@ -328,7 +327,7 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('settings:setSummaryLanguage', async (_event, language: SummaryLanguage) => {
     const next = await store.setSummaryLanguage(language)
-    pushKvIfConnected(KV_KEYS.summaryLanguage, next.summaryLanguage).catch(() => {})
+    requestDeviceSyncSoon()
     return next
   })
 
@@ -348,38 +347,39 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('settings:resetAiUsage', () => store.resetAiUsage())
 
-  // Cloud sync (Turso / libSQL)
-  ipcMain.handle('cloud:get', async () => (await store.getUiSettings()).cloud)
+  // Cross-device sync
+  ipcMain.handle('deviceSync:get', () => getDeviceSyncStatus())
 
-  ipcMain.handle('cloud:test', async (_event, creds: CloudCredentials) => {
-    await testCloudConnection(creds)
+  ipcMain.handle('deviceSync:test', async (_event, setup: DeviceSyncSetup) => {
+    await testDeviceSyncSetup(setup)
   })
 
-  ipcMain.handle('cloud:configure', async (_event, creds: CloudCredentials) => {
-    const result = await connectCloud(creds)
+  ipcMain.handle('deviceSync:configure', async (_event, setup: DeviceSyncSetup) => {
+    await connectDeviceSync(setup)
     notifyChanged()
+    return getDeviceSyncStatus()
+  })
+
+  ipcMain.handle('deviceSync:disconnect', async () => {
+    const result = await disconnectDeviceSyncAndClear()
     return result
   })
 
-  ipcMain.handle('cloud:disconnect', async () => {
-    const result = await disconnectCloud()
-    return result
-  })
-
-  ipcMain.handle('cloud:syncNow', async () => {
-    const result = await syncCloudNow()
+  ipcMain.handle('deviceSync:syncNow', async () => {
+    await syncDeviceNow()
     notifyChanged()
-    return result
+    return getDeviceSyncStatus()
   })
 
-  ipcMain.handle('cloud:pushHistory', async () => {
-    return pushLocalHistory()
+  ipcMain.handle('deviceSync:setListenOnly', async (_event, enabled: boolean) => {
+    return setListenOnly(enabled)
   })
 
-  ipcMain.handle('cloud:setListenOnly', async (_event, enabled: boolean) => {
-    const next = await store.setCloudListenOnly(enabled)
-    return next.cloud
+  ipcMain.handle('deviceSync:setDeviceName', async (_event, name: string) => {
+    return renameDevice(name)
   })
+
+  ipcMain.handle('deviceSync:pickFolder', async () => showSyncFolderDialog())
 
   // Email accounts
   ipcMain.handle('accounts:list', () => accounts.list())
@@ -450,16 +450,8 @@ export function registerIpcHandlers(): void {
       // The summary is untouched: it describes the email, not the bucket.
       messages.setAiMeta(accountId, uid, { priority: null, needsReply: null })
       notifyChanged(accountId)
-      // Propagate the manual re-tag to the cloud so other devices pick it up.
-      const messageId = messages.getMessageId(accountId, uid)
-      const message = messages.getMessage(accountId, uid)
-      pushMessageOverlay(messageId, {
-        categoryId,
-        aiSummary: message?.aiSummary ?? null,
-        aiPriority: null,
-        aiNeedsReply: null,
-        categorizedAt: Date.now()
-      }).catch(() => {})
+      // Propagate the manual re-tag to other devices.
+      requestDeviceSyncSoon()
     }
   )
 
@@ -560,15 +552,7 @@ export function registerIpcHandlers(): void {
     messages.setAiMeta(accountId, uid, { priority: result.priority, needsReply: result.needsReply })
     if (settings.aiFeatures.summarize) messages.setAiSummary(accountId, uid, result.summary)
     notifyChanged(accountId)
-    pushMessageOverlay(message.messageId, {
-      categoryId: result.categoryId,
-      // With summaries off the model never produced one — keep the cloud's
-      // existing value instead of overwriting it with an empty string.
-      aiSummary: settings.aiFeatures.summarize ? result.summary : (message.aiSummary ?? null),
-      aiPriority: result.priority,
-      aiNeedsReply: result.needsReply,
-      categorizedAt: Date.now()
-    }).catch(() => {})
+    requestDeviceSyncSoon()
     return result
   })
 
@@ -677,15 +661,7 @@ export function registerIpcHandlers(): void {
     (_event, accountId: string, uid: number, needsReply: boolean) => {
       messages.setNeedsReplyLocal(accountId, uid, needsReply)
       notifyChanged(accountId)
-      const messageId = messages.getMessageId(accountId, uid)
-      const message = messages.getMessage(accountId, uid)
-      pushMessageOverlay(messageId, {
-        categoryId: message?.categoryId ?? null,
-        aiSummary: message?.aiSummary ?? null,
-        aiPriority: message?.aiPriority ?? null,
-        aiNeedsReply: needsReply,
-        categorizedAt: Date.now()
-      }).catch(() => {})
+      requestDeviceSyncSoon()
     }
   )
 
@@ -697,17 +673,9 @@ export function registerIpcHandlers(): void {
         needsReply: messages.getMessage(accountId, uid)?.aiNeedsReply ?? null
       })
       notifyChanged(accountId)
-      // The cloud copy carries priority too, so another device doesn't
-      // resurrect the old verdict on its next sync.
-      const messageId = messages.getMessageId(accountId, uid)
-      const message = messages.getMessage(accountId, uid)
-      pushMessageOverlay(messageId, {
-        categoryId: message?.categoryId ?? null,
-        aiSummary: message?.aiSummary ?? null,
-        aiPriority: priority,
-        aiNeedsReply: message?.aiNeedsReply ?? null,
-        categorizedAt: message?.categorizedAt ?? Date.now()
-      }).catch(() => {})
+      // Carry the manual verdict to other devices so an old copy doesn't
+      // resurrect it on their next sync.
+      requestDeviceSyncSoon()
     }
   )
 }
