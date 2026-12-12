@@ -45,119 +45,65 @@ public enum MailScope: Hashable {
 public struct SidebarView: View {
     @Environment(AppModel.self) private var model
     @Binding var scope: MailScope
-    @Binding var showingSettings: Bool
-    @Binding var showingCompose: Bool
 
-    public init(scope: Binding<MailScope>, showingSettings: Binding<Bool>, showingCompose: Binding<Bool>) {
+    public init(scope: Binding<MailScope>) {
         _scope = scope
-        _showingSettings = showingSettings
-        _showingCompose = showingCompose
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            // Top actions: compose + fetch, matching the web build's header.
-            VStack(spacing: 6) {
-                HStack(spacing: 8) {
-                    Button {
-                        showingCompose = true
-                    } label: {
-                        Label(t("nav.newMessage"), systemImage: "square.and.pencil")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .glassSecondaryAction()
-                    .controlSize(.large)
-                    .disabled(model.accounts.isEmpty)
+        // Mail's sidebar is a mailbox list and nothing else: compose and fetch
+        // live in the window toolbar, so no action strip competes with the rows.
+        List(selection: Binding(
+            get: { scope },
+            set: { if let next = $0 { scope = next } }
+        )) {
+            Section(t("nav.smartMailboxes")) {
+                scopeRow(.important, badge: model.unreadCount(matching: .important))
+                scopeRow(.needsReply, badge: model.unreadCount(matching: .needsReply))
+            }
 
-                    Button {
-                        Task { await model.syncNow() }
-                    } label: {
-                        if model.isSyncing {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            // "new mail arriving" reads better than a generic
-                            // refresh arrow for a mailbox action.
-                            Image(systemName: "arrow.down.message")
-                                .font(.system(size: 15, weight: .medium))
-                        }
-                    }
-                    .glassSecondaryAction()
-                    .controlSize(.large)
-                    .buttonBorderShape(.circle)
-                    .help(model.isSyncing ? t("nav.fetchingAll") : t("nav.fetchAll"))
-                    .disabled(model.isSyncing || model.accounts.isEmpty)
+            Section(t("nav.mailboxes")) {
+                scopeRow(.allInboxes, badge: model.unreadCount(matching: .allInboxes))
+                ForEach(model.accounts) { account in
+                    scopeRow(.inbox(account.id), title: account.title,
+                             badge: model.unreadCount(matching: .inbox(account.id)))
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 6)
 
-            List(selection: Binding(
-                get: { scope },
-                set: { if let next = $0 { scope = next } }
-            )) {
-                Section {
-                    scopeRow(.important, badge: model.unreadCount(matching: .important))
-                    scopeRow(.needsReply, badge: model.unreadCount(matching: .needsReply))
-                }
-
-                Section(t("nav.mailboxes")) {
-                    scopeRow(.allInboxes, badge: model.unreadCount(matching: .allInboxes))
-                    ForEach(model.accounts) { account in
-                        scopeRow(.inbox(account.id), title: account.title,
-                                 badge: model.unreadCount(matching: .inbox(account.id)))
-                    }
-                }
-
-                if !model.categories.isEmpty {
-                    Section(t("nav.categories")) {
-                        ForEach(model.categories) { category in
-                            HStack(spacing: 6) {
-                                Image(systemName: category.symbol)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Color(hex: category.colorHex))
-                                    .frame(width: 16)
-                                Text(category.name)
-                                Spacer()
-                                CountBadge(count: model.unreadCount(matching: .category(category.id)))
-                            }
-                            .tag(MailScope.category(category.id))
+            if !model.categories.isEmpty {
+                Section(t("nav.categories")) {
+                    ForEach(model.categories) { category in
+                        HStack(spacing: 6) {
+                            Image(systemName: category.symbol)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Color(hex: category.colorHex))
+                                .frame(width: 18)
+                            Text(category.name)
+                            Spacer()
+                            CountBadge(count: model.unreadCount(matching: .category(category.id)))
                         }
-                    }
-                }
-
-                Section(t("nav.completed")) {
-                    scopeRow(.allCompleted, title: t("nav.recentlyCompleted"), badge: 0)
-                    ForEach(model.accounts) { account in
-                        scopeRow(.completed(account.id), title: account.title, badge: 0)
-                    }
-                }
-
-                Section(t("nav.archived")) {
-                    scopeRow(.allArchived, title: t("nav.allArchived"), badge: 0)
-                    ForEach(model.accounts) { account in
-                        scopeRow(.archived(account.id), title: account.title, badge: 0)
+                        .tag(MailScope.category(category.id))
                     }
                 }
             }
-            .listStyle(.sidebar)
-            .scrollContentBackground(.hidden)
-            .padding(.horizontal, 2)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                HStack {
-                    Spacer()
-                    Button {
-                        showingSettings = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                    .buttonStyle(.accessoryBar)
-                    .help(t("nav.settings"))
+
+            Section(t("nav.completed")) {
+                scopeRow(.allCompleted, title: t("nav.recentlyCompleted"), badge: 0)
+                ForEach(model.accounts) { account in
+                    scopeRow(.completed(account.id), title: account.title, badge: 0)
                 }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 8)
-                .background(.ultraThinMaterial)
+            }
+
+            Section(t("nav.archived")) {
+                scopeRow(.allArchived, title: t("nav.allArchived"), badge: 0)
+                ForEach(model.accounts) { account in
+                    scopeRow(.archived(account.id), title: account.title, badge: 0)
+                }
             }
         }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .padding(.horizontal, 2)
         .background {
             // The web build gives the sidebar its own surface; a slightly
             // stronger material keeps the three panes distinguishable.
@@ -168,7 +114,9 @@ public struct SidebarView: View {
 
     private func scopeRow(_ value: MailScope, title: String? = nil, badge: Int) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: value.symbol).frame(width: 16)
+            Image(systemName: value.symbol)
+                .font(.system(size: 12))
+                .frame(width: 18)
             Text(title ?? value.title)
             Spacer()
             CountBadge(count: badge)
@@ -198,76 +146,23 @@ public struct MailListView: View {
         .background(.background)
     }
 
+    /// Mirrors Mail's list header: title + message count. Actions live in the
+    /// window toolbar capsule, not in this column.
     private var listHeader: some View {
-        HStack(spacing: 4) {
-            Text(headerTitle)
-                .font(.system(size: 13, weight: .semibold))
-                .lineLimit(1)
-            Spacer()
-            // Matching the web build's list toolbar: filter, complete-all,
-            // digest, analyze, refresh — in that order.
-            Toggle(isOn: Binding(get: { model.showUnreadOnly },
-                                 set: { model.showUnreadOnly = $0; model.reloadMessages() })) {
-                Image(systemName: "line.3.horizontal.decrease.circle")
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(model.scopeTitle)
+                    .font(.system(size: 17, weight: .bold))
+                Text(t("inbox.messageCount", count: model.messages.count))
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.secondary)
             }
-            .toggleStyle(.button)
-            .buttonStyle(.accessoryBar)
-            .help(t("inbox.showUnreadOnly"))
-
-            Button {
-                model.markAllVisibleCompleted()
-            } label: { Image(systemName: "checkmark.circle") }
-                .buttonStyle(.accessoryBar)
-                .disabled(model.messages.isEmpty)
-                .help(t("inbox.completeAll"))
-
-            Button {
-                Task { await model.digestCurrentView() }
-            } label: {
-                if model.isDigesting { ProgressView().controlSize(.small) }
-                else { Image(systemName: "book" ) }
-            }
-            .buttonStyle(.accessoryBar)
-            .disabled(model.messages.isEmpty || model.isDigesting || !model.hasAIKey)
-            .help(t("inbox.digest"))
-
-            Button {
-                Task { await model.analyzeCurrentView() }
-            } label: {
-                if model.isAnalyzing { ProgressView().controlSize(.small) }
-                else { Image(systemName: "wand.and.stars") }
-            }
-            .buttonStyle(.accessoryBar)
-            .disabled(model.messages.isEmpty || model.isAnalyzing || !model.hasAIKey)
-            .help(t("inbox.analyzeAll"))
-
-            Button {
-                Task { await model.syncNow() }
-            } label: {
-                if model.isSyncing { ProgressView().controlSize(.small) }
-                else { Image(systemName: "arrow.clockwise") }
-            }
-            .buttonStyle(.accessoryBar)
-            .disabled(model.isSyncing)
-            .help(t("inbox.syncNow"))
+            Spacer(minLength: 4)
         }
-        .padding(.horizontal, 10)
-        .frame(height: 42)
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
         .background(.bar)
-    }
-
-    private var headerTitle: String {
-        switch scope {
-        case .allInboxes: t("nav.allInboxes")
-        case .important: t("inbox.important")
-        case .needsReply: t("inbox.needsReply")
-        case .inbox(let id): model.accounts.first { $0.id == id }?.title ?? t("nav.inbox")
-        case .category(let id): model.categories.first { $0.id == id }?.name ?? t("nav.categories")
-        case .allCompleted: t("nav.recentlyCompleted")
-        case .completed(let id): model.accounts.first { $0.id == id }?.title ?? t("nav.completed")
-        case .archived: t("nav.archived")
-        case .allArchived: t("nav.allArchived")
-        }
     }
 
     private var messageList: some View {
@@ -304,7 +199,7 @@ public struct MailListView: View {
         .overlay {
             if model.messages.isEmpty {
                 ContentUnavailableView(
-                    headerTitle,
+                    model.scopeTitle,
                     systemImage: "tray",
                     description: Text(emptyHint)
                 )
@@ -405,15 +300,15 @@ struct MessageRow: View {
 
     static func dateLabel(_ epochMS: TimeInterval) -> String {
         let date = Date(timeIntervalSince1970: epochMS / 1000)
-        let formatter = DateFormatter()
-        if Calendar.current.isDateInToday(date) {
-            formatter.dateFormat = "HH:mm"
-        } else if Calendar.current.isDate(date, equalTo: Date(), toGranularity: .year) {
-            formatter.dateFormat = "dd MMM"
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) {
+            // Mail shows only the time for today, then a locale-aware date.
+            return date.formatted(date: .omitted, time: .shortened)
+        } else if calendar.isDate(date, equalTo: Date(), toGranularity: .year) {
+            return date.formatted(.dateTime.month(.abbreviated).day())
         } else {
-            formatter.dateFormat = "dd MMM yy"
+            return date.formatted(.dateTime.year(.twoDigits).month(.abbreviated).day())
         }
-        return formatter.string(from: date)
     }
 }
 

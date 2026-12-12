@@ -17,6 +17,10 @@ public final class AppModel {
     public var hasAIKey = false
     /// Interface language preference, mirrored so views re-render on change.
     public var uiLanguage: UiLanguage = .system
+    /// Bumped whenever the resolved language changes. Views that render
+    /// `t(...)` strings key their body on this, because SwiftUI cannot
+    /// observe a global function's static state on its own.
+    public var i18nRevision = 0
     public var usage: MailStore.AiUsage?
 
     // Selection & filtering
@@ -35,6 +39,10 @@ public final class AppModel {
     public var digest: [String]?
     public var isDigesting = false
     public var isAnalyzing = false
+    /// The summary shown under a message body, shared between the toolbar
+    /// action and the reading pane.
+    public var threadSummary: String?
+    public var isSummarizing = false
     /// Scope drives which slice of messages the list shows (mirrors the web
     /// build's routes).
     public var scope: MailScope = .allInboxes
@@ -55,6 +63,7 @@ public final class AppModel {
             // Language is resolved before anything renders.
             uiLanguage = store.preferences().uiLanguage
             I18n.setLanguage(uiLanguage)
+            i18nRevision += 1
             categories = try store.categories()
             preferences = store.preferences()
             hasAIKey = KeychainStore.has(account: KeychainStore.aiAPIKeyAccount)
@@ -158,6 +167,22 @@ public final class AppModel {
         accounts.first { $0.id == message.accountId }
     }
 
+    /// Title of the current mailbox. Mail keeps the window title in the
+    /// toolbar; the list header uses this instead of duplicating it.
+    public var scopeTitle: String {
+        switch scope {
+        case .allInboxes: t("nav.allInboxes")
+        case .important: t("inbox.important")
+        case .needsReply: t("inbox.needsReply")
+        case .inbox(let id): accounts.first { $0.id == id }?.title ?? t("nav.inbox")
+        case .category(let id): categories.first { $0.id == id }?.name ?? t("nav.categories")
+        case .allCompleted: t("nav.recentlyCompleted")
+        case .completed(let id): accounts.first { $0.id == id }?.title ?? t("nav.completed")
+        case .archived: t("nav.archived")
+        case .allArchived: t("nav.allArchived")
+        }
+    }
+
     // MARK: - Sync
 
     public func syncNow() async {
@@ -194,6 +219,7 @@ public final class AppModel {
 
     public func open(_ message: MailMessage) async {
         selectedMessage = message
+        threadSummary = nil
         if preferences.markReadOnOpen, !message.seen {
             markSeen(message, seen: true)
         }
@@ -281,8 +307,12 @@ public final class AppModel {
     // MARK: - AI
 
     public func setLanguage(_ preference: UiLanguage) {
-        uiLanguage = preference
         I18n.setLanguage(preference)
+        // `uiLanguage` and `i18nRevision` are observed, so assigning them
+        // after the switch forces every view that reads `t(...)` to
+        // re-evaluate its body.
+        uiLanguage = preference
+        i18nRevision += 1
         var next = preferences
         next.uiLanguage = preference
         save(preferences: next)
@@ -319,12 +349,37 @@ public final class AppModel {
         return await categorizer.summarize(message)
     }
 
+    /// Runs the summarize action from the window toolbar and publishes the
+    /// result to the reading pane.
+    public func summarizeThread(_ message: MailMessage) async {
+        guard !isSummarizing else { return }
+        isSummarizing = true
+        defer { isSummarizing = false }
+        threadSummary = await summarize(message)
+    }
+
     public func draftReply(to message: MailMessage, instruction: String) async -> String? {
         let categorizer = AICategorizer(config: aiConfig, apiKey: aiKey, store: store)
         return await categorizer.draftReply(to: message, instruction: instruction)
     }
 
     // MARK: - Batch actions (list toolbar)
+
+    /// Icon-only delete for the reading pane toolbar, mirroring Mail's trash
+    /// button. Removes the row locally and the selection with it.
+    public func deleteMessageRow(_ message: MailMessage) {
+        guard let account = account(for: message) else { return }
+        Task {
+            do { try await syncEngine().perform(action: .delete, account: account, message: message) }
+            catch { await MainActor.run { self.errorMessage = error.localizedDescription } }
+            await MainActor.run {
+                if self.selectedMessage?.id == message.id { self.selectedMessage = nil }
+                if let index = self.messages.firstIndex(where: { $0.id == message.id }) {
+                    self.messages.remove(at: index)
+                }
+            }
+        }
+    }
 
     public func markAllVisibleCompleted() {
         for message in messages where !message.seen {

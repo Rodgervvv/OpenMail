@@ -592,4 +592,10 @@ public let enStrings: [String: String] = [
   "compose.draftReply": "Draft reply",
   "compose.sendHint": "⌘↩ to send",
   "inbox.noContent": "This message has no readable content.",
+  "common.search": "Search",
+  "common.searchHint": "Search subject, sender or snippet.",
+  "inbox.messageCount": "{count} messages",
+  "inbox.messageCount|other": "{count} messages",
+  "nav.smartMailboxes": "Smart Mailboxes",
+  "inbox.moreActions": "More actions",
 ]

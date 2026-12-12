@@ -5,6 +5,7 @@ public struct ComposeView: View {
     public enum Mode {
         case new
         case reply(MailMessage)
+        case replyAll(MailMessage)
         case forward(MailMessage)
     }
 
@@ -106,7 +107,7 @@ public struct ComposeView: View {
     private var title: String {
         switch mode {
         case .new: t("compose.titleNew")
-        case .reply: t("compose.titleReply")
+        case .reply, .replyAll: t("compose.titleReply")
         case .forward: t("compose.titleForward")
         }
     }
@@ -117,8 +118,17 @@ public struct ComposeView: View {
             to = message.from?.address ?? ""
             let prefix = message.displaySubject.hasPrefix("Re:") ? "" : "Re: "
             subject = prefix + message.displaySubject
-            messageText = "\n\n— On \(Date(timeIntervalSince1970: message.date / 1000).formatted()), \(message.from?.displayName ?? "") wrote:\n> " +
-                (message.textBody ?? message.snippet ?? "").replacingOccurrences(of: "\n", with: "\n> ")
+            messageText = quotedReply(to: message)
+        }
+        if case let .replyAll(message) = mode {
+            let others = message.to.map(\.address).filter { $0 != message.from?.address }
+            to = ([message.from?.address].compactMap { $0 } + others).joined(separator: ", ")
+            if !message.cc.isEmpty {
+                cc = message.cc.map(\.address).joined(separator: ", ")
+            }
+            let prefix = message.displaySubject.hasPrefix("Re:") ? "" : "Re: "
+            subject = prefix + message.displaySubject
+            messageText = quotedReply(to: message)
         }
         if case let .forward(message) = mode {
             subject = "Fwd: " + message.displaySubject
@@ -127,8 +137,22 @@ public struct ComposeView: View {
         }
     }
 
+    private func quotedReply(to message: MailMessage) -> String {
+        "\n\n— On \(Date(timeIntervalSince1970: message.date / 1000).formatted()), \(message.from?.displayName ?? "") wrote:\n> " +
+            (message.textBody ?? message.snippet ?? "").replacingOccurrences(of: "\n", with: "\n> ")
+    }
+
     private func draft() async {
-        guard case let .reply(message) = mode else { return }
+        guard case let .reply(message) = mode else {
+            if case let .replyAll(message) = mode {
+                drafting = true
+                defer { drafting = false }
+                if let reply = await model.draftReply(to: message, instruction: draftInstruction) {
+                    messageText = reply
+                }
+            }
+            return
+        }
         drafting = true
         defer { drafting = false }
         if let reply = await model.draftReply(to: message, instruction: draftInstruction) {
