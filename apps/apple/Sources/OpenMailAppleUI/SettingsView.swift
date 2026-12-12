@@ -1,313 +1,79 @@
 import OpenMailApple
 import SwiftUI
 
+/// Port of the cross-platform Settings layout: the same seven sections in the
+/// same order, built with native macOS controls.
 public struct SettingsView: View {
     @Environment(AppModel.self) private var model
-    @State private var tab: Tab = .accounts
 
-    enum Tab: String, CaseIterable, Identifiable {
-        case accounts = "Accounts"
-        case categories = "Categories"
-        case ai = "AI"
-        case sync = "Sync"
+    enum Pane: String, CaseIterable, Identifiable {
+        case ai, accounts, contacts, categories, sync, appearance, about
         var id: String { rawValue }
-        var systemImage: String {
+        var titleKey: String {
             switch self {
-            case .accounts: "person.crop.circle"
-            case .categories: "tag"
+            case .ai: "settings.navAi"
+            case .accounts: "settings.navAccounts"
+            case .contacts: "settings.navContacts"
+            case .categories: "settings.navCategories"
+            case .sync: "settings.navSync"
+            case .appearance: "settings.navAppearance"
+            case .about: "settings.navAbout"
+            }
+        }
+        var symbol: String {
+            switch self {
             case .ai: "sparkles"
+            case .accounts: "envelope"
+            case .contacts: "person.2"
+            case .categories: "tag"
             case .sync: "arrow.triangle.2.circlepath"
+            case .appearance: "paintpalette"
+            case .about: "info.circle"
             }
         }
     }
+
+    @State private var selection: Pane = .ai
 
     public init() {}
 
     public var body: some View {
-        TabView(selection: $tab) {
-            AccountsSettings().tabItem { Label("Accounts", systemImage: "person.crop.circle") }
-                .tag(Tab.accounts)
-            CategoriesSettings().tabItem { Label("Categories", systemImage: "tag") }
-                .tag(Tab.categories)
-            AISettings().tabItem { Label("AI", systemImage: "sparkles") }
-                .tag(Tab.ai)
-            SyncSettings().tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
-                .tag(Tab.sync)
-        }
-        .frame(width: 680, height: 560)
-    }
-}
-
-// MARK: - Accounts
-
-struct AccountsSettings: View {
-    @Environment(AppModel.self) private var model
-    @State private var showingAdd = false
-
-    var body: some View {
-        Form {
-            Section {
-                ForEach(model.accounts) { account in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(account.title).fontWeight(.medium)
-                            Text("\(account.imap.host) · \(account.email)")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(role: .destructive) {
-                            model.deleteAccount(account)
-                        } label: {
-                            Image(systemName: "trash")
-                        }
-                        .buttonStyle(.borderless)
+        HStack(spacing: 0) {
+            List(selection: $selection) {
+                Section {
+                    ForEach(Pane.allCases) { pane in
+                        Label(t(pane.titleKey), systemImage: pane.symbol).tag(pane)
                     }
                 }
-                Button {
-                    showingAdd = true
-                } label: {
-                    Label("Add account", systemImage: "plus")
-                }
-            } header: {
-                Text("Mail accounts")
-            } footer: {
-                Text("Credentials are stored in your login keychain.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
-        }
-        .formStyle(.grouped)
-        .sheet(isPresented: $showingAdd) {
-            AddAccountSheet(isPresented: $showingAdd)
-                .environment(model)
-        }
-    }
-}
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .frame(width: 188)
+            .background(.regularMaterial)
 
-struct AddAccountSheet: View {
-    @Environment(AppModel.self) private var model
-    @Binding var isPresented: Bool
-    @State private var provider: ProviderPreset = ProviderPreset.all[0]
-    @State private var email = ""
-    @State private var username = ""
-    @State private var password = ""
-    @State private var displayName = ""
-    @State private var imapHost = ""
-    @State private var imapPort = "993"
-    @State private var imapEncryption: MailEncryption = .ssl
-    @State private var smtpHost = ""
-    @State private var smtpPort = "465"
-    @State private var smtpEncryption: MailEncryption = .ssl
-    @State private var testing = false
-    @State private var result: String?
-    @State private var saving = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Add a mail account").font(.headline)
-                Spacer()
-                Button("Cancel") { isPresented = false }
-            }
-            .padding(12)
             Divider()
-            Form {
-                Section("Provider") {
-                    Picker("Provider", selection: $provider) {
-                        ForEach(ProviderPreset.all) { preset in
-                            Text(preset.displayName).tag(preset)
-                        }
-                    }
-                    .onChange(of: provider) { _, value in apply(preset: value) }
-                    if let hint = provider.hint {
-                        Text(hint).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Section("Credentials") {
-                    TextField("Email address", text: $email)
-                        .onChange(of: email) { _, value in
-                            if provider.id == "custom", let match = ProviderPreset.match(email: value) {
-                                provider = match
-                                apply(preset: match)
-                            }
-                        }
-                    TextField("Username (optional — defaults to email)", text: $username)
-                    SecureField("App password", text: $password)
-                    TextField("Display name (optional)", text: $displayName)
-                }
-                Section("Servers") {
-                    LabeledContent("IMAP") {
-                        HStack {
-                            TextField("Host", text: $imapHost)
-                            TextField("Port", text: $imapPort).frame(width: 60)
-                            Picker("", selection: $imapEncryption) {
-                                ForEach(MailEncryption.allCases, id: \.self) { Text($0.title).tag($0) }
-                            }.labelsHidden().frame(width: 110)
-                        }
-                    }
-                    LabeledContent("SMTP") {
-                        HStack {
-                            TextField("Host", text: $smtpHost)
-                            TextField("Port", text: $smtpPort).frame(width: 60)
-                            Picker("", selection: $smtpEncryption) {
-                                ForEach(MailEncryption.allCases, id: \.self) { Text($0.title).tag($0) }
-                            }.labelsHidden().frame(width: 110)
-                        }
-                    }
-                }
-                if let result {
-                    Text(result).font(.caption).foregroundStyle(.secondary)
-                }
+
+            ScrollView {
+                detail
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 14)
             }
-            .formStyle(.grouped)
-            Divider()
-            HStack {
-                Button {
-                    Task { await test() }
-                } label: {
-                    if testing { ProgressView().controlSize(.small) } else { Text("Test connection") }
-                }
-                .disabled(testing || imapHost.isEmpty || password.isEmpty)
-                Spacer()
-                Button("Add account") {
-                    Task { await save() }
-                }
-                .glassPrimaryAction()
-                .disabled(saving || email.isEmpty || imapHost.isEmpty || smtpHost.isEmpty || password.isEmpty)
-            }
-            .padding(12)
+            .frame(maxWidth: .infinity)
         }
-        .frame(width: 580, height: 640)
-        .onAppear { apply(preset: provider) }
+        .frame(width: 760, height: 620)
     }
 
-    private func apply(preset: ProviderPreset) {
-        if preset.id != "custom" {
-            imapHost = preset.imap.host
-            imapPort = String(preset.imap.port)
-            imapEncryption = preset.imap.encryption
-            smtpHost = preset.smtp.host
-            smtpPort = String(preset.smtp.port)
-            smtpEncryption = preset.smtp.encryption
+    @ViewBuilder
+    private var detail: some View {
+        switch selection {
+        case .ai: AISettings()
+        case .accounts: AccountsSettings()
+        case .contacts: ContactsSettings()
+        case .categories: CategoriesSettings()
+        case .sync: SyncSettings()
+        case .appearance: AppearanceSettings()
+        case .about: AboutSettings()
         }
-    }
-
-    private func draftAccount() -> MailAccount {
-        MailAccount(
-            displayName: displayName,
-            email: email.trimmingCharacters(in: .whitespaces),
-            username: username.trimmingCharacters(in: .whitespaces),
-            providerId: provider.id,
-            imap: ServerEndpoint(host: imapHost, port: Int(imapPort) ?? 993, encryption: imapEncryption),
-            smtp: ServerEndpoint(host: smtpHost, port: Int(smtpPort) ?? 465, encryption: smtpEncryption)
-        )
-    }
-
-    private func test() async {
-        testing = true
-        defer { testing = false }
-        result = await model.testAccount(draftAccount(), password: password)
-    }
-
-    private func save() async {
-        saving = true
-        defer { saving = false }
-        do {
-            try model.addAccount(draftAccount(), password: password)
-            isPresented = false
-        } catch {
-            result = error.localizedDescription
-        }
-    }
-}
-
-// MARK: - Categories
-
-struct CategoriesSettings: View {
-    @Environment(AppModel.self) private var model
-    @State private var editing: MailCategory?
-
-    var body: some View {
-        VStack(spacing: 0) {
-            List {
-                ForEach(model.categories) { category in
-                    HStack {
-                        Image(systemName: category.symbol).foregroundStyle(Color(hex: category.colorHex))
-                        VStack(alignment: .leading) {
-                            Text(category.name).fontWeight(.medium)
-                            Text(category.prompt.isEmpty ? "No description" : category.prompt)
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                        Spacer()
-                        Button { editing = category } label: { Image(systemName: "pencil") }
-                            .buttonStyle(.borderless)
-                        Button(role: .destructive) { model.deleteCategory(category) } label: {
-                            Image(systemName: "trash")
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                }
-            }
-            Divider()
-            HStack {
-                Text("Describe each category in plain language — the AI uses it to tag incoming mail.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button {
-                    editing = MailCategory(name: "", sortIndex: model.categories.count)
-                } label: { Label("Add category", systemImage: "plus") }
-            }
-            .padding(10)
-        }
-        .sheet(item: $editing) { category in
-            CategoryEditor(category: category, isPresented: Binding(
-                get: { editing != nil }, set: { if !$0 { editing = nil } }
-            ))
-            .environment(model)
-        }
-    }
-}
-
-struct CategoryEditor: View {
-    @Environment(AppModel.self) private var model
-    @State var category: MailCategory
-    @Binding var isPresented: Bool
-
-    init(category: MailCategory, isPresented: Binding<Bool>) {
-        _category = State(initialValue: category)
-        _isPresented = isPresented
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(category.name.isEmpty ? "New category" : category.name).font(.headline)
-                Spacer()
-                Button("Cancel") { isPresented = false }
-            }.padding(12)
-            Divider()
-            Form {
-                TextField("Name", text: $category.name)
-                TextField("What belongs here (plain language)", text: $category.prompt, axis: .vertical)
-                    .lineLimit(3...6)
-                TextField("SF Symbol", text: $category.symbol)
-                TextField("Color (hex)", text: $category.colorHex)
-                Picker("Action", selection: $category.action) {
-                    ForEach(MailCategory.Action.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-            }
-            .formStyle(.grouped)
-            Divider()
-            HStack {
-                Spacer()
-                Button("Save") {
-                    model.saveCategory(category)
-                    isPresented = false
-                }
-                .glassPrimaryAction()
-                .disabled(category.name.isEmpty)
-            }.padding(12)
-        }
-        .frame(width: 500, height: 440)
     }
 }
 
@@ -320,44 +86,86 @@ struct AISettings: View {
     @State private var modelName = ""
     @State private var auth: AIProviderConfig.AuthMode = .bearer
     @State private var apiKey = ""
-    @State private var saved = false
+    @State private var showKey = false
     @State private var testing = false
     @State private var testResult: String?
+    @State private var categorize = true
+    @State private var summarize = true
+    @State private var draftReplies = true
+    @State private var digest = true
+    @State private var threadSummary = true
+    @State private var rewrite = true
 
     var body: some View {
         Form {
             Section {
-                Picker("Protocol", selection: $kind) {
+                Text(t("ai.description")).font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Picker(t("ai.protocol"), selection: $kind) {
                     ForEach(AIProviderConfig.ProtocolKind.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .onChange(of: kind) { _, value in applyDefault(value) }
-                TextField("Base URL", text: $baseURL)
-                TextField("Model", text: $modelName)
-                Picker("Auth", selection: $auth) {
-                    ForEach(AIProviderConfig.AuthMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                TextField(t("ai.baseUrl"), text: $baseURL).textFieldStyle(.roundedBorder)
+                if kind == .openaiCompatible {
+                    Picker(t("ai.authMode"), selection: $auth) {
+                        ForEach(AIProviderConfig.AuthMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
                 }
-                SecureField("API key", text: $apiKey)
+                TextField(t("ai.model"), text: $modelName).textFieldStyle(.roundedBorder)
             } header: {
-                Text("Provider")
+                Text(t("ai.title"))
             } footer: {
-                Text("Any provider works: the app never assumes a specific vendor. The key is stored in your keychain.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(t("ai.protocolHint")).font(.caption).foregroundStyle(.secondary)
             }
+
+            Section(t("ai.apiKey")) {
+                HStack {
+                    if showKey {
+                        TextField(t("ai.apiKey"), text: $apiKey).textFieldStyle(.roundedBorder)
+                    } else {
+                        SecureField(t("ai.apiKey"), text: $apiKey).textFieldStyle(.roundedBorder)
+                    }
+                    Button { showKey.toggle() } label: {
+                        Image(systemName: showKey ? "eye.slash" : "eye")
+                    }
+                    .buttonStyle(.borderless)
+                    .help(showKey ? t("ai.hideKey") : t("ai.showKey"))
+                    if model.hasAIKey {
+                        Button { model.clearAIKey() } label: { Image(systemName: "trash") }
+                            .buttonStyle(.borderless)
+                            .help(t("ai.clearKey"))
+                    }
+                }
+            }
+
+            Section(t("ai.features")) {
+                Toggle(t("ai.featureCategorize"), isOn: $categorize)
+                Toggle(t("ai.featureSummarize"), isOn: $summarize)
+                Toggle(t("ai.featureDraftReplies"), isOn: $draftReplies)
+                Toggle(t("ai.featureDigest"), isOn: $digest)
+                Toggle(t("ai.featureThreadSummary"), isOn: $threadSummary)
+                Toggle(t("ai.featureRewrite"), isOn: $rewrite)
+            }
+
             Section {
                 HStack {
                     Button {
                         Task { await test() }
                     } label: {
-                        if testing { ProgressView().controlSize(.small) } else { Text("Save & test") }
+                        if testing { ProgressView().controlSize(.small) } else { Text(t("ai.testConnection")) }
                     }
+                    .glassPrimaryAction()
                     .disabled(testing || baseURL.isEmpty || modelName.isEmpty)
                     if let testResult {
                         Text(testResult).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 if let usage = model.usage {
-                    LabeledContent("AI usage", value: "\(usage.count) calls · \(usage.prompt + usage.completion) tokens")
-                        .font(.caption)
+                    LabeledContent(t("ai.usage"),
+                                   value: t("ai.usage", ["calls": String(usage.count),
+                                                              "tokens": String(usage.prompt + usage.completion)]))
                 }
             }
         }
@@ -387,12 +195,158 @@ struct AISettings: View {
         defer { testing = false }
         let config = AIProviderConfig(kind: kind, baseURL: baseURL, model: modelName, auth: auth)
         model.saveAI(config: config, apiKey: apiKey.isEmpty ? nil : apiKey)
-        let key = KeychainStore.read(account: KeychainStore.aiAPIKeyAccount) ?? apiKey
-        let categorizer = AICategorizer(config: config, apiKey: key, store: model.store)
-        let probe = MailMessage(accountId: UUID(), uid: 0, subject: "Test", from: EmailAddress(address: "test@example.com"),
-                                date: Date().timeIntervalSince1970 * 1000, snippet: "This is a connectivity test.")
-        let reply = await categorizer.summarize(probe)
-        testResult = reply == nil ? "Request failed — check the URL, model and key." : "OK — \(reply!.prefix(80))"
+        let probe = MailMessage(accountId: UUID(), uid: 0, subject: "Test",
+                                from: EmailAddress(address: "test@example.com"),
+                                date: Date().timeIntervalSince1970 * 1000,
+                                snippet: "This is a connectivity test.")
+        testResult = await model.summarize(probe) == nil ? t("ai.testConnection") : t("ai.testOk")
+    }
+}
+
+// MARK: - Accounts
+
+struct AccountsSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var showingAdd = false
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(model.accounts) { account in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(account.title).fontWeight(.medium)
+                            Text("\(account.imap.host) · \(account.email)")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(role: .destructive) { model.deleteAccount(account) } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+                Button { showingAdd = true } label: {
+                    Label(t("accounts.add"), systemImage: "plus")
+                }
+            } header: {
+                Text(t("accounts.title"))
+            } footer: {
+                Text(t("accounts.emptyBody")).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .sheet(isPresented: $showingAdd) {
+            AddAccountSheet(isPresented: $showingAdd).environment(model)
+        }
+    }
+}
+
+// MARK: - Contacts
+
+struct ContactsSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var enabled = false
+
+    var body: some View {
+        Form {
+            Section(t("contactsSettings.title")) {
+                Toggle(t("contactsSettings.connect"), isOn: $enabled)
+                Text(t("contactsSettings.description"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: - Categories
+
+struct CategoriesSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var editing: MailCategory?
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(model.categories) { category in
+                    HStack {
+                        Image(systemName: category.symbol).foregroundStyle(Color(hex: category.colorHex))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(category.name).fontWeight(.medium)
+                            Text(category.prompt.isEmpty ? t("categories.untitled") : category.prompt)
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer()
+                        Button { editing = category } label: { Image(systemName: "pencil") }
+                            .buttonStyle(.borderless)
+                        Button(role: .destructive) { model.deleteCategory(category) } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+                Button {
+                    editing = MailCategory(name: "", sortIndex: model.categories.count)
+                } label: { Label(t("categories.add"), systemImage: "plus") }
+            } header: {
+                Text(t("categories.title"))
+            } footer: {
+                Text(t("categories.fallbackDescription")).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .sheet(item: $editing) { category in
+            CategoryEditor(category: category, isPresented: Binding(
+                get: { editing != nil }, set: { if !$0 { editing = nil } }
+            )).environment(model)
+        }
+    }
+}
+
+struct CategoryEditor: View {
+    @Environment(AppModel.self) private var model
+    @State var category: MailCategory
+    @Binding var isPresented: Bool
+
+    init(category: MailCategory, isPresented: Binding<Bool>) {
+        _category = State(initialValue: category)
+        _isPresented = isPresented
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(category.name.isEmpty ? t("categories.untitled") : category.name)
+                    .font(.system(size: 14, weight: .semibold))
+                Spacer()
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            Divider()
+            Form {
+                TextField(t("categories.name"), text: $category.name)
+                TextField(t("categories.prompt"), text: $category.prompt, axis: .vertical)
+                    .lineLimit(3...6)
+                TextField(t("categories.iconPick"), text: $category.symbol)
+                TextField(t("categories.iconChange"), text: $category.colorHex)
+            }
+            .formStyle(.grouped)
+            Divider()
+            HStack {
+                Spacer()
+                Button(t("common.cancel")) { isPresented = false }
+                    .keyboardShortcut(.cancelAction)
+                Button(t("common.save")) {
+                    model.saveCategory(category)
+                    isPresented = false
+                }
+                .glassPrimaryAction()
+                .keyboardShortcut(.defaultAction)
+                .disabled(category.name.isEmpty)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+        }
+        .frame(width: 500, height: 440)
     }
 }
 
@@ -405,19 +359,25 @@ struct SyncSettings: View {
 
     var body: some View {
         Form {
-            Section("Mail sync") {
-                Stepper("Check every \(pollMinutes) minute\(pollMinutes == 1 ? "" : "s")", value: $pollMinutes, in: 1...1440)
-                Toggle("Load remote images", isOn: $remoteImages)
+            Section {
+                Stepper(value: $pollMinutes, in: 1...1440) {
+                    Text(t("sync.pollInterval", ["count": String(pollMinutes)]))
+                }
+                Toggle(t("sync.loadRemoteImages"), isOn: $remoteImages)
+            } header: {
+                Text(t("sync.mailTitle"))
             }
             Section {
                 if let date = model.lastSyncDate {
-                    LabeledContent("Last sync", value: date.formatted(date: .abbreviated, time: .standard))
+                    LabeledContent(t("sync.lastSyncLabel"),
+                                   value: date.formatted(date: .abbreviated, time: .standard))
                 }
-                Button("Sync now") { Task { await model.syncNow() } }
-                    .disabled(model.isSyncing)
+                Button(t("sync.fetchNowButton")) { Task { await model.syncNow() } }
+                    .disabled(model.isSyncing || model.accounts.isEmpty)
+            } header: {
+                Text(t("sync.title"))
             } footer: {
-                Text("IMAP polls the server; the app keeps a local cache so the list opens instantly.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(t("sync.mailDescription")).font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -425,8 +385,8 @@ struct SyncSettings: View {
             pollMinutes = model.preferences.pollMinutes
             remoteImages = model.preferences.loadRemoteImages
         }
-        .onChange(of: pollMinutes) { _, value in save() }
-        .onChange(of: remoteImages) { _, value in save() }
+        .onChange(of: pollMinutes) { _, _ in save() }
+        .onChange(of: remoteImages) { _, _ in save() }
     }
 
     private func save() {
@@ -434,5 +394,93 @@ struct SyncSettings: View {
         next.pollMinutes = pollMinutes
         next.loadRemoteImages = remoteImages
         model.save(preferences: next)
+    }
+}
+
+// MARK: - Appearance
+
+struct AppearanceSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var theme: AppPreferences.Theme = .system
+    @State private var language: UiLanguage = .system
+
+    var body: some View {
+        Form {
+            Section {
+                Text(t("appearance.description",
+                       ["mode": t(theme == .dark ? "appearance.modeDark" : "appearance.modeLight")]))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section(t("appearance.theme")) {
+                ForEach(AppPreferences.Theme.allCases, id: \.self) { value in
+                    themeRow(value)
+                }
+            }
+            Section(t("appearance.language")) {
+                Picker(t("appearance.language"), selection: $language) {
+                    ForEach(UiLanguage.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.radioGroup)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            theme = model.preferences.theme
+            language = model.uiLanguage
+        }
+        .onChange(of: theme) { _, value in
+            var next = model.preferences
+            next.theme = value
+            model.save(preferences: next)
+        }
+        .onChange(of: language) { _, value in model.setLanguage(value) }
+    }
+
+    private func themeRow(_ value: AppPreferences.Theme) -> some View {
+        let key: String
+        let hintKey: String
+        switch value {
+        case .system: key = "appearance.themeSystem"; hintKey = "appearance.themeSystemHint"
+        case .light: key = "appearance.themeLight"; hintKey = "appearance.themeLightHint"
+        case .dark: key = "appearance.themeDark"; hintKey = "appearance.themeDarkHint"
+        }
+        return Button {
+            theme = value
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(t(key)).font(.system(size: 12, weight: .medium))
+                    Text(t(hintKey)).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if theme == value { Image(systemName: "checkmark").foregroundStyle(.tint) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - About
+
+struct AboutSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Form {
+            Section(t("about.title")) {
+                LabeledContent(t("about.version"),
+                               value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.0")
+                LabeledContent(t("about.descriptionPrefix"), value: "Rodger")
+                Link(destination: URL(string: "https://github.com/Rodgervvv/OpenMail")!) {
+                    Text(t("about.viewOnGitHub"))
+                }
+            }
+            Section {
+                Text(t("about.descriptionSuffix"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
     }
 }

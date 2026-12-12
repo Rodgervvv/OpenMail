@@ -15,6 +15,8 @@ public final class AppModel {
     public var preferences = AppPreferences()
     public var aiConfig = AIProviderConfig.openAIDefault
     public var hasAIKey = false
+    /// Interface language preference, mirrored so views re-render on change.
+    public var uiLanguage: UiLanguage = .system
     public var usage: MailStore.AiUsage?
 
     // Selection & filtering
@@ -50,6 +52,9 @@ public final class AppModel {
         do {
             try store.ensureSchema()
             accounts = try store.accounts()
+            // Language is resolved before anything renders.
+            uiLanguage = store.preferences().uiLanguage
+            I18n.setLanguage(uiLanguage)
             categories = try store.categories()
             preferences = store.preferences()
             hasAIKey = KeychainStore.has(account: KeychainStore.aiAPIKeyAccount)
@@ -274,6 +279,19 @@ public final class AppModel {
     }
 
     // MARK: - AI
+
+    public func setLanguage(_ preference: UiLanguage) {
+        uiLanguage = preference
+        I18n.setLanguage(preference)
+        var next = preferences
+        next.uiLanguage = preference
+        save(preferences: next)
+    }
+
+    public func clearAIKey() {
+        KeychainStore.delete(account: KeychainStore.aiAPIKeyAccount)
+        hasAIKey = false
+    }
 
     public func saveAI(config: AIProviderConfig, apiKey: String?) {
         aiConfig = config

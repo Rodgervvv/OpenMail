@@ -20,7 +20,7 @@ public struct ReaderView: View {
                         header(message)
                         Divider()
                         if model.isLoadingBody {
-                            ProgressView("Loading message…")
+                            ProgressView(t("common.loading"))
                         } else if let body = model.body(for: message) {
                             if let html = body.html {
                                 EmailBodyView(html: html, text: nil,
@@ -32,7 +32,7 @@ public struct ReaderView: View {
                                     .textSelection(.enabled)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             } else {
-                                Text("This message has no readable content.")
+                                Text(t("inbox.noContent"))
                                     .foregroundStyle(.secondary)
                             }
                         } else {
@@ -41,7 +41,7 @@ public struct ReaderView: View {
                         }
                         if let summary {
                             VStack(alignment: .leading, spacing: 6) {
-                                Label("AI 总结", systemImage: "sparkles")
+                                Label(t("inbox.threadSummaryTitle"), systemImage: "sparkles")
                                     .font(.system(size: 11, weight: .medium))
                                     .foregroundStyle(Theme.secondary)
                                 Text(summary)
@@ -61,20 +61,20 @@ public struct ReaderView: View {
                         Button { model.markSeen(message, seen: !message.seen) } label: {
                             Image(systemName: message.seen ? "envelope" : "envelope.open")
                         }
-                        .help("切换已读状态")
+                        .help(t("inbox.markAsRead"))
                         Button { model.toggleFlag(message) } label: {
                             Image(systemName: message.flagged ? "flag.fill" : "flag")
                         }
-                        .help("旗标")
+                        .help(t("inbox.markImportant"))
                         Button { showingReply = true } label: {
                             Image(systemName: "arrowshape.turn.up.left")
                         }
-                        .help("回复")
+                        .help(t("inbox.reply"))
                         Button { Task { await runSummary(message) } } label: {
                             if summarizing { ProgressView().controlSize(.small) }
                             else { Image(systemName: "sparkles") }
                         }
-                        .help("AI 总结")
+                        .help(t("inbox.summarizeThread"))
                         .disabled(!model.hasAIKey || summarizing)
                     }
                 }
@@ -83,8 +83,8 @@ public struct ReaderView: View {
                         .environment(model)
                 }
             } else {
-                ContentUnavailableView("No message selected", systemImage: "envelope",
-                                       description: Text("Choose a message from the list."))
+                ContentUnavailableView(t("inbox.noSelection"), systemImage: "envelope",
+                                       description: Text(t("inbox.noSelectionHint")))
             }
         }
     }
@@ -129,14 +129,14 @@ public struct ReaderView: View {
                         .foregroundStyle(Color(hex: category.colorHex))
                 }
                 if message.aiPriority == .high {
-                    Label("重要", systemImage: "flame.fill")
+                    Label(t("inbox.important"), systemImage: "flame.fill")
                         .font(.system(size: 10.5, weight: .medium))
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(.orange.opacity(0.14), in: Capsule())
                         .foregroundStyle(.orange)
                 }
                 if message.aiNeedsReply {
-                    Label("待回复", systemImage: "arrowshape.turn.up.left.fill")
+                    Label(t("inbox.needsReply"), systemImage: "arrowshape.turn.up.left.fill")
                         .font(.system(size: 10.5, weight: .medium))
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(.blue.opacity(0.14), in: Capsule())
