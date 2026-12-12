@@ -6,9 +6,6 @@ import WebKit
 
 public struct ReaderView: View {
     @Environment(AppModel.self) private var model
-    @State private var summary: String?
-    @State private var summarizing = false
-    @State private var showingReply = false
 
     public init() {}
 
@@ -39,7 +36,7 @@ public struct ReaderView: View {
                             Text(message.snippet ?? "Select the message to load its content.")
                                 .foregroundStyle(.secondary)
                         }
-                        if let summary {
+                        if let summary = model.threadSummary {
                             VStack(alignment: .leading, spacing: 6) {
                                 Label(t("inbox.threadSummaryTitle"), systemImage: "sparkles")
                                     .font(.system(size: 11, weight: .medium))
@@ -56,32 +53,8 @@ public struct ReaderView: View {
                     .frame(maxWidth: 820, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .center)
                 }
-                .toolbar {
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        Button { model.markSeen(message, seen: !message.seen) } label: {
-                            Image(systemName: message.seen ? "envelope" : "envelope.open")
-                        }
-                        .help(t("inbox.markAsRead"))
-                        Button { model.toggleFlag(message) } label: {
-                            Image(systemName: message.flagged ? "flag.fill" : "flag")
-                        }
-                        .help(t("inbox.markImportant"))
-                        Button { showingReply = true } label: {
-                            Image(systemName: "arrowshape.turn.up.left")
-                        }
-                        .help(t("inbox.reply"))
-                        Button { Task { await runSummary(message) } } label: {
-                            if summarizing { ProgressView().controlSize(.small) }
-                            else { Image(systemName: "sparkles") }
-                        }
-                        .help(t("inbox.summarizeThread"))
-                        .disabled(!model.hasAIKey || summarizing)
-                    }
-                }
-                .sheet(isPresented: $showingReply) {
-                    ComposeView(mode: .reply(message), isPresented: $showingReply)
-                        .environment(model)
-                }
+                // Reply/forward/flag/trash live in the window toolbar so the
+                // whole app shows one action strip, the way Mail does.
             } else {
                 ContentUnavailableView(t("inbox.noSelection"), systemImage: "envelope",
                                        description: Text(t("inbox.noSelectionHint")))
@@ -89,12 +62,8 @@ public struct ReaderView: View {
         }
     }
 
-    private func runSummary(_ message: MailMessage) async {
-        summarizing = true
-        defer { summarizing = false }
-        summary = await model.summarize(message)
-        if summary == nil { summary = "Could not summarize — check the AI settings." }
-    }
+    // Summary rendering lives in `model.threadSummary`, populated by the
+    // window toolbar's summarize action.
 
     @ViewBuilder
     private func header(_ message: MailMessage) -> some View {
