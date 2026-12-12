@@ -82,6 +82,7 @@ public final class Database {
                 category_id TEXT,
                 ai_summary TEXT,
                 ai_priority TEXT,
+                ai_needs_reply INTEGER NOT NULL DEFAULT 0,
                 html_body TEXT,
                 text_body TEXT,
                 has_attachments INTEGER NOT NULL DEFAULT 0,

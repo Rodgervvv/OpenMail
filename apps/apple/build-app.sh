@@ -47,8 +47,25 @@ cat > "$BUNDLE/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-echo "==> signing (ad-hoc)"
-codesign --force --deep --sign - "$BUNDLE" >/dev/null 2>&1 || true
+# A stable signing identity matters: an ad-hoc signature changes with every
+# rebuild, so macOS treats the new binary as a different app and the keychain
+# prompts again on each launch. The Apple Development certificate is stable
+# per machine, which is what a local build needs.
+IDENTITY="${OPENMAIL_SIGN_IDENTITY:-}"
+if [[ -z "$IDENTITY" ]]; then
+    IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
+        | grep -m1 "Apple Development" | sed 's/.*"\(.*\)"/\1/')"
+fi
+
+if [[ -n "$IDENTITY" ]]; then
+    echo "==> signing as: $IDENTITY"
+    codesign --force --deep --sign "$IDENTITY" --options runtime "$BUNDLE" 2>/dev/null \
+      || codesign --force --deep --sign "$IDENTITY" "$BUNDLE" 2>/dev/null \
+      || { echo "    signing failed, falling back to ad-hoc"; codesign --force --deep --sign - "$BUNDLE"; }
+else
+    echo "==> signing (ad-hoc; no Apple Development identity found)"
+    codesign --force --deep --sign - "$BUNDLE"
+fi
 codesign --verify --deep --strict "$BUNDLE" && echo "    signature ok"
 
 echo

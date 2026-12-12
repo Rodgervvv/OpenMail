@@ -112,7 +112,7 @@ public final class MailStore {
         var sql = """
             SELECT account_id, uid, uid_validity, message_id, subject, from_name, from_address,
                    to_json, cc_json, date, seen, flagged, snippet, category_id, ai_summary,
-                   ai_priority, has_attachments
+                   ai_priority, ai_needs_reply, has_attachments
             FROM messages
             """
         if accountId != nil { sql += " WHERE account_id = ?" }
@@ -147,8 +147,8 @@ public final class MailStore {
         let statement = try database.prepare("""
             INSERT INTO messages (account_id, uid, uid_validity, message_id, subject,
                 from_name, from_address, to_json, cc_json, date, seen, flagged, snippet,
-                category_id, ai_summary, ai_priority, html_body, text_body, has_attachments)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                category_id, ai_summary, ai_priority, ai_needs_reply, html_body, text_body, has_attachments)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(account_id, uid_validity, uid) DO UPDATE SET
                 message_id=excluded.message_id, subject=excluded.subject,
                 from_name=excluded.from_name, from_address=excluded.from_address,
@@ -173,7 +173,7 @@ public final class MailStore {
                 toJSON ?? "[]", ccJSON ?? "[]",
                 message.date, message.seen, message.flagged, message.snippet,
                 message.categoryId?.uuidString, message.aiSummary, message.aiPriority?.rawValue,
-                message.htmlBody, message.textBody, message.hasAttachments
+                message.aiNeedsReply, message.htmlBody, message.textBody, message.hasAttachments
             ])
             guard sqlite3_step(statement) == SQLITE_DONE else {
                 throw Database.Failure.statement(String(cString: sqlite3_errmsg(database.handleForError)))
@@ -197,17 +197,32 @@ public final class MailStore {
     }
 
     public func setCategory(accountId: UUID, uidValidity: UInt32, uid: UInt32,
-                            categoryId: UUID?, summary: String?, priority: AiPriority?) throws {
+                            categoryId: UUID?, summary: String?, priority: AiPriority?,
+                            needsReply: Bool = false) throws {
         try database.run("""
-            UPDATE messages SET category_id = ?, ai_summary = ?, ai_priority = ?
+            UPDATE messages SET category_id = ?, ai_summary = ?, ai_priority = ?, ai_needs_reply = ?
             WHERE account_id = ? AND uid_validity = ? AND uid = ?
-            """, [categoryId?.uuidString, summary, priority?.rawValue,
+            """, [categoryId?.uuidString, summary, priority?.rawValue, needsReply,
                   accountId.uuidString, Int(uidValidity), Int(uid)])
     }
 
     public func deleteMessage(accountId: UUID, uidValidity: UInt32, uid: UInt32) throws {
         try database.run("DELETE FROM messages WHERE account_id = ? AND uid_validity = ? AND uid = ?",
                          [accountId.uuidString, Int(uidValidity), Int(uid)])
+    }
+
+    /// Additive migration for databases created before the reply verdict existed.
+    public func ensureSchema() throws {
+        let columns = (try? database.prepare("PRAGMA table_info(messages)"))
+            .map { statement -> Set<String> in
+                var names = Set<String>()
+                while database.step(statement) { if let name = database.string(statement, 1) { names.insert(name) } }
+                sqlite3_finalize(statement)
+                return names
+            } ?? []
+        if !columns.isEmpty, !columns.contains("ai_needs_reply") {
+            try database.run("ALTER TABLE messages ADD COLUMN ai_needs_reply INTEGER NOT NULL DEFAULT 0")
+        }
     }
 
     private func message(from statement: OpaquePointer) -> MailMessage {
@@ -234,7 +249,8 @@ public final class MailStore {
             categoryId: database.string(statement, 13).flatMap(UUID.init(uuidString:)),
             aiSummary: database.string(statement, 14),
             aiPriority: database.string(statement, 15).flatMap(AiPriority.init(rawValue:)),
-            hasAttachments: database.int(statement, 16) != 0
+            aiNeedsReply: database.int(statement, 16) != 0,
+            hasAttachments: database.int(statement, 17) != 0
         )
     }
 

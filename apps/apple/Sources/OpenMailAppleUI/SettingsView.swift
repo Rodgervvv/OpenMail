@@ -34,7 +34,7 @@ public struct SettingsView: View {
             SyncSettings().tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
                 .tag(Tab.sync)
         }
-        .frame(width: 640, height: 520)
+        .frame(width: 680, height: 560)
     }
 }
 
@@ -171,12 +171,12 @@ struct AddAccountSheet: View {
                 Button("Add account") {
                     Task { await save() }
                 }
-                .buttonStyle(.borderedProminent)
+                .glassPrimaryAction()
                 .disabled(saving || email.isEmpty || imapHost.isEmpty || smtpHost.isEmpty || password.isEmpty)
             }
             .padding(12)
         }
-        .frame(width: 560, height: 620)
+        .frame(width: 580, height: 640)
         .onAppear { apply(preset: provider) }
     }
 
@@ -303,11 +303,11 @@ struct CategoryEditor: View {
                     model.saveCategory(category)
                     isPresented = false
                 }
-                .buttonStyle(.borderedProminent)
+                .glassPrimaryAction()
                 .disabled(category.name.isEmpty)
             }.padding(12)
         }
-        .frame(width: 480, height: 420)
+        .frame(width: 500, height: 440)
     }
 }
 
