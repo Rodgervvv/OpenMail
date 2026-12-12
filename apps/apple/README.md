@@ -1,51 +1,74 @@
 # apps/apple — the Apple-native line
 
-Swift app for macOS (now) and iOS/iPadOS (planned). Separate from the Electron
-app in `apps/desktop` so it can use real AppKit/SwiftUI without carrying the
+A working SwiftUI/AppKit mail client for macOS. Separate from the Electron app
+in `apps/desktop` so it can use real system frameworks without carrying the
 web stack.
 
-## Status
+## What works today
 
-P0 — skeleton plus the migration spike. Nothing user-facing ships from here
-yet; the Electron app is still the shipping product.
+- **IMAP sync** over TLS: connect, select INBOX, incremental UID search/fetch,
+  flags, bodies loaded on open. Written in `Sources/OpenMailApple/IMAP/`.
+- **MIME**: header unfolding, RFC 2047 encoded subjects (Chinese and others),
+  address lists, multipart bodies, quoted-printable/base64.
+- **Local storage**: SQLite with accounts, categories, messages, sync state,
+  preferences, AI usage. Secrets in the login keychain.
+- **Reading**: three-pane window, message list with unread/flag state and
+  decoded snippets, HTML reader (remote images blocked by default), animated
+  selection.
+- **Composing**: SMTP over implicit TLS with AUTH PLAIN, reply/forward
+  prefill, RFC-correct encoded subjects, ⌘↩ to send.
+- **Categories & AI**: describe a category in plain language; a configured
+  provider tags incoming mail and writes one-line summaries. OpenAI-compatible,
+  Anthropic and Google all work — nothing is hardcoded.
+- **Settings**: accounts with provider presets and a connection test,
+  categories, AI provider, sync interval.
+- **Migration**: can read credentials the Electron build encrypted with
+  `safeStorage` (see `Docs/P0-verification.md`).
 
-What exists:
+## Not yet
 
-- `Sources/OpenMailApple/Migration/SafeStorageDecryptor.swift` — reads
-  credentials written by the Electron build (keychain + Chromium `v10`),
-  verified in `Docs/P0-verification.md`.
-- `Sources/OpenMailAppleSync/` — placeholder for the device-sync port; must
-  stay `OMSYNC1`-compatible with `apps/desktop/src/main/device-sync/`.
-- Tests covering the decryptor.
+- iOS/iPadOS target.
+- Exchange/EWS, CalDAV, threaded conversations, signatures.
+- Device sync on the `OMSYNC1` envelope (placeholder in `OpenMailAppleSync`).
+- Developer ID signing and notarization.
 
-## Build
+## Build and install
 
 ```bash
-swift build          # from this directory
-swift test           # keychain-dependent tests skip on machines without Electron data
+./build-app.sh            # release build, ad-hoc sign, install to /Applications
+./build-app.sh --no-install
 ```
 
 Or from the repo root: `npm run apple:build` / `npm run apple:test`.
 
-## Plan
+The installer replaces `/Applications/OpenMail.app`. Note the bundle id is
+`com.rodgervvv.openmail.native`, separate from the Electron build
+(`com.rodgervvv.openmail`), so their data directories do not collide.
 
-The full native rewrite plan (framework choices, feature-by-feature mapping,
-phases P0–P6, risks) lives in the design discussion; the verified risk
-assessment is in [`Docs/P0-verification.md`](Docs/P0-verification.md). Key
-decisions already made:
+## Test
 
-- SwiftUI + AppKit for UI, GRDB for storage, mailcore2 (or an equivalent
-  ObjC++ bridge) for IMAP/SMTP/MIME.
-- Keychain for secrets; No self-rolled crypto beyond the sync envelope.
-- Foundation Models where available, with the configurable remote provider kept
-  as the fallback — the project still never hardcodes an AI vendor.
-- iCloud/CloudKit as the Apple-ecosystem sync default; the existing WebDAV /
-  local-folder transports stay as cross-device options.
+```bash
+swift test
+```
+
+`Tools/mock-imap.mjs` is a small in-memory IMAP server (plain TCP, port 1993).
+Start it with `node Tools/mock-imap.mjs` and the integration test exercises the
+real client against it; without it that test skips.
+
+## Layout
+
+```
+Sources/OpenMailApple/        domain, storage, IMAP, SMTP, AI, migration
+Sources/OpenMailAppleSync/    sync port (OMSYNC1-compatible placeholder)
+Sources/OpenMailAppleUI/      SwiftUI views and the app model
+Sources/OpenMailApp/          @main entry, menus
+Resources/AppIcon.icns
+Tools/mock-imap.mjs
+Docs/P0-verification.md
+```
 
 ## Rules that carry over
 
-The Electron app's conventions still apply here in spirit:
-
 - Never hardcode an AI provider.
-- Credentials always encrypted at rest (Keychain here).
+- Credentials always in the Keychain, never in a file.
 - No OAuth/Google-Cloud integration; IMAP with app-specific passwords.
