@@ -46,7 +46,10 @@ jobs:
       - run: npm run build
 
   apple:
-    runs-on: macos-15
+    # The UI layer uses Liquid Glass (macOS 26 SDK APIs) behind #available.
+    # #available only guards the runtime; the SDK must still declare the
+    # symbols, so the runner needs an Xcode 26+ toolchain.
+    runs-on: macos-26
     defaults:
       run:
         working-directory: apps/apple
