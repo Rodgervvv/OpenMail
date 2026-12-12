@@ -56,33 +56,35 @@ public struct SidebarView: View {
         VStack(spacing: 0) {
             // Top actions: compose + fetch, matching the web build's header.
             VStack(spacing: 6) {
-                Button {
-                    showingCompose = true
-                } label: {
-                    Label("写新邮件", systemImage: "square.and.pencil")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .glassSecondaryAction()
-                .controlSize(.large)
-                .disabled(model.accounts.isEmpty)
-
-                Button {
-                    Task { await model.syncNow() }
-                } label: {
-                    HStack(spacing: 6) {
-                        if model.isSyncing {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                        Text(model.isSyncing ? "正在收取…" : "收取新邮件")
-                        Spacer()
+                HStack(spacing: 8) {
+                    Button {
+                        showingCompose = true
+                    } label: {
+                        Label("写新邮件", systemImage: "square.and.pencil")
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .glassSecondaryAction()
+                    .controlSize(.large)
+                    .disabled(model.accounts.isEmpty)
+
+                    Button {
+                        Task { await model.syncNow() }
+                    } label: {
+                        ZStack {
+                            if model.isSyncing {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                            }
+                        }
+                        .frame(width: 32, height: 32)
+                        .contentShape(Circle())
+                    }
+                    .glassSecondaryAction()
+                    .buttonBorderShape(.circle)
+                    .help(model.isSyncing ? "正在收取…" : "收取新邮件")
+                    .disabled(model.isSyncing || model.accounts.isEmpty)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.secondary)
-                .padding(.horizontal, 8)
-                .disabled(model.isSyncing || model.accounts.isEmpty)
             }
             .padding(.horizontal, 10)
             .padding(.top, 6)
