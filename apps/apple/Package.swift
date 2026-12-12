@@ -15,15 +15,25 @@ let package = Package(
             name: "OpenMailApple",
             path: "Sources/OpenMailApple",
             linkerSettings: [
-                .linkedFramework("Security")
-                // CommonCrypto is a module on macOS, not a linkable framework;
-                // importing it is enough.
+                .linkedFramework("Security"),
+                .linkedFramework("Network"),
+                .linkedLibrary("sqlite3")
             ]
         ),
         .target(
             name: "OpenMailAppleSync",
             dependencies: ["OpenMailApple"],
             path: "Sources/OpenMailAppleSync"
+        ),
+        .target(
+            name: "OpenMailAppleUI",
+            dependencies: ["OpenMailApple"],
+            path: "Sources/OpenMailAppleUI"
+        ),
+        .executableTarget(
+            name: "OpenMailApp",
+            dependencies: ["OpenMailApple", "OpenMailAppleUI"],
+            path: "Sources/OpenMailApp"
         ),
         .testTarget(
             name: "OpenMailAppleTests",
