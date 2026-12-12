@@ -95,6 +95,8 @@ public struct MailMessage: Identifiable, Hashable, Sendable {
     public var categoryId: UUID?
     public var aiSummary: String?
     public var aiPriority: AiPriority?
+    /// Set when the AI judge thinks the message expects a reply.
+    public var aiNeedsReply: Bool
     /// Full body, loaded lazily on open rather than for the whole list.
     public var htmlBody: String?
     public var textBody: String?
@@ -116,6 +118,7 @@ public struct MailMessage: Identifiable, Hashable, Sendable {
         categoryId: UUID? = nil,
         aiSummary: String? = nil,
         aiPriority: AiPriority? = nil,
+        aiNeedsReply: Bool = false,
         htmlBody: String? = nil,
         textBody: String? = nil,
         hasAttachments: Bool = false
@@ -135,6 +138,7 @@ public struct MailMessage: Identifiable, Hashable, Sendable {
         self.categoryId = categoryId
         self.aiSummary = aiSummary
         self.aiPriority = aiPriority
+        self.aiNeedsReply = aiNeedsReply
         self.htmlBody = htmlBody
         self.textBody = textBody
         self.hasAttachments = hasAttachments

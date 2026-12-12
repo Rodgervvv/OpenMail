@@ -32,11 +32,10 @@ public struct ComposeView: View {
     public var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(title).font(.headline)
+                Text(title).font(.system(size: 14, weight: .semibold))
                 Spacer()
-                Button("Close") { isPresented = false }
             }
-            .padding(12)
+            .padding(.horizontal, 16).padding(.vertical, 12)
             Divider()
 
             Form {
@@ -79,21 +78,28 @@ public struct ComposeView: View {
             .formStyle(.grouped)
 
             Divider()
-            HStack {
+            HStack(spacing: 10) {
+                Text("⌘↩ 发送")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.tertiary)
                 Spacer()
+                Button("取消") { isPresented = false }
+                    .keyboardShortcut(.cancelAction)
                 Button {
                     Task { await send() }
                 } label: {
                     if sending { ProgressView().controlSize(.small) }
-                    else { Label("Send", systemImage: "paperplane.fill") }
+                    else { Label("发送", systemImage: "paperplane.fill") }
                 }
-                .buttonStyle(.borderedProminent)
+                .glassPrimaryAction()
+                .controlSize(.large)
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(sending || to.isEmpty || messageText.isEmpty)
             }
-            .padding(12)
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .background(.bar)
         }
-        .frame(width: 640, height: 560)
+        .frame(width: 660, height: 580)
         .onAppear(perform: prepare)
     }
 
