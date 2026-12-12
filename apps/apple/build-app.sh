@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Builds OpenMail.app from the Swift package and installs it in /Applications.
+#
+#   ./build-app.sh              # build + install
+#   ./build-app.sh --no-install # build into .build/bundle only
+#
+# The bundle is ad-hoc signed so macOS will launch it locally. This is the
+# development bundle; a Developer ID signature and notarization are needed
+# before distributing it.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$ROOT"
+
+echo "==> compiling (release)"
+swift build -c release
+
+BIN=".build/release/OpenMailApp"
+BUNDLE=".build/bundle/OpenMail.app"
+
+echo "==> assembling bundle"
+rm -rf "$BUNDLE"
+mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
+cp "$BIN" "$BUNDLE/Contents/MacOS/OpenMail"
+chmod +x "$BUNDLE/Contents/MacOS/OpenMail"
+cp Resources/AppIcon.icns "$BUNDLE/Contents/Resources/AppIcon.icns" 2>/dev/null || true
+
+cat > "$BUNDLE/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>              <string>OpenMail</string>
+    <key>CFBundleDisplayName</key>       <string>OpenMail</string>
+    <key>CFBundleIdentifier</key>        <string>com.rodgervvv.openmail.native</string>
+    <key>CFBundleExecutable</key>        <string>OpenMail</string>
+    <key>CFBundleIconFile</key>          <string>AppIcon</string>
+    <key>CFBundlePackageType</key>       <string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>2.0.0</string>
+    <key>CFBundleVersion</key>           <string>1</string>
+    <key>LSMinimumSystemVersion</key>    <string>15.0</string>
+    <key>NSHighResolutionCapable</key>   <true/>
+    <key>NSPrincipalClass</key>          <string>NSApplication</string>
+    <key>NSHumanReadableCopyright</key>  <string>MIT licensed. Derived from mail-samurai by Nicolás López.</string>
+    <key>NSContactsUsageDescription</key><string>OpenMail uses your Contacts to autocomplete recipients.</string>
+</dict>
+</plist>
+PLIST
+
+echo "==> signing (ad-hoc)"
+codesign --force --deep --sign - "$BUNDLE" >/dev/null 2>&1 || true
+codesign --verify --deep --strict "$BUNDLE" && echo "    signature ok"
+
+echo
+echo "bundle: $BUNDLE"
+
+if [[ "${1:-}" != "--no-install" ]]; then
+    echo "==> installing to /Applications"
+    if pgrep -f "/Applications/OpenMail.app/Contents/MacOS/OpenMail" >/dev/null 2>&1; then
+        osascript -e 'tell application "OpenMail" to quit' >/dev/null 2>&1 || pkill -f "/Applications/OpenMail.app/Contents/MacOS/OpenMail" || true
+        sleep 1
+    fi
+    rm -rf "/Applications/OpenMail.app"
+    ditto "$BUNDLE" "/Applications/OpenMail.app"
+    echo "    installed: /Applications/OpenMail.app"
+fi
