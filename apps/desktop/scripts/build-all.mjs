@@ -37,10 +37,14 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
+// This app lives in apps/desktop; its build inputs are relative to that dir,
+// but release credentials stay at the repository root so one file serves every
+// product in the monorepo.
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const REPO_ROOT = resolve(ROOT, '..', '..')
 const OUT_DIR = join(ROOT, 'release')
 const CONTACTS_DIR = join(ROOT, 'native/mac-contacts-native')
-const SIGNING_ENV = join(ROOT, '.signing/release.env')
+const SIGNING_ENV = join(REPO_ROOT, '.signing/release.env')
 
 const MAC_TARGETS = ['dmg', 'zip']
 const WIN_TARGETS = ['nsis']

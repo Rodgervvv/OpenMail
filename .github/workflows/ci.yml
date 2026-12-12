@@ -10,14 +10,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  desktop:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
       # Skip install scripts: lint/typecheck/build never load the native
       # modules, and skipping them avoids rebuilding better-sqlite3 for
       # Electron plus the Objective-C++ Contacts add-on (macOS-only) here.
@@ -30,13 +34,23 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: site
+        working-directory: apps/site
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
-          cache-dependency-path: site/package-lock.json
+          cache-dependency-path: apps/site/package-lock.json
       - run: npm ci
       - run: npm run build
+
+  apple:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: apps/apple
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build
+      - run: swift test

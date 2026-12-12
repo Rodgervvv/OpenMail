@@ -4,6 +4,17 @@ The standard process for day-to-day upkeep and releases. Contributor-facing
 rules live in [CONTRIBUTING.md](./CONTRIBUTING.md); this file is for whoever
 has push access.
 
+## The two product lines
+
+| Track | Path | Versioning | Release |
+| --- | --- | --- | --- |
+| Electron app (macOS + Windows) | `apps/desktop` | `apps/desktop/package.json` | `apps/desktop/release.sh` → GitHub release |
+| Apple-native app (macOS, iOS later) | `apps/apple` | `apps/apple/Sources/...` (TBD) | not yet shipping |
+
+The Electron app keeps supporting Windows. The Apple line is a separate
+product that shares the same sync envelope (`OMSYNC1`) so the two can run
+side by side and sync with each other.
+
 ## Branching and commits
 
 - `main` is the only long-lived branch and always builds. No long-lived
@@ -61,15 +72,15 @@ Prerequisites, one time:
 Then, from a clean `main`:
 
 ```bash
-./release.sh 2.1.0
+apps/desktop/release.sh 2.1.0
 ```
 
 What it does:
 
 1. Refuses to run off-`main`, with a dirty worktree, with an existing tag, or
    without signing credentials.
-2. Bumps `package.json` + `package-lock.json`, creates the release commit and
-   the annotated `v<version>` tag, pushes both.
+2. Bumps `apps/desktop/package.json` + `package-lock.json`, creates the release
+   commit and the annotated `v<version>` tag, pushes both.
 3. Builds through `scripts/build-all.mjs --publish`: macOS arm64 + x64
    `.dmg`/`.zip` (Developer ID signed and notarized when credentials exist),
    one universal Windows NSIS installer (x64 + ARM64), then verifies signatures
@@ -93,19 +104,19 @@ template in the release body for what users must do on first launch.
 
 | Concern | File(s) |
 | --- | --- |
-| Packaging pipeline | `scripts/build-all.mjs`, `scripts/before-build.cjs` |
-| electron-builder config | `electron-builder.yml` |
-| Signing / notarization | `.signing/release.env` (never committed), `build/entitlements.mac.plist` |
-| Update channel | `publish` block in `electron-builder.yml`, `dev-app-update.yml` |
-| Auto-update logic | `src/main/auto-updater.ts` |
-| App identity / metadata | `package.json` (`author`, `repository`), `build/zh-Hans.lproj/` |
-| Icon pipeline | `build/icon-src/icon.html` + `render.mjs` → `icon-1024.png`; sized PNGs (`sips`) → `makeico.mjs` packs `build/icon.ico`; `iconutil` packs `build/icon.icns` |
-| Landing page | `site/` (deployed by `.github/workflows/site.yml`) |
+| Packaging pipeline | `apps/desktop/scripts/build-all.mjs`, `apps/desktop/scripts/before-build.cjs` |
+| electron-builder config | `apps/desktop/electron-builder.yml` |
+| Signing / notarization | `.signing/release.env` (never committed), `apps/desktop/build/entitlements.mac.plist` |
+| Update channel | `publish` block in `apps/desktop/electron-builder.yml`, `apps/desktop/dev-app-update.yml` |
+| Auto-update logic | `apps/desktop/src/main/auto-updater.ts` |
+| App identity / metadata | `apps/desktop/package.json` (`author`, `repository`), `build/zh-Hans.lproj/` |
+| Icon pipeline | `apps/desktop/build/icon-src/icon.html` + `render.mjs` → `icon-1024.png`; sized PNGs (`sips`) → `makeico.mjs` packs `build/icon.ico`; `iconutil` packs `apps/desktop/build/icon.icns` |
+| Landing page | `apps/site/` (deployed by `.github/workflows/site.yml`) |
 
 ## Data and migration policy
 
 - Message cache: `cache.sqlite` in `userData`. Schema changes go through the
-  additive `migrate()` in `src/main/db.ts`; never destroy user tables.
+  additive `migrate()` in `apps/desktop/src/main/db.ts`; never destroy user tables.
 - Settings: `settings.json` in `userData`, read tolerantly (unknown keys are
   ignored, missing keys fall back to defaults).
 - Credentials: always `safeStorage`-encrypted; if the OS keychain is

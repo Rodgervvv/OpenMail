@@ -1,52 +1,66 @@
-# OpenMail
+# OpenMail monorepo
 
-An open-source email client for macOS and Windows that connects to any IMAP account and uses AI to categorize every message the moment it arrives.
+OpenMail ships on two tracks from one repository.
 
-**[GitHub](https://github.com/Rodgervvv/OpenMail)** · **[Download](https://github.com/Rodgervvv/OpenMail/releases/latest)** — macOS (Apple Silicon + Intel) and Windows (x64 + ARM64)
+| Path | What it is | Status |
+| --- | --- | --- |
+| `apps/desktop/` | Electron + React app for macOS **and Windows** | shipping, actively maintained |
+| `apps/site/` | Next.js landing page, deployed to GitHub Pages | shipping |
+| `apps/apple/` | Swift native app for the **Apple ecosystem** (macOS now, iOS/iPadOS planned) | in development |
 
-## Highlights
+The Windows build continues; it is not being retired. The Apple line is
+separate so the two platforms can diverge in UI and system integration without
+dragging each other along.
 
-- **AI categorization** — describe each category in plain English, an LLM tags every incoming message
-- **Any IMAP account** — Gmail, iCloud, Fastmail, self-hosted; no OAuth apps, no API quotas
-- **Bring your own model** — Anthropic, OpenAI or Google; paste an API key, swap anytime
-- **Local-first** — messages and credentials live in a local SQLite database; API keys are encrypted with the OS keychain
+## Why two lines
 
-## Stack
+The Electron app gives one codebase on two platforms, which is why it exists.
+The Apple line trades that for native SwiftUI/AppKit: real menus, Quick Look,
+App Intents, Share sheets, notifications, Handoff — things an Electron shell
+cannot produce convincingly. Keeping them in one repo shares the domain
+knowledge (protocols, AI prompts, sync format) while letting each be built the
+right way.
 
-Electron + `electron-vite` + React 19 + TypeScript · shadcn/ui + Tailwind v4 · Biome · `imapflow` + `mailparser` · Vercel AI SDK.
+**Constraint that binds them:** the device-sync envelope (`OMSYNC1`, see
+`apps/desktop/src/main/device-sync/`) stays byte-compatible, so a Mac on the
+native build keeps syncing with a desktop still on the Electron build.
 
-## Development
+## Layout
 
-```bash
-npm install
-npm run dev
+```
+apps/
+  desktop/            Electron app
+    src/main/         Main process (IMAP, SQLite, AI, sync)
+    src/preload/      Context bridge
+    src/renderer/     React UI
+    src/shared/       Shared types + i18n
+    native/           mac-contacts-native (Objective-C++ Contacts bridge)
+    agent/            Playwright-driven control server
+    scripts/          build-all.mjs, before-build.cjs
+    build/            icons, entitlements, localized InfoPlist strings
+  site/               Next.js landing page
+  apple/              Swift package (macOS + iOS)
+    Sources/OpenMailApple/       Migration, domain core
+    Sources/OpenMailAppleSync/   Sync transport port (envelope-compatible)
+    Tests/                       XCTest
+    Docs/                        design + verification notes
+.github/workflows/    CI (desktop checks, site build, swift build/test)
+.signing/             release credentials (git-ignored; template committed)
 ```
 
-Other scripts:
+## Common commands
+
+From the repository root:
 
 ```bash
-npm run lint         # Biome check
-npm run typecheck    # tsc --noEmit
-npm run build        # typecheck + electron-vite build
-npm run dist         # installers for macOS (arm64 + x64) and Windows (x64 + arm64)
-npm run dist:mac     # macOS only
-npm run dist:win     # Windows only (cross-built from macOS)
+npm run dev          # Electron dev server
+npm run dist         # macOS + Windows installers (apps/desktop)
+npm run lint         # Biome over the desktop app
+npm run typecheck    # tsc, both projects
+npm run site:dev     # landing page dev server
+npm run apple:build  # swift build
+npm run apple:test   # swift test
 ```
 
-Signed, notarized installers come from a Developer ID certificate and Apple
-notarization credentials in `.signing/release.env` (template:
-`.signing/release.env.example`). Without it `npm run dist` still builds every
-installer, with ad-hoc Mac signatures and an unsigned Windows installer.
-
-## Contributing
-
-Bug reports and pull requests are welcome. Start with
-[CONTRIBUTING.md](./CONTRIBUTING.md); maintainers follow
-[MAINTAINING.md](./MAINTAINING.md). Security issues must be reported
-privately — see [SECURITY.md](./SECURITY.md).
-
-## License
-
-MIT — see [LICENSE](./LICENSE). OpenMail is derived from the original
-mail-samurai project by Nicolás López; that copyright notice is preserved as
-the MIT license requires.
+The detailed app docs live in [`apps/desktop/CLAUDE.md`](apps/desktop/CLAUDE.md);
+the Apple line has its own [`apps/apple/README.md`](apps/apple/README.md).
