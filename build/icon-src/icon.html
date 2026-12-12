@@ -13,50 +13,51 @@
     <svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <!-- macOS Big Sur grid: 824×824 squircle centered on a 1024 canvas -->
+        <!-- Neutral graphite: no hue, matches the app's monochrome chrome -->
         <linearGradient id="bg" x1="0" y1="0" x2="0.15" y2="1">
-          <stop offset="0%" stop-color="#7A7CF6" />
-          <stop offset="38%" stop-color="#5455CC" />
-          <stop offset="78%" stop-color="#34348F" />
-          <stop offset="100%" stop-color="#232364" />
+          <stop offset="0%" stop-color="#9C9CA0" />
+          <stop offset="38%" stop-color="#717277" />
+          <stop offset="78%" stop-color="#4A4B4F" />
+          <stop offset="100%" stop-color="#3A3B40" />
         </linearGradient>
         <radialGradient id="bgSheen" cx="0.5" cy="0.08" r="0.62">
-          <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22" />
+          <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.20" />
           <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.05" />
           <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
         </radialGradient>
         <linearGradient id="bgFloor" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#000000" stop-opacity="0" />
-          <stop offset="100%" stop-color="#0B0A2A" stop-opacity="0.32" />
+          <stop offset="100%" stop-color="#141416" stop-opacity="0.34" />
         </linearGradient>
 
         <!-- Envelope back wall, seen through the open mouth -->
         <linearGradient id="back" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#AFC4DF" />
-          <stop offset="100%" stop-color="#D5E1F2" />
+          <stop offset="0%" stop-color="#B4B6BA" />
+          <stop offset="100%" stop-color="#DADBDE" />
         </linearGradient>
         <linearGradient id="mouthShade" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#12103F" stop-opacity="0.60" />
-          <stop offset="55%" stop-color="#12103F" stop-opacity="0.30" />
-          <stop offset="100%" stop-color="#161452" stop-opacity="0.44" />
+          <stop offset="0%" stop-color="#0C0D0E" stop-opacity="0.62" />
+          <stop offset="55%" stop-color="#0C0D0E" stop-opacity="0.30" />
+          <stop offset="100%" stop-color="#121314" stop-opacity="0.46" />
         </linearGradient>
-        <linearGradient id="mouthWarm" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#FFCA83" stop-opacity="0" />
-          <stop offset="55%" stop-color="#FFCE8C" stop-opacity="0.10" />
-          <stop offset="100%" stop-color="#FFC271" stop-opacity="0.46" />
+        <linearGradient id="mouthLight" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0" />
+          <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.08" />
+          <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.34" />
         </linearGradient>
 
-        <!-- Letter: warm lit paper -->
+        <!-- Letter: neutral white paper -->
         <linearGradient id="letter" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#FFFCF4" />
+          <stop offset="0%" stop-color="#FDFDFD" />
           <stop offset="55%" stop-color="#FFFFFF" />
-          <stop offset="100%" stop-color="#F0F4FA" />
+          <stop offset="100%" stop-color="#EFF0F2" />
         </linearGradient>
 
-        <!-- Envelope front panel: icy white -->
+        <!-- Envelope front panel: off-white -->
         <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#FFFFFF" />
-          <stop offset="50%" stop-color="#F1F6FD" />
-          <stop offset="100%" stop-color="#CBD9EE" />
+          <stop offset="50%" stop-color="#F3F4F6" />
+          <stop offset="100%" stop-color="#CFD1D5" />
         </linearGradient>
 
         <filter id="envShadow" x="-30%" y="-30%" width="160%" height="170%">
@@ -97,33 +98,33 @@
             <rect x="252" y="352" width="520" height="384" rx="38" ry="38" fill="url(#back)" />
             <g clip-path="url(#mouthClip)">
               <rect x="252" y="352" width="520" height="170" fill="url(#mouthShade)" />
-              <!-- warm light spilling up from inside the envelope -->
-              <rect x="252" y="352" width="520" height="98" fill="url(#mouthWarm)" />
+              <!-- light spilling up from inside the envelope -->
+              <rect x="252" y="352" width="520" height="98" fill="url(#mouthLight)" />
             </g>
 
             <!-- Letter rising out of the envelope -->
             <g filter="url(#letterShadow)">
               <rect x="292" y="276" width="440" height="400" rx="20" ry="20" fill="url(#letter)" />
             </g>
-            <line x1="328" y1="336" x2="700" y2="336" stroke="#C6D4E7" stroke-opacity="0.62" stroke-width="7" stroke-linecap="round" />
-            <line x1="328" y1="368" x2="600" y2="368" stroke="#C6D4E7" stroke-opacity="0.46" stroke-width="7" stroke-linecap="round" />
+            <line x1="328" y1="336" x2="700" y2="336" stroke="#C7C8CC" stroke-opacity="0.62" stroke-width="7" stroke-linecap="round" />
+            <line x1="328" y1="368" x2="600" y2="368" stroke="#C7C8CC" stroke-opacity="0.46" stroke-width="7" stroke-linecap="round" />
 
             <!-- Front panel, covering the lower part of the letter -->
             <rect x="252" y="428" width="520" height="322" rx="38" ry="38" fill="url(#panel)" />
             <!-- Classic envelope fold: side creases meeting at a point -->
-            <path d="M 252 464 L 512 662 L 772 464" fill="none" stroke="#8FA5C2" stroke-opacity="0.32" stroke-width="3.5" stroke-linejoin="round" />
+            <path d="M 252 464 L 512 662 L 772 464" fill="none" stroke="#9B9DA2" stroke-opacity="0.36" stroke-width="3.5" stroke-linejoin="round" />
             <!-- Top edge of the front panel catching light -->
             <rect x="252" y="428" width="520" height="4.5" rx="2.25" fill="#FFFFFF" />
             <!-- Soft inner shadow under the top edge, where the letter disappears into the envelope -->
-            <rect x="252" y="432.5" width="520" height="26" fill="#7C93B3" fill-opacity="0.10" />
+            <rect x="252" y="432.5" width="520" height="26" fill="#7D7F85" fill-opacity="0.10" />
           </g>
         </g>
       </g>
 
       <!-- Squircle rim: hairline light + soft inner edge -->
-      <rect x="100" y="100" width="824" height="824" rx="185" ry="185" fill="none" stroke="#FFFFFF" stroke-opacity="0.20" stroke-width="2.5" />
-      <rect x="104" y="104" width="816" height="816" rx="181" ry="181" fill="none" stroke="#0A0830" stroke-opacity="0.24" stroke-width="2" />
-      <rect x="106" y="106" width="812" height="812" rx="179" ry="179" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1.5" />
+      <rect x="100" y="100" width="824" height="824" rx="185" ry="185" fill="none" stroke="#FFFFFF" stroke-opacity="0.34" stroke-width="3" />
+      <rect x="104" y="104" width="816" height="816" rx="181" ry="181" fill="none" stroke="#141416" stroke-opacity="0.18" stroke-width="2" />
+      <rect x="106" y="106" width="812" height="812" rx="179" ry="179" fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1.5" />
     </svg>
   </div>
 </body>
