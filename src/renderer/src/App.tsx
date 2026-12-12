@@ -14,7 +14,6 @@ import { SettingsAccountsPage } from '@/pages/settings/accounts'
 import { SettingsAiPage } from '@/pages/settings/ai'
 import { SettingsAppearancePage } from '@/pages/settings/appearance'
 import { SettingsCategoriesPage } from '@/pages/settings/categories'
-import { SettingsCloudPage } from '@/pages/settings/cloud'
 import { SettingsContactsPage } from '@/pages/settings/contacts'
 import { SettingsLayout } from '@/pages/settings/layout'
 import { SettingsSyncPage } from '@/pages/settings/sync'
@@ -121,7 +120,6 @@ function AppShell(): React.JSX.Element {
           <Route path="contacts" element={<SettingsContactsPage />} />
           <Route path="categories" element={<SettingsCategoriesPage />} />
           <Route path="sync" element={<SettingsSyncPage />} />
-          <Route path="cloud" element={<SettingsCloudPage />} />
           <Route path="appearance" element={<SettingsAppearancePage />} />
           <Route path="about" element={<SettingsAboutPage />} />
         </Route>

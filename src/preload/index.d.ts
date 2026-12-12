@@ -3,8 +3,8 @@ import type {
   AccountsApi,
   AiApi,
   AppApi,
-  CloudApi,
   ContactsApi,
+  DeviceSyncApi,
   MessagesApi,
   SettingsApi,
   SyncApi
@@ -20,7 +20,7 @@ declare global {
       sync: SyncApi
       ai: AiApi
       contacts: ContactsApi
-      cloud: CloudApi
+      deviceSync: DeviceSyncApi
       app: AppApi
     }
   }
