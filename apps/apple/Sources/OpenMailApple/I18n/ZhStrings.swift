@@ -587,7 +587,6 @@ public let zhCNStrings: [String: String] = [
   "mail.menu": "邮件",
   "mail.aiMenu": "AI",
   "inbox.noSelection": "未选择邮件",
-  "inbox.noSelectionHint": "从列表中选择一封邮件。",
   "compose.message": "正文",
   "compose.draftReply": "AI 草稿",
   "compose.sendHint": "⌘↩ 发送",

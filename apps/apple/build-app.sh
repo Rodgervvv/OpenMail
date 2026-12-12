@@ -23,6 +23,20 @@ rm -rf "$BUNDLE"
 mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 cp "$BIN" "$BUNDLE/Contents/MacOS/OpenMail"
 chmod +x "$BUNDLE/Contents/MacOS/OpenMail"
+
+# SwiftPM stamps LC_BUILD_VERSION with the *deployment target* (15.0) instead
+# of the SDK actually used, and AppKit keys the Liquid Glass appearance off
+# that value — the app would otherwise render with the pre-Tahoe look
+# (flat toolbar icons instead of the native glass capsules).
+SDK_VERSION="$(xcrun --show-sdk-version 2>/dev/null || true)"
+if [[ -n "$SDK_VERSION" ]] && command -v vtool >/dev/null; then
+    vtool -set-build-version macos 15.0 "$SDK_VERSION" -replace \
+        -output "$BUNDLE/Contents/MacOS/OpenMail.patched" \
+        "$BUNDLE/Contents/MacOS/OpenMail" 2>/dev/null \
+      && mv "$BUNDLE/Contents/MacOS/OpenMail.patched" "$BUNDLE/Contents/MacOS/OpenMail" \
+      && echo "    linked-SDK stamp: $SDK_VERSION"
+fi
+
 cp Resources/AppIcon.icns "$BUNDLE/Contents/Resources/AppIcon.icns" 2>/dev/null || true
 
 cat > "$BUNDLE/Contents/Info.plist" <<'PLIST'

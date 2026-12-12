@@ -56,8 +56,12 @@ public struct ReaderView: View {
                 // Reply/forward/flag/trash live in the window toolbar so the
                 // whole app shows one action strip, the way Mail does.
             } else {
-                ContentUnavailableView(t("inbox.noSelection"), systemImage: "envelope",
-                                       description: Text(t("inbox.noSelectionHint")))
+                // Mail shows one quiet line here, not an illustrated
+                // placeholder.
+                Text(t("inbox.noSelection"))
+                    .font(.system(size: 15))
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }

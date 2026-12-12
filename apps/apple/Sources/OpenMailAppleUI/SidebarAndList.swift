@@ -138,31 +138,12 @@ public struct MailListView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            listHeader
-            Divider()
-            messageList
-        }
-        .background(.background)
-    }
-
-    /// Mirrors Mail's list header: title + message count. Actions live in the
-    /// window toolbar capsule, not in this column.
-    private var listHeader: some View {
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(model.scopeTitle)
-                    .font(.system(size: 17, weight: .bold))
-                Text(t("inbox.messageCount", count: model.messages.count))
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.secondary)
-            }
-            Spacer(minLength: 4)
-        }
-        .padding(.horizontal, 14)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
-        .background(.bar)
+        // The mailbox name and count are the toolbar's title block — the same
+        // place Mail puts them — so the column needs no header bar of its own.
+        messageList
+            .background(.background)
+            .navigationTitle(model.scopeTitle)
+            .navigationSubtitle(t("inbox.messageCount", count: model.messages.count))
     }
 
     private var messageList: some View {
