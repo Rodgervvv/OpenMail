@@ -7,9 +7,9 @@
   },
   "files": {
     "includes": [
-      "src/**/*.{ts,tsx,js,jsx,json}",
-      "agent/**/*.{mjs,cjs}",
-      "scripts/**/*.{js,mjs,cjs}",
+      "apps/desktop/src/**/*.{ts,tsx,js,jsx,json}",
+      "apps/desktop/agent/**/*.{mjs,cjs}",
+      "apps/desktop/scripts/**/*.{js,mjs,cjs}",
       "*.{ts,tsx,js,json,mjs,cjs}"
     ],
     "ignoreUnknown": true
