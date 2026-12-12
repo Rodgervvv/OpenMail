@@ -1,0 +1,269 @@
+import Foundation
+import Observation
+import OpenMailApple
+import SwiftUI
+
+/// Single source of truth for the UI. Owns the store, the sync engine and the
+/// categorizer, and exposes the published state the views bind to.
+@MainActor
+@Observable
+public final class AppModel {
+    // Data
+    public var accounts: [MailAccount] = []
+    public var categories: [MailCategory] = []
+    public var messages: [MailMessage] = []
+    public var preferences = AppPreferences()
+    public var aiConfig = AIProviderConfig.openAIDefault
+    public var hasAIKey = false
+    public var usage: MailStore.AiUsage?
+
+    // Selection & filtering
+    public var selectedCategoryId: UUID?
+    public var selectedMessage: MailMessage?
+    public var searchText = ""
+    public var showUnreadOnly = false
+
+    // Status
+    public var isSyncing = false
+    public var statusMessage: String?
+    public var lastSyncDate: Date?
+    public var errorMessage: String?
+    public var isLoadingBody = false
+    public var messageBodies: [String: (html: String?, text: String?)] = [:]
+
+    public let store: MailStore
+    private let controller = SyncEngineBox()
+
+    public init(store: MailStore) {
+        self.store = store
+    }
+
+    // MARK: - Bootstrap
+
+    public func bootstrap() {
+        do {
+            accounts = try store.accounts()
+            categories = try store.categories()
+            preferences = store.preferences()
+            hasAIKey = KeychainStore.read(account: KeychainStore.aiAPIKeyAccount) != nil
+            if let json = UserDefaults.standard.data(forKey: "aiConfig"),
+               let config = try? JSONDecoder().decode(AIProviderConfig.self, from: json) {
+                aiConfig = config
+            }
+            usage = try store.usage()
+            reloadMessages()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func syncEngine() -> SyncEngine {
+        let store = self.store
+        return SyncEngine(store: store, categorizer: { [weak self] messages in
+            guard let self else { return }
+            let config: AIProviderConfig? = self.hasAIKey ? self.aiConfig : nil
+            let key = KeychainStore.read(account: KeychainStore.aiAPIKeyAccount)
+            let categorizer = AICategorizer(config: config, apiKey: key, store: store)
+            let categories = (try? store.categories()) ?? []
+            await categorizer.categorize(messages: messages, categories: categories)
+            await MainActor.run { self.reloadMessages(); self.usage = try? store.usage() }
+        })
+    }
+
+    // MARK: - Loading
+
+    public func reloadMessages() {
+        do {
+            var list = try store.messages(accountId: nil, limit: 800)
+            if let selectedCategoryId {
+                list = list.filter { $0.categoryId == selectedCategoryId }
+            }
+            if showUnreadOnly {
+                list = list.filter { !$0.seen }
+            }
+            if !searchText.isEmpty {
+                let query = searchText.lowercased()
+                list = list.filter {
+                    ($0.subject ?? "").lowercased().contains(query)
+                        || ($0.from?.address ?? "").lowercased().contains(query)
+                        || ($0.from?.name ?? "").lowercased().contains(query)
+                        || ($0.snippet ?? "").lowercased().contains(query)
+                }
+            }
+            messages = list
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func count(for categoryId: UUID) -> Int {
+        (try? store.messages(accountId: nil, limit: 5000))?.filter { $0.categoryId == categoryId }.count ?? 0
+    }
+
+    public var unreadCount: Int {
+        (try? store.messages(accountId: nil, limit: 5000))?.filter { !$0.seen }.count ?? 0
+    }
+
+    public func account(for message: MailMessage) -> MailAccount? {
+        accounts.first { $0.id == message.accountId }
+    }
+
+    // MARK: - Sync
+
+    public func syncNow() async {
+        guard !isSyncing else { return }
+        isSyncing = true
+        statusMessage = nil
+        defer { isSyncing = false; lastSyncDate = Date() }
+        let summary = await syncEngine().syncAll()
+        reloadMessages()
+        if !summary.errorMessages.isEmpty {
+            errorMessage = summary.errorMessages.joined(separator: "\n")
+        } else if summary.added > 0 {
+            statusMessage = "\(summary.added) new message\(summary.added == 1 ? "" : "s")"
+        } else {
+            statusMessage = "Up to date"
+        }
+    }
+
+    public func startPolling() {
+        schedulePoll()
+    }
+
+    private func schedulePoll() {
+        let minutes = max(preferences.pollMinutes, 1)
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(Int64(minutes) * 60))
+                await self?.syncNow()
+            }
+        }
+    }
+
+    // MARK: - Reader
+
+    public func open(_ message: MailMessage) async {
+        selectedMessage = message
+        if preferences.markReadOnOpen, !message.seen {
+            markSeen(message, seen: true)
+        }
+        guard messageBodies[message.id] == nil else { return }
+        isLoadingBody = true
+        defer { isLoadingBody = false }
+        guard let account = account(for: message) else { return }
+        do {
+            let loaded = try await syncEngine().loadBody(account: account, message: message)
+            messageBodies[message.id] = loaded
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func body(for message: MailMessage) -> (html: String?, text: String?)? {
+        messageBodies[message.id]
+    }
+
+    public func markSeen(_ message: MailMessage, seen: Bool) {
+        guard let account = account(for: message) else { return }
+        Task {
+            do { try await syncEngine().setSeen(account: account, message: message, seen: seen) }
+            catch { await MainActor.run { self.errorMessage = error.localizedDescription } }
+            await MainActor.run { self.reloadMessages() }
+        }
+    }
+
+    public func toggleFlag(_ message: MailMessage) {
+        if let index = messages.firstIndex(where: { $0.id == message.id }) {
+            messages[index].flagged.toggle()
+        }
+        if selectedMessage?.id == message.id {
+            selectedMessage?.flagged.toggle()
+        }
+    }
+
+    // MARK: - Categories
+
+    public func saveCategory(_ category: MailCategory) {
+        try? store.save(category: category)
+        categories = (try? store.categories()) ?? []
+        reloadMessages()
+    }
+
+    public func deleteCategory(_ category: MailCategory) {
+        try? store.delete(categoryId: category.id)
+        categories = (try? store.categories()) ?? []
+        if selectedCategoryId == category.id { selectedCategoryId = nil }
+        reloadMessages()
+    }
+
+    // MARK: - Accounts
+
+    public func addAccount(_ account: MailAccount, password: String) throws {
+        try KeychainStore.save(password, account: KeychainStore.passwordAccountKey(for: account.id))
+        try store.save(account: account)
+        accounts = try store.accounts()
+        Task { await self.syncNow() }
+    }
+
+    public func deleteAccount(_ account: MailAccount) {
+        KeychainStore.delete(account: KeychainStore.passwordAccountKey(for: account.id))
+        try? store.delete(accountId: account.id)
+        accounts = (try? store.accounts()) ?? []
+        reloadMessages()
+    }
+
+    public func testAccount(_ account: MailAccount, password: String) async -> String? {
+        do {
+            let client = IMAPClient()
+            try await client.connect(.init(
+                host: account.imap.host, port: account.imap.port,
+                encryption: account.imap.encryption,
+                username: account.loginUser, password: password
+            ))
+            let status = try await client.selectInbox()
+            await client.logout()
+            return "Connected — \(status.exists) messages in INBOX"
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    // MARK: - AI
+
+    public func saveAI(config: AIProviderConfig, apiKey: String?) {
+        aiConfig = config
+        if let data = try? JSONEncoder().encode(config) {
+            UserDefaults.standard.set(data, forKey: "aiConfig")
+        }
+        if let apiKey {
+            try? KeychainStore.save(apiKey, account: KeychainStore.aiAPIKeyAccount)
+            hasAIKey = !apiKey.isEmpty
+        }
+        if apiKey?.isEmpty == true {
+            KeychainStore.delete(account: KeychainStore.aiAPIKeyAccount)
+            hasAIKey = false
+        }
+    }
+
+    public func summarize(_ message: MailMessage) async -> String? {
+        let key = KeychainStore.read(account: KeychainStore.aiAPIKeyAccount)
+        let categorizer = AICategorizer(config: hasAIKey ? aiConfig : nil, apiKey: key, store: store)
+        return await categorizer.summarize(message)
+    }
+
+    public func draftReply(to message: MailMessage, instruction: String) async -> String? {
+        let key = KeychainStore.read(account: KeychainStore.aiAPIKeyAccount)
+        let categorizer = AICategorizer(config: hasAIKey ? aiConfig : nil, apiKey: key, store: store)
+        return await categorizer.draftReply(to: message, instruction: instruction)
+    }
+
+    // MARK: - Preferences
+
+    public func save(preferences next: AppPreferences) {
+        preferences = next
+        try? store.save(preferences: next)
+    }
+}
+
+/// Keeps a single sync engine instance alive across calls.
+private final class SyncEngineBox: @unchecked Sendable {}
