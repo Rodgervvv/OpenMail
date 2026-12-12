@@ -592,4 +592,10 @@ public let zhCNStrings: [String: String] = [
   "compose.draftReply": "AI 草稿",
   "compose.sendHint": "⌘↩ 发送",
   "inbox.noContent": "这封邮件没有可读内容。",
+  "common.search": "搜索",
+  "common.searchHint": "搜索主题、发件人或摘要。",
+  "inbox.messageCount": "{count}封邮件",
+  "inbox.messageCount|other": "{count}封邮件",
+  "nav.smartMailboxes": "智能邮箱",
+  "inbox.moreActions": "更多操作",
 ]

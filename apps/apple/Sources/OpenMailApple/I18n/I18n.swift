@@ -90,3 +90,8 @@ public enum I18n {
 public func t(_ key: String, _ params: [String: String] = [:]) -> String {
     I18n.t(key, params)
 }
+
+/// Plural-aware shorthand: `t("inbox.messageCount", count: model.messages.count)`.
+public func t(_ key: String, count: Int) -> String {
+    I18n.t(key, count: count)
+}
