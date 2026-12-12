@@ -3,10 +3,6 @@
   "private": true,
   "description": "OpenMail monorepo — Electron desktop app, web site, and the Apple-native line.",
   "license": "MIT",
-  "workspaces": [
-    "apps/desktop",
-    "apps/site"
-  ],
   "scripts": {
     "dev": "npm --prefix apps/desktop run dev",
     "build": "npm --prefix apps/desktop run build",
