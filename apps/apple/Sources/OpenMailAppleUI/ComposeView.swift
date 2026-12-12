@@ -49,23 +49,23 @@ public struct ComposeView: View {
                         }
                     }
                 }
-                TextField("To", text: $to)
-                TextField("Cc", text: $cc)
-                TextField("Subject", text: $subject)
-                Section("Message") {
+                TextField(t("compose.to"), text: $to)
+                TextField(t("compose.cc"), text: $cc)
+                TextField(t("compose.subject"), text: $subject)
+                Section(t("compose.message")) {
                     TextEditor(text: $messageText)
                         .font(.system(size: 13))
                         .frame(minHeight: 220)
                 }
                 if model.hasAIKey {
-                    Section("AI") {
+                    Section(t("mail.aiMenu")) {
                         HStack {
-                            TextField("Instruction", text: $draftInstruction)
+                            TextField(t("ai.replyInstructions"), text: $draftInstruction)
                             Button {
                                 Task { await draft() }
                             } label: {
                                 if drafting { ProgressView().controlSize(.small) }
-                                else { Label("Draft reply", systemImage: "sparkles") }
+                                else { Label(t("compose.draftReply"), systemImage: "sparkles") }
                             }
                             .disabled(drafting)
                         }
@@ -79,17 +79,17 @@ public struct ComposeView: View {
 
             Divider()
             HStack(spacing: 10) {
-                Text("⌘↩ 发送")
+                Text(t("compose.sendHint"))
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.tertiary)
                 Spacer()
-                Button("取消") { isPresented = false }
+                Button(t("common.cancel")) { isPresented = false }
                     .keyboardShortcut(.cancelAction)
                 Button {
                     Task { await send() }
                 } label: {
                     if sending { ProgressView().controlSize(.small) }
-                    else { Label("发送", systemImage: "paperplane.fill") }
+                    else { Label(t("compose.send"), systemImage: "paperplane.fill") }
                 }
                 .glassPrimaryAction()
                 .controlSize(.large)
@@ -105,9 +105,9 @@ public struct ComposeView: View {
 
     private var title: String {
         switch mode {
-        case .new: "New message"
-        case .reply: "Reply"
-        case .forward: "Forward"
+        case .new: t("compose.titleNew")
+        case .reply: t("compose.titleReply")
+        case .forward: t("compose.titleForward")
         }
     }
 

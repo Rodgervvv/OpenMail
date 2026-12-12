@@ -311,6 +311,8 @@ public struct AppPreferences: Codable, Sendable {
     public var markReadOnOpen: Bool
     /// Summaries are written in the message's own language by default.
     public var summarizeInMessageLanguage: Bool
+    /// Interface language: follow the system, or force one pack.
+    public var uiLanguage: UiLanguage
 
     public init(
         pollMinutes: Int = 5,
@@ -318,7 +320,8 @@ public struct AppPreferences: Codable, Sendable {
         theme: Theme = .system,
         accentHex: String? = nil,
         markReadOnOpen: Bool = true,
-        summarizeInMessageLanguage: Bool = true
+        summarizeInMessageLanguage: Bool = true,
+        uiLanguage: UiLanguage = .system
     ) {
         self.pollMinutes = pollMinutes
         self.loadRemoteImages = loadRemoteImages
@@ -326,5 +329,6 @@ public struct AppPreferences: Codable, Sendable {
         self.accentHex = accentHex
         self.markReadOnOpen = markReadOnOpen
         self.summarizeInMessageLanguage = summarizeInMessageLanguage
+        self.uiLanguage = uiLanguage
     }
 }

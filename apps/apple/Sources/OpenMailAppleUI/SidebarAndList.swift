@@ -9,20 +9,22 @@ public enum MailScope: Hashable {
     case needsReply
     case inbox(UUID)
     case category(UUID)
-    case completed
-    case archived
+    case allCompleted
+    case completed(UUID)
     case allArchived
+    case archived(UUID)
 
     var title: String {
         switch self {
-        case .allInboxes: "所有收件箱"
-        case .important: "重要"
-        case .needsReply: "待回复"
-        case .inbox: "收件箱"
-        case .category: "分类"
-        case .completed: "已完成"
-        case .archived: "已归档"
-        case .allArchived: "所有归档"
+        case .allInboxes: t("nav.allInboxes")
+        case .important: t("inbox.important")
+        case .needsReply: t("inbox.needsReply")
+        case .inbox: t("nav.inbox")
+        case .category: t("nav.categories")
+        case .allCompleted: t("nav.completed")
+        case .completed: t("nav.completed")
+        case .archived: t("nav.archived")
+        case .allArchived: t("nav.allArchived")
         }
     }
 
@@ -33,7 +35,7 @@ public enum MailScope: Hashable {
         case .needsReply: "arrowshape.turn.up.left"
         case .inbox: "tray"
         case .category: "tag"
-        case .completed: "checkmark.circle"
+        case .allCompleted, .completed: "checkmark.circle"
         case .archived: "archivebox"
         case .allArchived: "archivebox"
         }
@@ -60,7 +62,7 @@ public struct SidebarView: View {
                     Button {
                         showingCompose = true
                     } label: {
-                        Label("写新邮件", systemImage: "square.and.pencil")
+                        Label(t("nav.newMessage"), systemImage: "square.and.pencil")
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .glassSecondaryAction()
@@ -82,7 +84,7 @@ public struct SidebarView: View {
                     }
                     .glassSecondaryAction()
                     .buttonBorderShape(.circle)
-                    .help(model.isSyncing ? "正在收取…" : "收取新邮件")
+                    .help(model.isSyncing ? t("nav.fetchingAll") : t("nav.fetchAll"))
                     .disabled(model.isSyncing || model.accounts.isEmpty)
                 }
             }
@@ -98,7 +100,7 @@ public struct SidebarView: View {
                     scopeRow(.needsReply, badge: model.unreadCount(matching: .needsReply))
                 }
 
-                Section("邮箱") {
+                Section(t("nav.mailboxes")) {
                     scopeRow(.allInboxes, badge: model.unreadCount(matching: .allInboxes))
                     ForEach(model.accounts) { account in
                         scopeRow(.inbox(account.id), title: account.title,
@@ -107,7 +109,7 @@ public struct SidebarView: View {
                 }
 
                 if !model.categories.isEmpty {
-                    Section("分类") {
+                    Section(t("nav.categories")) {
                         ForEach(model.categories) { category in
                             HStack(spacing: 6) {
                                 Image(systemName: category.symbol)
@@ -123,23 +125,38 @@ public struct SidebarView: View {
                     }
                 }
 
-                Section("已完成") {
-                    scopeRow(.completed, title: "最近完成", badge: 0)
+                Section(t("nav.completed")) {
+                    scopeRow(.allCompleted, title: t("nav.recentlyCompleted"), badge: 0)
                     ForEach(model.accounts) { account in
-                        scopeRow(.completed, title: account.title, badge: 0)
+                        scopeRow(.completed(account.id), title: account.title, badge: 0)
                     }
                 }
 
-                Section("已归档") {
-                    scopeRow(.allArchived, title: "所有归档", badge: 0)
+                Section(t("nav.archived")) {
+                    scopeRow(.allArchived, title: t("nav.allArchived"), badge: 0)
                     ForEach(model.accounts) { account in
-                        scopeRow(.archived, title: account.title, badge: 0)
+                        scopeRow(.archived(account.id), title: account.title, badge: 0)
                     }
                 }
             }
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
             .padding(.horizontal, 2)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                HStack {
+                    Spacer()
+                    Button {
+                        showingSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .buttonStyle(.accessoryBar)
+                    .help(t("nav.settings"))
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 8)
+                .background(.ultraThinMaterial)
+            }
         }
         .background {
             // The web build gives the sidebar its own surface; a slightly
@@ -147,20 +164,6 @@ public struct SidebarView: View {
             Rectangle().fill(.thickMaterial)
         }
         .overlay(alignment: .trailing) { Divider() }
-        .safeAreaInset(edge: .bottom) {
-            HStack {
-                Spacer()
-                Button {
-                    showingSettings = true
-                } label: {
-                    Image(systemName: "gearshape")
-                }
-                .buttonStyle(.accessoryBar)
-                .help("设置")
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-        }
     }
 
     private func scopeRow(_ value: MailScope, title: String? = nil, badge: Int) -> some View {
@@ -209,14 +212,14 @@ public struct MailListView: View {
             }
             .toggleStyle(.button)
             .buttonStyle(.accessoryBar)
-            .help(model.showUnreadOnly ? "只显示未读" : "只显示未读（已开启）")
+            .help(t("inbox.showUnreadOnly"))
 
             Button {
                 model.markAllVisibleCompleted()
             } label: { Image(systemName: "checkmark.circle") }
                 .buttonStyle(.accessoryBar)
                 .disabled(model.messages.isEmpty)
-                .help("全部标为完成")
+                .help(t("inbox.completeAll"))
 
             Button {
                 Task { await model.digestCurrentView() }
@@ -226,7 +229,7 @@ public struct MailListView: View {
             }
             .buttonStyle(.accessoryBar)
             .disabled(model.messages.isEmpty || model.isDigesting || !model.hasAIKey)
-            .help("汇总当前视图")
+            .help(t("inbox.digest"))
 
             Button {
                 Task { await model.analyzeCurrentView() }
@@ -236,7 +239,7 @@ public struct MailListView: View {
             }
             .buttonStyle(.accessoryBar)
             .disabled(model.messages.isEmpty || model.isAnalyzing || !model.hasAIKey)
-            .help("分析当前视图全部")
+            .help(t("inbox.analyzeAll"))
 
             Button {
                 Task { await model.syncNow() }
@@ -246,7 +249,7 @@ public struct MailListView: View {
             }
             .buttonStyle(.accessoryBar)
             .disabled(model.isSyncing)
-            .help("立即同步")
+            .help(t("inbox.syncNow"))
         }
         .padding(.horizontal, 10)
         .frame(height: 42)
@@ -255,14 +258,15 @@ public struct MailListView: View {
 
     private var headerTitle: String {
         switch scope {
-        case .allInboxes: "所有收件箱"
-        case .important: "重要"
-        case .needsReply: "待回复"
-        case .inbox(let id): model.accounts.first { $0.id == id }?.title ?? "收件箱"
-        case .category(let id): model.categories.first { $0.id == id }?.name ?? "分类"
-        case .completed: "最近完成"
-        case .archived: "已归档"
-        case .allArchived: "所有归档"
+        case .allInboxes: t("nav.allInboxes")
+        case .important: t("inbox.important")
+        case .needsReply: t("inbox.needsReply")
+        case .inbox(let id): model.accounts.first { $0.id == id }?.title ?? t("nav.inbox")
+        case .category(let id): model.categories.first { $0.id == id }?.name ?? t("nav.categories")
+        case .allCompleted: t("nav.recentlyCompleted")
+        case .completed(let id): model.accounts.first { $0.id == id }?.title ?? t("nav.completed")
+        case .archived: t("nav.archived")
+        case .allArchived: t("nav.allArchived")
         }
     }
 
@@ -284,13 +288,13 @@ public struct MailListView: View {
                 MessageRow(message: message)
                     .tag(message.id)
                     .contextMenu {
-                        Button(message.seen ? "标记为未读" : "标记为已读") {
+                        Button(message.seen ? t("inbox.markAsUnread") : t("inbox.markAsRead")) {
                             model.markSeen(message, seen: !message.seen)
                         }
-                        Button(message.flagged ? "取消旗标" : "标记旗标") { model.toggleFlag(message) }
+                        Button(message.flagged ? t("inbox.unmarkImportant") : t("inbox.markImportant")) { model.toggleFlag(message) }
                         Divider()
                         if let category = model.categories.first(where: { $0.id == message.categoryId }) {
-                            Text("分类：\(category.name)")
+                            Text(t("inbox.categoryLabelValue", ["name": category.name]))
                         }
                     }
             }
@@ -309,10 +313,10 @@ public struct MailListView: View {
     }
 
     private var emptyHint: String {
-        if model.accounts.isEmpty { return "添加 IMAP 账户后即可收取邮件。" }
-        if model.showUnreadOnly { return "没有未读邮件。" }
-        if case .category = scope { return "该分类下暂无邮件。" }
-        return "同步以获取最新邮件。"
+        if model.accounts.isEmpty { return t("accounts.emptyBody") }
+        if model.showUnreadOnly { return t("inbox.emptyUnread") }
+        if case .category = scope { return t("inbox.emptyCategory") }
+        return t("common.loading")
     }
 }
 
@@ -323,11 +327,11 @@ struct DigestCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Label("视图汇总", systemImage: "book")
+                Label(t("inbox.digest"), systemImage: "book")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Theme.secondary)
                 Spacer()
-                Button(expanded ? "收起" : "展开") { expanded.toggle() }
+                Button(expanded ? t("inbox.collapse") : t("inbox.expand")) { expanded.toggle() }
                     .buttonStyle(.plain)
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.secondary)
@@ -358,7 +362,7 @@ struct MessageRow: View {
                 .padding(.top, 5)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(message.from?.displayName ?? "未知发件人")
+                    Text(message.from?.displayName ?? t("inbox.unknownSender"))
                         .font(.system(size: 12, weight: message.seen ? .regular : .semibold))
                         .lineLimit(1)
                     Spacer(minLength: 4)
@@ -383,11 +387,11 @@ struct MessageRow: View {
                 if message.aiPriority == .high || message.aiNeedsReply {
                     HStack(spacing: 6) {
                         if message.aiPriority == .high {
-                            Label("重要", systemImage: "flame.fill")
+                            Label(t("inbox.important"), systemImage: "flame.fill")
                                 .foregroundStyle(.orange)
                         }
                         if message.aiNeedsReply {
-                            Label("待回复", systemImage: "arrowshape.turn.up.left.fill")
+                            Label(t("inbox.needsReply"), systemImage: "arrowshape.turn.up.left.fill")
                                 .foregroundStyle(.blue)
                         }
                     }
