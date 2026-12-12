@@ -38,6 +38,9 @@ public struct SettingsView: View {
     public init() {}
 
     public var body: some View {
+        // A Settings *window* (see the `Window` scene), not a sheet: the
+        // system supplies the traffic-light controls. Sizes are minimums so
+        // the user can resize it, with HIG-standard inner margins.
         HStack(spacing: 0) {
             List(selection: $selection) {
                 Section {
@@ -48,19 +51,19 @@ public struct SettingsView: View {
             }
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
-            .frame(width: 188)
+            .frame(minWidth: 180, idealWidth: 188)
             .background(.regularMaterial)
 
             Divider()
 
             ScrollView {
                 detail
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 14)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 16)
             }
             .frame(maxWidth: .infinity)
         }
-        .frame(width: 760, height: 620)
+        .frame(minWidth: 720, minHeight: 520)
     }
 
     @ViewBuilder
@@ -150,7 +153,7 @@ struct AISettings: View {
             }
 
             Section {
-                HStack {
+                HStack(spacing: 12) {
                     Button {
                         Task { await test() }
                     } label: {
@@ -332,7 +335,7 @@ struct CategoryEditor: View {
             }
             .formStyle(.grouped)
             Divider()
-            HStack {
+            HStack(spacing: 10) {
                 Spacer()
                 Button(t("common.cancel")) { isPresented = false }
                     .keyboardShortcut(.cancelAction)
@@ -344,7 +347,7 @@ struct CategoryEditor: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(category.name.isEmpty)
             }
-            .padding(.horizontal, 16).padding(.vertical, 12)
+            .padding(.horizontal, 20).padding(.vertical, 14)
         }
         .frame(width: 500, height: 440)
     }
