@@ -736,32 +736,6 @@ export function recordCompletedMapping(params: {
   upsertCompletedTarget(row, params.completedAt, Date.now())
 }
 
-/**
- * Resolve every local copy of a message identified by its RFC 5322
- * Message-Id. One Message-Id can appear in multiple accounts (e.g. a
- * broadcast CC'd to two of the user's inboxes), so we return a list rather
- * than a single row — overlay sync applies the same category/summary to all.
- */
-export function listRefsByMessageId(
-  messageId: string
-): { accountId: string; uid: number; categoryId: string | null; aiSummary: string | null }[] {
-  const db = getDb()
-  const rows = db
-    .prepare(`SELECT account_id, uid, category_id, ai_summary FROM messages WHERE message_id = ?`)
-    .all(messageId) as {
-    account_id: string
-    uid: number
-    category_id: string | null
-    ai_summary: string | null
-  }[]
-  return rows.map((r) => ({
-    accountId: r.account_id,
-    uid: r.uid,
-    categoryId: r.category_id,
-    aiSummary: r.ai_summary
-  }))
-}
-
 /** The full per-message AI state that travels between devices. */
 export type AiOverlayState = {
   categoryId: string | null
@@ -783,26 +757,31 @@ export function getMessageId(accountId: string, uid: number): string | null {
   return row?.message_id ?? null
 }
 
-/**
- * Snapshot of every locally categorized message — used by the cloud connect
- * flow to backfill the event log. Includes `ai_summary` and `categorized_at`
- * so the uploaded event preserves the original timestamp (so other devices
- * sort history correctly even though the event itself was inserted today).
- */
-export function listCategorizedForBackfill(): {
+/** One per-message AI verdict, keyed by RFC 5322 Message-Id. */
+export type StoredOverlayRecord = {
   messageId: string
   categoryId: string | null
   aiSummary: string | null
   aiPriority: AiPriority | null
   aiNeedsReply: boolean | null
-  categorizedAt: number
-}[] {
+  /** Timestamp used for last-write-wins (the record's `categorized_at`). */
+  updatedAt: number
+}
+
+/**
+ * Every overlay this device knows about: the latest verdict per Message-Id
+ * from the message cache, plus buffered verdicts for mail that hasn't been
+ * fetched yet. This is what the cross-device snapshot builder uploads.
+ */
+export function listOverlayRecords(): StoredOverlayRecord[] {
   const db = getDb()
   const rows = db
     .prepare(
-      `SELECT DISTINCT message_id, category_id, ai_summary, ai_priority, ai_needs_reply, categorized_at
+      `SELECT message_id, category_id, ai_summary, ai_priority, ai_needs_reply,
+         MAX(categorized_at) AS categorized_at
        FROM messages
-       WHERE categorized_at IS NOT NULL AND message_id IS NOT NULL`
+       WHERE message_id IS NOT NULL AND categorized_at IS NOT NULL
+       GROUP BY message_id`
     )
     .all() as {
     message_id: string
@@ -812,14 +791,94 @@ export function listCategorizedForBackfill(): {
     ai_needs_reply: number | null
     categorized_at: number
   }[]
-  return rows.map((r) => ({
-    messageId: r.message_id,
-    categoryId: r.category_id,
-    aiSummary: r.ai_summary,
-    aiPriority: parsePriority(r.ai_priority),
-    aiNeedsReply: parseNeedsReply(r.ai_needs_reply),
-    categorizedAt: r.categorized_at
-  }))
+  const byId = new Map<string, StoredOverlayRecord>()
+  for (const row of rows) {
+    byId.set(row.message_id, {
+      messageId: row.message_id,
+      categoryId: row.category_id,
+      aiSummary: row.ai_summary,
+      aiPriority: parsePriority(row.ai_priority),
+      aiNeedsReply: parseNeedsReply(row.ai_needs_reply),
+      updatedAt: row.categorized_at
+    })
+  }
+  // Buffered verdicts for messages that are not cached locally yet (or whose
+  // buffer entry is newer than the cached row).
+  const buffered = db
+    .prepare(
+      `SELECT message_id, category_id, ai_summary, ai_priority, ai_needs_reply,
+         categorized_at, event_id
+       FROM cloud_event_buffer`
+    )
+    .all() as {
+    message_id: string
+    category_id: string | null
+    ai_summary: string | null
+    ai_priority: string | null
+    ai_needs_reply: number | null
+    categorized_at: number
+    event_id: number
+  }[]
+  for (const row of buffered) {
+    const existing = byId.get(row.message_id)
+    if (existing && existing.updatedAt >= row.event_id) continue
+    byId.set(row.message_id, {
+      messageId: row.message_id,
+      categoryId: row.category_id,
+      aiSummary: row.ai_summary,
+      aiPriority: parsePriority(row.ai_priority),
+      aiNeedsReply: parseNeedsReply(row.ai_needs_reply),
+      updatedAt: row.event_id
+    })
+  }
+  return [...byId.values()]
+}
+
+/**
+ * Apply a remote overlay when it is newer than every cached copy. Verdicts
+ * for messages that are not cached yet are parked in the buffer so the next
+ * IMAP fetch can pick them up. Returns whether any cached row changed.
+ */
+export function applyOverlayIfNewer(
+  messageId: string,
+  overlay: Omit<AiOverlayState, 'categorizedAt'>,
+  updatedAt: number
+): boolean {
+  if (!messageId || updatedAt <= 0) return false
+  const db = getDb()
+  const result = db
+    .prepare(
+      `UPDATE messages SET category_id = ?, ai_summary = ?, ai_priority = ?,
+         ai_needs_reply = ?, categorized_at = ?
+       WHERE message_id = ? AND (categorized_at IS NULL OR categorized_at < ?)`
+    )
+    .run(
+      overlay.categoryId,
+      overlay.aiSummary,
+      overlay.aiPriority,
+      overlay.aiNeedsReply === null ? null : overlay.aiNeedsReply ? 1 : 0,
+      updatedAt,
+      messageId,
+      updatedAt
+    )
+
+  const cached = db
+    .prepare(`SELECT 1 AS one FROM messages WHERE message_id = ? LIMIT 1`)
+    .get(messageId) as { one: number } | undefined
+  if (cached) {
+    db.prepare(`DELETE FROM cloud_event_buffer WHERE message_id = ?`).run(messageId)
+  } else {
+    bufferCloudOverlay({
+      messageId,
+      categoryId: overlay.categoryId,
+      aiSummary: overlay.aiSummary,
+      aiPriority: overlay.aiPriority,
+      aiNeedsReply: overlay.aiNeedsReply,
+      categorizedAt: updatedAt,
+      eventId: updatedAt
+    })
+  }
+  return result.changes > 0
 }
 
 /**
@@ -869,36 +928,44 @@ export function drainCloudOverlayBuffer(): number {
     ai_priority: string | null
     ai_needs_reply: number | null
     categorized_at: number
+    event_id: number
   }
   // Only consider buffered events whose target message now exists locally.
   const applicable = db
     .prepare(
-      `SELECT b.message_id, b.category_id, b.ai_summary, b.ai_priority, b.ai_needs_reply, b.categorized_at
+      `SELECT b.message_id, b.category_id, b.ai_summary, b.ai_priority, b.ai_needs_reply,
+         b.categorized_at, b.event_id
        FROM cloud_event_buffer b
        WHERE EXISTS (SELECT 1 FROM messages m WHERE m.message_id = b.message_id)`
     )
     .all() as BufferRow[]
   if (applicable.length === 0) return 0
+  // Apply only when the buffered verdict is newer than what's cached; a cached
+  // row deliberately re-categorized here must not be overwritten by an old
+  // snapshot. Either way the buffer entry is done with once the mail exists.
   const updateStmt = db.prepare(
     `UPDATE messages SET category_id = ?, ai_summary = ?, ai_priority = ?, ai_needs_reply = ?,
        categorized_at = ?
-     WHERE message_id = ?`
+     WHERE message_id = ? AND (categorized_at IS NULL OR categorized_at < ?)`
   )
   const dropStmt = db.prepare(`DELETE FROM cloud_event_buffer WHERE message_id = ?`)
+  let applied = 0
   db.transaction(() => {
     for (const row of applicable) {
-      updateStmt.run(
+      const result = updateStmt.run(
         row.category_id,
         row.ai_summary,
         row.ai_priority,
         row.ai_needs_reply,
         row.categorized_at,
-        row.message_id
+        row.message_id,
+        row.event_id
       )
+      applied += result.changes
       dropStmt.run(row.message_id)
     }
   })()
-  return applicable.length
+  return applied
 }
 
 /**

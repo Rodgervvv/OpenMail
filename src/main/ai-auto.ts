@@ -4,7 +4,7 @@ import { list as listAccounts } from './accounts-store'
 import { categorizeMessage } from './ai-categorize'
 import { getConfiguredAiClient, type ResolvedAiClient } from './ai-client'
 import { applyCategoryAction, resolveCategoryAction } from './category-actions'
-import { pushMessageOverlay, syncCloudNow } from './cloud-sync'
+import { syncDeviceNow } from './device-sync'
 import {
   getMessage,
   listRefsForReanalysis,
@@ -43,11 +43,11 @@ function broadcast(): void {
 async function runCategorizePass(limit: number): Promise<number> {
   const settings = await getUiSettings()
 
-  // Listen-only devices still need to pull cloud events (otherwise they'd
-  // never catch decisions made by the primary), but they must not call the
-  // model themselves. Pull, then bail before the categorization loop.
-  if (settings.cloud.enabled && settings.cloud.listenOnly) {
-    await syncCloudNow()
+  // Listen-only devices still need to pull snapshots (otherwise they'd never
+  // catch decisions made by another device), but they must not call the model
+  // themselves. Pull, then bail before the categorization loop.
+  if (settings.deviceSync.enabled && settings.deviceSync.listenOnly) {
+    await syncDeviceNow()
     return 0
   }
 
@@ -63,11 +63,11 @@ async function runCategorizePass(limit: number): Promise<number> {
     return 0
   }
 
-  // Pull any events from the cloud first so messages already categorized
-  // on another device get flagged locally (category_id + categorized_at)
-  // and drop out of `listUncategorizedRefs`. No-op when not connected.
-  if (settings.cloud.enabled) {
-    await syncCloudNow()
+  // Pull any snapshots from other devices first so messages already
+  // categorized elsewhere get flagged locally and drop out of
+  // `listUncategorizedRefs`. No-op when not connected.
+  if (settings.deviceSync.enabled) {
+    await syncDeviceNow()
   }
 
   const refs = listUncategorizedRefs(limit)
@@ -106,24 +106,22 @@ async function runCategorizePass(limit: number): Promise<number> {
         await applyCategoryAction(account, uid, action)
       }
 
-      // Broadcast the AI verdict to the cloud so other devices skip it.
-      // With summaries off the model never produced one — keep whatever the
-      // cloud already has rather than overwriting it with an empty string.
-      await pushMessageOverlay(message.messageId, {
-        categoryId: result.categoryId,
-        aiSummary: settings.aiFeatures.summarize ? result.summary : (message.aiSummary ?? null),
-        aiPriority: result.priority,
-        aiNeedsReply: result.needsReply,
-        categorizedAt: Date.now()
-      })
-
       touched++
       if (touched % NOTIFY_EVERY === 0) broadcast()
     } catch (err) {
       console.error(`[ai] categorize failed accountId=${accountId} uid=${uid}:`, err)
     }
   }
-  if (touched > 0) broadcast()
+  if (touched > 0) {
+    broadcast()
+    // Broadcast the new verdicts to other devices right away instead of
+    // waiting for the next poll tick.
+    if (settings.deviceSync.enabled) {
+      syncDeviceNow().catch((err) =>
+        console.error('[device-sync] push after categorize failed:', err)
+      )
+    }
+  }
   console.log(`[ai] categorized ${touched}/${refs.length} messages`)
   return touched
 }

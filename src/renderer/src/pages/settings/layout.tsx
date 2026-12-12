@@ -1,7 +1,6 @@
 import type { MessageKey } from '@shared/i18n'
 import {
   ArrowLeftIcon,
-  CloudIcon,
   InfoIcon,
   MailIcon,
   PaletteIcon,
@@ -29,7 +28,6 @@ const NAV: NavItem[] = [
   { to: '/settings/contacts', labelKey: 'settings.navContacts', icon: UsersIcon },
   { to: '/settings/categories', labelKey: 'settings.navCategories', icon: TagsIcon },
   { to: '/settings/sync', labelKey: 'settings.navSync', icon: RefreshCwIcon },
-  { to: '/settings/cloud', labelKey: 'settings.navCloud', icon: CloudIcon },
   { to: '/settings/appearance', labelKey: 'settings.navAppearance', icon: PaletteIcon },
   { to: '/settings/about', labelKey: 'settings.navAbout', icon: InfoIcon }
 ]

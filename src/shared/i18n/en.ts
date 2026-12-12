@@ -283,7 +283,6 @@ export const en = {
   'settings.navContacts': 'Contacts',
   'settings.navCategories': 'Categories',
   'settings.navSync': 'Sync',
-  'settings.navCloud': 'Cloud sync',
   'settings.navAppearance': 'Appearance',
   'settings.navAbout': 'About',
 
@@ -422,6 +421,9 @@ export const en = {
 
   // Settings — sync ------------------------------------------------------------
   'sync.title': 'Sync',
+  'sync.pageDescription': 'Manage mail fetching and cross-device sync.',
+  'sync.mailTitle': 'Mail sync',
+  'sync.mailDescription': 'Fetch new mail from your accounts into the local cache.',
   'sync.description':
     "OpenMail syncs and categorizes emails starting from {date}. Anything in your inbox from that date on stays cached locally until it's archived upstream or completed locally. Archived copies and completed message content are removed after {archiveDays} and {completedDays} days respectively; completed tombstones stay lightweight so those emails do not reappear. New mail is watched almost in real time with IMAP IDLE; the interval below is the fallback resync cadence.",
   'sync.syncFrom': 'Sync from',
@@ -434,37 +436,85 @@ export const en = {
   'sync.presetMinutes': '{count} min',
   'sync.presetOneHour': '1 hour',
 
-  // Settings — cloud -----------------------------------------------------------
-  'cloud.title': 'Cloud sync (Turso)',
-  'cloud.description':
-    "OpenMail can optionally share your categories and AI-generated decisions across devices via a Turso (libSQL) database you own. Your email bodies never leave this computer — only the category assigned to each message and its short summary, keyed by the email's Message-Id. Connecting just pulls what the cloud already has; click Upload local history from the primary device (the one that ran the AI) to seed everyone else.",
-  'cloud.connected': 'Connected',
-  'cloud.lastSynced': 'last synced {when}',
-  'cloud.syncNow': 'Sync now',
-  'cloud.uploadHistory': 'Upload local history',
-  'cloud.disconnect': 'Disconnect',
-  'cloud.listenOnly': 'Listen-only device',
-  'cloud.listenOnlyHint':
-    "Skip the background AI pass on this computer. Incoming emails stay uncategorized locally until another device (the primary) categorizes them and the decision syncs down. Useful when you don't want this machine to burn API tokens.",
-  'cloud.databaseUrl': 'Database URL',
-  'cloud.databaseUrlHintPrefix': 'Sign in to',
-  'cloud.databaseUrlHintSuffix': 'with GitHub, create a database, and copy its URL.',
-  'cloud.authToken': 'Auth token',
-  'cloud.keepToken': 'Leave blank to keep the current token',
-  'cloud.bearerToken': 'Bearer token',
-  'cloud.authTokenHint':
-    'Generate one from the Turso dashboard next to your database. The token is encrypted with your OS keychain before it touches disk.',
-  'cloud.testConnection': 'Test connection',
-  'cloud.updateCredentials': 'Update credentials & sync',
-  'cloud.connectAndSync': 'Connect & sync',
-  'cloud.connectionOk': 'Connection OK',
-  'cloud.synced': 'Synced',
-  'cloud.nothingToUpload': 'Nothing to upload — no AI analysis cached locally yet.',
-  'cloud.historyUploaded': {
-    one: 'Uploaded {count} overlay.',
-    other: 'Uploaded {count} overlays.'
-  },
-  'cloud.historyUploadFailed': 'Failed to upload local history.',
+  // Settings — cross-device sync ----------------------------------------------
+  'deviceSync.title': 'Cross-device sync',
+  'deviceSync.description':
+    'Share categories, AI decisions and a few preferences across your computers. Email bodies, passwords and AI keys never leave this device.',
+  'deviceSync.scopeTitle': 'What travels',
+  'deviceSync.scopeSynced':
+    'Categories and their order, AI verdicts (category, summary, priority, needs reply) and a few shared preferences.',
+  'deviceSync.scopeLocal':
+    'Email bodies, contacts, account passwords and AI API keys stay on this device.',
+  'deviceSync.scopeEncrypted': 'File transports are end-to-end encrypted with a sync passphrase.',
+  'deviceSync.setupAction': 'Choose a sync method',
+  'deviceSync.connected': 'Connected',
+  'deviceSync.lastSynced': 'Last synced {when}',
+  'deviceSync.neverSynced': 'Not synced yet',
+  'deviceSync.deviceCount': { one: '{count} device', other: '{count} devices' },
+  'deviceSync.syncNow': 'Sync now',
+  'deviceSync.manage': 'Manage',
+  'deviceSync.disconnect': 'Disconnect',
+  'deviceSync.listenOnly': 'Receive categories only on this device',
+  'deviceSync.listenOnlyHint':
+    'Skip the background AI pass here. Mail stays uncategorized until another device categorizes it and the decision syncs down. Useful when this machine should not spend API tokens.',
+  'deviceSync.deviceName': 'Device name',
+  'deviceSync.deviceNameHint': 'Shown when listing connected devices.',
+  'deviceSync.encryptionOn': 'End-to-end encrypted',
+  'deviceSync.encryptionOff': 'Not encrypted — set a passphrase to protect your data',
+  'deviceSync.lastError': 'Sync failed: {message}',
+  'deviceSync.transportWebdav': 'WebDAV',
+  'deviceSync.transportFolder': 'Local folder',
+  'deviceSync.transportLibsql': 'Turso',
+  'deviceSync.presetJianguoyun': 'Nutstore (Jianguoyun)',
+  'deviceSync.presetCustom': 'Other WebDAV / NAS',
+  'deviceSync.setupTitle': 'Set up cross-device sync',
+  'deviceSync.setupDescription':
+    'Pick where the encrypted snapshots live. Every device must use the same method and passphrase.',
+  'deviceSync.methodJianguoyun': 'Nutstore (recommended)',
+  'deviceSync.recommended': 'Recommended',
+  'deviceSync.methodJianguoyunHint':
+    'Works without a VPN in mainland China; the free plan is enough for this small payload.',
+  'deviceSync.methodWebdav': 'WebDAV / NAS',
+  'deviceSync.methodWebdavHint': 'Nextcloud, Synology, QNAP or any WebDAV server you already own.',
+  'deviceSync.methodFolder': 'Local folder',
+  'deviceSync.methodFolderHint':
+    'Use a folder your cloud drive already syncs (OneDrive, Aliyun Drive, iCloud Drive, a network share).',
+  'deviceSync.methodLibsql': 'Turso (advanced)',
+  'deviceSync.methodLibsqlHint':
+    'Keep an existing Turso database. New setups should prefer the options above.',
+  'deviceSync.jianguoyunGuide':
+    'Sign in to Nutstore, open Account settings → Security → Third-party apps, add an app password and paste it here.',
+  'deviceSync.serverUrl': 'Server URL',
+  'deviceSync.username': 'Account',
+  'deviceSync.password': 'Password',
+  'deviceSync.appPassword': 'App password',
+  'deviceSync.keepPassword': 'Leave blank to keep the saved password',
+  'deviceSync.keepToken': 'Leave blank to keep the saved token',
+  'deviceSync.directory': 'Folder',
+  'deviceSync.directoryHint': 'Created under the server root. Defaults to OpenMail.',
+  'deviceSync.allowSelfSigned': 'Accept self-signed certificates',
+  'deviceSync.folderPath': 'Folder',
+  'deviceSync.folderHint':
+    'Snapshots live in an OpenMail subfolder. Pick a folder that your drive app syncs.',
+  'deviceSync.chooseFolder': 'Choose…',
+  'deviceSync.databaseUrl': 'Database URL',
+  'deviceSync.authToken': 'Auth token',
+  'deviceSync.libsqlHint':
+    'Your existing Turso database. Its old data is imported on the first sync.',
+  'deviceSync.passphrase': 'Sync passphrase',
+  'deviceSync.passphraseHint':
+    'At least 8 characters. Use the same passphrase on every device. It encrypts categories and AI summaries end to end.',
+  'deviceSync.passphraseKeep': 'Leave blank to keep the current passphrase',
+  'deviceSync.passphraseRequired': 'A sync passphrase is required for file sync.',
+  'deviceSync.testConnection': 'Test connection',
+  'deviceSync.connect': 'Connect & sync',
+  'deviceSync.connectionOk': 'Connection OK',
+  'deviceSync.missingFields': 'Fill in all required fields.',
+  'deviceSync.wrongPassphrase':
+    'The sync passphrase does not match the one used for the existing snapshots.',
+  'deviceSync.syncedNow': 'Synced',
+  'deviceSync.mergedSummary':
+    'Merged {pulled} records from other devices · uploaded {pushed} records this round.',
 
   // Settings — contacts --------------------------------------------------------
   'contactsSettings.title': 'Contacts',
@@ -490,6 +540,7 @@ export const en = {
   'contactsSettings.importNow': 'Import now',
   'contactsSettings.refreshImport': 'Refresh import',
   'contactsSettings.imported': 'Imported.',
+  'contactsSettings.disconnect': 'Disconnect',
   'contactsSettings.connected': 'Connected',
   'contactsSettings.denied': 'Denied',
   'contactsSettings.restricted': 'Restricted',
@@ -655,7 +706,18 @@ export const en = {
   'errors.contacts.denied':
     'Contacts access was denied. Grant access in System Settings → Privacy & Security → Contacts.',
   'errors.contacts.notGranted': 'Contacts access not granted ({status}).',
-  'errors.url.unsupported': 'Refusing to open non-http URL.'
+  'errors.url.unsupported': 'Refusing to open non-http URL.',
+  'errors.deviceSync.notConfigured': 'Cross-device sync is not configured.',
+  'errors.deviceSync.missingFields': 'Fill in all required fields.',
+  'errors.deviceSync.passphraseTooShort': 'The sync passphrase must be at least 8 characters.',
+  'errors.deviceSync.missingPassphrase': 'Set a sync passphrase in Settings first.',
+  'errors.deviceSync.wrongPassphrase':
+    'The sync passphrase does not match the one used for the existing snapshots.',
+  'errors.deviceSync.secureStorage':
+    'Secure storage is unavailable, so credentials cannot be saved.',
+  'errors.deviceSync.unsupportedTransport': 'This sync method is not available.',
+  'errors.deviceSync.passphraseMismatch':
+    "Another device's encrypted snapshot could not be decrypted. The sync passphrase must match the one used on that device."
 }
 
 export type EnDictionary = typeof en

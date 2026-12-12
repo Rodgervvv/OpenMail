@@ -28,13 +28,13 @@ import type {
   Category,
   CategoryAction,
   CategoryCountMode,
-  CloudApi,
-  CloudConfig,
-  CloudCredentials,
   CompletedBatch,
   Contact,
   ContactsApi,
   ContactsQuery,
+  DeviceSyncApi,
+  DeviceSyncConfig,
+  DeviceSyncSetup,
   EmailDraft,
   ExportLogsResult,
   FetchSummary,
@@ -179,16 +179,26 @@ const contacts: ContactsApi = {
   macDisconnect: () => ipcRenderer.invoke('contacts:macDisconnect') as Promise<MacContactsState>
 }
 
-const cloud: CloudApi = {
-  get: () => ipcRenderer.invoke('cloud:get') as Promise<CloudConfig>,
-  test: (creds: CloudCredentials) => ipcRenderer.invoke('cloud:test', creds) as Promise<void>,
-  configure: (creds: CloudCredentials) =>
-    ipcRenderer.invoke('cloud:configure', creds) as Promise<CloudConfig>,
-  disconnect: () => ipcRenderer.invoke('cloud:disconnect') as Promise<CloudConfig>,
-  pushHistory: () => ipcRenderer.invoke('cloud:pushHistory') as Promise<number>,
-  syncNow: () => ipcRenderer.invoke('cloud:syncNow') as Promise<CloudConfig>,
+const deviceSync: DeviceSyncApi = {
+  get: () => ipcRenderer.invoke('deviceSync:get') as Promise<DeviceSyncConfig>,
+  test: (setup: DeviceSyncSetup) => ipcRenderer.invoke('deviceSync:test', setup) as Promise<void>,
+  configure: (setup: DeviceSyncSetup) =>
+    ipcRenderer.invoke('deviceSync:configure', setup) as Promise<DeviceSyncConfig>,
+  disconnect: () => ipcRenderer.invoke('deviceSync:disconnect') as Promise<DeviceSyncConfig>,
+  syncNow: () => ipcRenderer.invoke('deviceSync:syncNow') as Promise<DeviceSyncConfig>,
   setListenOnly: (enabled: boolean) =>
-    ipcRenderer.invoke('cloud:setListenOnly', enabled) as Promise<CloudConfig>
+    ipcRenderer.invoke('deviceSync:setListenOnly', enabled) as Promise<DeviceSyncConfig>,
+  setDeviceName: (name: string) =>
+    ipcRenderer.invoke('deviceSync:setDeviceName', name) as Promise<DeviceSyncConfig>,
+  pickFolder: () => ipcRenderer.invoke('deviceSync:pickFolder') as Promise<string | null>,
+  onChanged: (handler: (config: DeviceSyncConfig) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, config: DeviceSyncConfig): void =>
+      handler(config)
+    ipcRenderer.on('deviceSync:changed', listener)
+    return () => {
+      ipcRenderer.removeListener('deviceSync:changed', listener)
+    }
+  }
 }
 
 const appApi: AppApi = {
@@ -227,7 +237,7 @@ const appApi: AppApi = {
   }
 }
 
-const api = { settings, accounts, messages, sync, ai, contacts, cloud, app: appApi }
+const api = { settings, accounts, messages, sync, ai, contacts, deviceSync, app: appApi }
 
 try {
   contextBridge.exposeInMainWorld('electron', electronAPI)

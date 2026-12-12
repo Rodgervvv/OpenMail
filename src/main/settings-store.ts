@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import { access, readFile, writeFile } from 'node:fs/promises'
+import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { app, safeStorage } from 'electron'
 import { i18nError, isUiLanguage, UI_LANGUAGE_DEFAULT, type UiLanguage } from '../shared/i18n'
@@ -25,7 +27,10 @@ import {
   type CategoryAction,
   type CategoryCountMode,
   type CategoryIcon,
-  type CloudConfig,
+  DEVICE_SYNC_DIRECTORY,
+  type DeviceSyncConfig,
+  type DeviceSyncSetup,
+  type DeviceSyncTransport,
   LOAD_REMOTE_IMAGES_DEFAULT,
   POLL_DEFAULT_MINUTES,
   POLL_MAX_MINUTES,
@@ -43,15 +48,78 @@ import {
 
 const AI_REPLY_INSTRUCTIONS_MAX = 4000
 
-type PersistedCloud = {
-  enabled: boolean
-  /** Turso / libSQL HTTP URL, e.g. `https://my-db-user.turso.io`. */
+/** Record keys for the shareable preferences (the value lives in settings). */
+export const SYNC_KV_KEYS = {
+  summaryLanguage: 'summaryLanguage',
+  uncategorizedAction: 'uncategorizedAction',
+  allowUncategorized: 'allowUncategorized',
+  uncategorizedCountMode: 'uncategorizedCountMode'
+} as const
+
+export type SyncKvKey = (typeof SYNC_KV_KEYS)[keyof typeof SYNC_KV_KEYS]
+
+/**
+ * Per-record timestamps that power last-write-wins merging. Category and KV
+ * values themselves stay in the normal fields above; this just records when
+ * each one last changed and which categories were deleted.
+ */
+export type SyncMeta = {
+  categoryUpdatedAt: Record<string, number>
+  categoryDeletedAt: Record<string, number>
+  kvUpdatedAt: Record<string, number>
+}
+
+type PersistedWebDav = {
+  preset: 'jianguoyun' | 'custom'
+  url: string
+  username: string
+  /** Encrypted password, base64-encoded. */
+  encryptedPassword: string | null
+  directory: string
+  allowSelfSigned: boolean
+}
+
+type PersistedLibsql = {
   databaseUrl: string
   /** Encrypted auth token, base64-encoded. */
   encryptedToken: string | null
+}
+
+type PersistedDeviceSync = {
+  enabled: boolean
+  transport: DeviceSyncTransport | null
+  webdav: PersistedWebDav | null
+  folderPath: string
+  libsql: PersistedLibsql | null
+  /** Encrypted E2E passphrase, base64-encoded. */
+  encryptedPassphrase: string | null
   lastSyncedAt: number | null
-  lastEventId: number
+  lastError: string | null
+  deviceId: string
+  deviceName: string
   listenOnly: boolean
+  deviceCount: number
+  lastPullCount: number
+  lastPushCount: number
+  /** Hash of the last uploaded snapshot; skips no-op uploads. */
+  lastPushedHash: string | null
+  /** Last-seen etag per remote device; unchanged files aren't downloaded. */
+  remoteEtags: Record<string, string>
+}
+
+/** Secrets the sync engine needs, decrypted only inside the main process. */
+export type DeviceSyncSecrets = {
+  transport: DeviceSyncTransport
+  webdav: {
+    url: string
+    username: string
+    password: string
+    directory: string
+    allowSelfSigned: boolean
+  } | null
+  folderPath: string | null
+  libsql: { databaseUrl: string; authToken: string } | null
+  passphrase: string | null
 }
 
 /**
@@ -62,6 +130,17 @@ type LegacyAiFields = {
   aiProvider?: 'openai' | 'google'
   aiModel?: string | null
   encryptedKeys?: Partial<Record<'openai' | 'google', string>>
+}
+
+/** The pre-2.1 Turso connection, read once and folded into `deviceSync`. */
+type LegacyCloudFields = {
+  cloud?: {
+    enabled?: unknown
+    databaseUrl?: unknown
+    encryptedToken?: unknown
+    lastSyncedAt?: unknown
+    listenOnly?: unknown
+  }
 }
 
 type PersistedSettings = {
@@ -81,7 +160,9 @@ type PersistedSettings = {
   useSystemAccent: boolean
   summaryLanguage: SummaryLanguage
   uiLanguage: UiLanguage
-  cloud: PersistedCloud
+  deviceSync: PersistedDeviceSync
+  /** Per-record timestamps behind cross-device last-write-wins merging. */
+  syncMeta: SyncMeta
   aiReplyPreferences: AiReplyPreferences
   aiFeatures: AiFeatureToggles
 }
@@ -117,30 +198,176 @@ function emptyAiUsage(): PersistedAiUsage {
   }
 }
 
-function emptyCloud(): PersistedCloud {
+function emptySyncMeta(): SyncMeta {
+  return { categoryUpdatedAt: {}, categoryDeletedAt: {}, kvUpdatedAt: {} }
+}
+
+function sanitizeStampMap(value: unknown): Record<string, number> {
+  if (!value || typeof value !== 'object') return {}
+  const out: Record<string, number> = {}
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+      out[key] = Math.round(raw)
+    }
+  }
+  return out
+}
+
+function sanitizeEtags(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object') return {}
+  const out: Record<string, string> = {}
+  for (const [deviceId, etag] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof etag === 'string' && deviceId.length > 0 && deviceId.length < 200) {
+      out[deviceId.slice(0, 200)] = etag.slice(0, 500)
+    }
+  }
+  return out
+}
+
+function sanitizeSyncMeta(value: unknown): SyncMeta {
+  if (!value || typeof value !== 'object') return emptySyncMeta()
+  const raw = value as Partial<SyncMeta>
   return {
-    enabled: false,
-    databaseUrl: '',
-    encryptedToken: null,
-    lastSyncedAt: null,
-    lastEventId: 0,
-    listenOnly: false
+    categoryUpdatedAt: sanitizeStampMap(raw.categoryUpdatedAt),
+    categoryDeletedAt: sanitizeStampMap(raw.categoryDeletedAt),
+    kvUpdatedAt: sanitizeStampMap(raw.kvUpdatedAt)
   }
 }
 
-function sanitizeCloud(value: unknown): PersistedCloud {
-  if (!value || typeof value !== 'object') return emptyCloud()
-  const raw = value as Partial<PersistedCloud>
+function sanitizeDirectory(value: unknown): string {
+  if (typeof value !== 'string') return DEVICE_SYNC_DIRECTORY
+  const trimmed = value
+    .trim()
+    .replace(/^\/+|\/+$/g, '')
+    .slice(0, 200)
+  return trimmed || DEVICE_SYNC_DIRECTORY
+}
+
+function emptyDeviceSync(): PersistedDeviceSync {
   return {
-    enabled: Boolean(raw.enabled),
-    databaseUrl: typeof raw.databaseUrl === 'string' ? raw.databaseUrl.trim() : '',
-    encryptedToken:
-      typeof raw.encryptedToken === 'string' && raw.encryptedToken.length > 0
-        ? raw.encryptedToken
+    enabled: false,
+    transport: null,
+    webdav: null,
+    folderPath: '',
+    libsql: null,
+    encryptedPassphrase: null,
+    lastSyncedAt: null,
+    lastError: null,
+    deviceId: randomUUID(),
+    deviceName: hostname() || 'OpenMail device',
+    listenOnly: false,
+    deviceCount: 0,
+    lastPullCount: 0,
+    lastPushCount: 0,
+    lastPushedHash: null,
+    remoteEtags: {}
+  }
+}
+
+function sanitizeTransport(value: unknown): DeviceSyncTransport | null {
+  return value === 'webdav' || value === 'folder' || value === 'libsql' ? value : null
+}
+
+function sanitizeDeviceSync(value: unknown): PersistedDeviceSync {
+  if (!value || typeof value !== 'object') return emptyDeviceSync()
+  const raw = value as Partial<PersistedDeviceSync>
+
+  let webdav: PersistedWebDav | null = null
+  if (raw.webdav && typeof raw.webdav === 'object') {
+    const w = raw.webdav as Partial<PersistedWebDav>
+    const url = typeof w.url === 'string' ? w.url.trim() : ''
+    if (url) {
+      webdav = {
+        preset: w.preset === 'jianguoyun' ? 'jianguoyun' : 'custom',
+        url,
+        username: typeof w.username === 'string' ? w.username.trim() : '',
+        encryptedPassword:
+          typeof w.encryptedPassword === 'string' && w.encryptedPassword.length > 0
+            ? w.encryptedPassword
+            : null,
+        directory: sanitizeDirectory(w.directory),
+        allowSelfSigned: Boolean(w.allowSelfSigned)
+      }
+    }
+  }
+
+  let libsql: PersistedLibsql | null = null
+  if (raw.libsql && typeof raw.libsql === 'object') {
+    const l = raw.libsql as Partial<PersistedLibsql>
+    const databaseUrl = typeof l.databaseUrl === 'string' ? l.databaseUrl.trim() : ''
+    if (databaseUrl) {
+      libsql = {
+        databaseUrl,
+        encryptedToken:
+          typeof l.encryptedToken === 'string' && l.encryptedToken.length > 0
+            ? l.encryptedToken
+            : null
+      }
+    }
+  }
+
+  const transport = sanitizeTransport(raw.transport)
+  const deviceName =
+    typeof raw.deviceName === 'string' && raw.deviceName.trim()
+      ? raw.deviceName.trim().slice(0, 100)
+      : hostname() || 'OpenMail device'
+
+  return {
+    enabled: Boolean(raw.enabled) && transport !== null,
+    transport,
+    webdav,
+    folderPath: typeof raw.folderPath === 'string' ? raw.folderPath.trim() : '',
+    libsql,
+    encryptedPassphrase:
+      typeof raw.encryptedPassphrase === 'string' && raw.encryptedPassphrase.length > 0
+        ? raw.encryptedPassphrase
         : null,
     lastSyncedAt: typeof raw.lastSyncedAt === 'number' ? raw.lastSyncedAt : null,
-    lastEventId: typeof raw.lastEventId === 'number' ? raw.lastEventId : 0,
-    listenOnly: Boolean(raw.listenOnly)
+    lastError: typeof raw.lastError === 'string' ? raw.lastError.slice(0, 500) : null,
+    deviceId:
+      typeof raw.deviceId === 'string' && raw.deviceId.length > 0 ? raw.deviceId : randomUUID(),
+    deviceName,
+    listenOnly: Boolean(raw.listenOnly),
+    deviceCount:
+      typeof raw.deviceCount === 'number' && raw.deviceCount >= 0 ? Math.round(raw.deviceCount) : 0,
+    lastPullCount:
+      typeof raw.lastPullCount === 'number' && raw.lastPullCount >= 0
+        ? Math.round(raw.lastPullCount)
+        : 0,
+    lastPushCount:
+      typeof raw.lastPushCount === 'number' && raw.lastPushCount >= 0
+        ? Math.round(raw.lastPushCount)
+        : 0,
+    lastPushedHash: typeof raw.lastPushedHash === 'string' ? raw.lastPushedHash : null,
+    remoteEtags: sanitizeEtags(raw.remoteEtags)
+  }
+}
+
+/**
+ * Resolve the persisted cross-device config, folding a pre-2.1 Turso
+ * connection into the new transport model. Existing users keep syncing
+ * without re-entering anything.
+ */
+function resolveDeviceSync(
+  parsed: Partial<PersistedSettings> & LegacyCloudFields
+): PersistedDeviceSync {
+  const current = sanitizeDeviceSync(parsed.deviceSync)
+  if (parsed.deviceSync !== undefined) return current
+  const legacy = parsed.cloud
+  if (!legacy || typeof legacy !== 'object' || !legacy.enabled) return current
+  const databaseUrl = typeof legacy.databaseUrl === 'string' ? legacy.databaseUrl.trim() : ''
+  const encryptedToken =
+    typeof legacy.encryptedToken === 'string' && legacy.encryptedToken.length > 0
+      ? legacy.encryptedToken
+      : null
+  if (!databaseUrl || !encryptedToken) return current
+  return {
+    ...current,
+    enabled: true,
+    transport: 'libsql',
+    libsql: { databaseUrl, encryptedToken },
+    lastSyncedAt: typeof legacy.lastSyncedAt === 'number' ? legacy.lastSyncedAt : null,
+    listenOnly: Boolean(legacy.listenOnly)
   }
 }
 
@@ -165,7 +392,8 @@ function makeInitialSettings(): PersistedSettings {
     useSystemAccent: true,
     summaryLanguage: SUMMARY_LANGUAGE_DEFAULT,
     uiLanguage: UI_LANGUAGE_DEFAULT,
-    cloud: emptyCloud(),
+    deviceSync: emptyDeviceSync(),
+    syncMeta: emptySyncMeta(),
     aiReplyPreferences: { ...AI_REPLY_PREFERENCES_DEFAULT },
     aiFeatures: { ...AI_FEATURES_DEFAULT }
   }
@@ -401,7 +629,9 @@ function sanitizeCategories(value: unknown): Category[] {
 async function read(): Promise<PersistedSettings> {
   try {
     const raw = await readFile(settingsPath(), 'utf8')
-    const parsed = JSON.parse(raw) as Partial<PersistedSettings> & LegacyAiFields
+    const parsed = JSON.parse(raw) as Partial<PersistedSettings> &
+      LegacyAiFields &
+      LegacyCloudFields
     // Files written by ≤1.2.x carry `aiProvider` + per-vendor `encryptedKeys`.
     // Map the saved variant onto the endpoint model; the key blob carries over
     // untouched (safeStorage format is identical). The migration is
@@ -431,7 +661,8 @@ async function read(): Promise<PersistedSettings> {
       useSystemAccent: typeof parsed.useSystemAccent === 'boolean' ? parsed.useSystemAccent : true,
       summaryLanguage: sanitizeSummaryLanguage(parsed.summaryLanguage),
       uiLanguage: sanitizeUiLanguage(parsed.uiLanguage),
-      cloud: sanitizeCloud(parsed.cloud),
+      deviceSync: resolveDeviceSync(parsed),
+      syncMeta: sanitizeSyncMeta(parsed.syncMeta),
       aiReplyPreferences: sanitizeAiReplyPreferences(parsed.aiReplyPreferences),
       aiFeatures: sanitizeAiFeatures(parsed.aiFeatures)
     }
@@ -460,6 +691,11 @@ export async function initSettings(): Promise<void> {
     }
     throw err
   }
+  // Re-write once so first-launch migrations (legacy Turso config → device
+  // sync, a fresh device id) are persisted instead of regenerated on every
+  // read.
+  const migrated = await read()
+  await write(migrated)
 }
 
 function toUi(settings: PersistedSettings): UiSettings {
@@ -478,20 +714,42 @@ function toUi(settings: PersistedSettings): UiSettings {
     useSystemAccent: settings.useSystemAccent,
     summaryLanguage: settings.summaryLanguage,
     uiLanguage: settings.uiLanguage,
-    cloud: toCloudUi(settings.cloud),
+    deviceSync: toDeviceSyncUi(settings.deviceSync),
     aiReplyPreferences: settings.aiReplyPreferences,
     aiFeatures: settings.aiFeatures
   }
 }
 
-function toCloudUi(cloud: PersistedCloud): CloudConfig {
+function toDeviceSyncUi(sync: PersistedDeviceSync): DeviceSyncConfig {
   return {
-    enabled: cloud.enabled,
-    databaseUrl: cloud.databaseUrl,
-    hasToken: Boolean(cloud.encryptedToken),
-    lastSyncedAt: cloud.lastSyncedAt,
-    lastEventId: cloud.lastEventId,
-    listenOnly: cloud.listenOnly
+    enabled: sync.enabled,
+    transport: sync.transport,
+    webdav: sync.webdav
+      ? {
+          preset: sync.webdav.preset,
+          url: sync.webdav.url,
+          username: sync.webdav.username,
+          hasPassword: Boolean(sync.webdav.encryptedPassword),
+          directory: sync.webdav.directory,
+          allowSelfSigned: sync.webdav.allowSelfSigned
+        }
+      : null,
+    folder: sync.folderPath ? { path: sync.folderPath } : null,
+    libsql: sync.libsql
+      ? {
+          databaseUrl: sync.libsql.databaseUrl,
+          hasToken: Boolean(sync.libsql.encryptedToken)
+        }
+      : null,
+    hasPassphrase: Boolean(sync.encryptedPassphrase),
+    lastSyncedAt: sync.lastSyncedAt,
+    lastError: sync.lastError,
+    deviceId: sync.deviceId,
+    deviceName: sync.deviceName,
+    listenOnly: sync.listenOnly,
+    deviceCount: sync.deviceCount,
+    lastPullCount: sync.lastPullCount,
+    lastPushCount: sync.lastPushCount
   }
 }
 
@@ -580,6 +838,17 @@ export async function setLoadRemoteImages(enabled: boolean): Promise<UiSettings>
   return toUi(next)
 }
 
+function sameCategory(a: Category, b: Category): boolean {
+  return (
+    a.id === b.id &&
+    a.name === b.name &&
+    a.instructions === b.instructions &&
+    a.icon === b.icon &&
+    a.countMode === b.countMode &&
+    JSON.stringify(a.action) === JSON.stringify(b.action)
+  )
+}
+
 export async function setCategories(
   categories: Category[],
   uncategorizedAction: CategoryAction,
@@ -587,12 +856,47 @@ export async function setCategories(
   uncategorizedCountMode: CategoryCountMode
 ): Promise<UiSettings> {
   const current = await read()
+  const now = Date.now()
+  const nextCategories = sanitizeCategories(categories)
+  const nextAction = sanitizeAction(uncategorizedAction)
+  const nextAllow = Boolean(allowUncategorized)
+  const nextCountMode = sanitizeCountMode(uncategorizedCountMode)
+
+  const meta: SyncMeta = {
+    categoryUpdatedAt: { ...current.syncMeta.categoryUpdatedAt },
+    categoryDeletedAt: { ...current.syncMeta.categoryDeletedAt },
+    kvUpdatedAt: { ...current.syncMeta.kvUpdatedAt }
+  }
+  const previousById = new Map(current.categories.map((category) => [category.id, category]))
+  const nextIds = new Set(nextCategories.map((category) => category.id))
+  nextCategories.forEach((category, index) => {
+    const previous = previousById.get(category.id)
+    const previousIndex = current.categories.findIndex((item) => item.id === category.id)
+    if (!previous || previousIndex !== index || !sameCategory(previous, category)) {
+      meta.categoryUpdatedAt[category.id] = now
+    }
+    delete meta.categoryDeletedAt[category.id]
+  })
+  for (const previous of current.categories) {
+    if (!nextIds.has(previous.id)) meta.categoryDeletedAt[previous.id] = now
+  }
+  if (JSON.stringify(current.uncategorizedAction) !== JSON.stringify(nextAction)) {
+    meta.kvUpdatedAt[SYNC_KV_KEYS.uncategorizedAction] = now
+  }
+  if (current.allowUncategorized !== nextAllow) {
+    meta.kvUpdatedAt[SYNC_KV_KEYS.allowUncategorized] = now
+  }
+  if (current.uncategorizedCountMode !== nextCountMode) {
+    meta.kvUpdatedAt[SYNC_KV_KEYS.uncategorizedCountMode] = now
+  }
+
   const next: PersistedSettings = {
     ...current,
-    categories: sanitizeCategories(categories),
-    allowUncategorized: Boolean(allowUncategorized),
-    uncategorizedAction: sanitizeAction(uncategorizedAction),
-    uncategorizedCountMode: sanitizeCountMode(uncategorizedCountMode)
+    categories: nextCategories,
+    allowUncategorized: nextAllow,
+    uncategorizedAction: nextAction,
+    uncategorizedCountMode: nextCountMode,
+    syncMeta: meta
   }
   await write(next)
   return toUi(next)
@@ -613,7 +917,20 @@ export async function reorderCategories(orderedIds: string[]): Promise<UiSetting
   for (const category of current.categories) {
     if (!seen.has(category.id)) reordered.push(category)
   }
-  const next: PersistedSettings = { ...current, categories: reordered }
+  const orderChanged = reordered.some(
+    (category, index) => current.categories[index]?.id !== category.id
+  )
+  const syncMeta: SyncMeta = orderChanged
+    ? {
+        ...current.syncMeta,
+        categoryUpdatedAt: { ...current.syncMeta.categoryUpdatedAt }
+      }
+    : current.syncMeta
+  if (orderChanged) {
+    const now = Date.now()
+    for (const category of reordered) syncMeta.categoryUpdatedAt[category.id] = now
+  }
+  const next: PersistedSettings = { ...current, categories: reordered, syncMeta }
   await write(next)
   return toUi(next)
 }
@@ -641,9 +958,20 @@ export async function setUseSystemAccent(enabled: boolean): Promise<UiSettings> 
 
 export async function setSummaryLanguage(language: SummaryLanguage): Promise<UiSettings> {
   const current = await read()
+  const nextLanguage = sanitizeSummaryLanguage(language)
   const next: PersistedSettings = {
     ...current,
-    summaryLanguage: sanitizeSummaryLanguage(language)
+    summaryLanguage: nextLanguage,
+    syncMeta:
+      current.summaryLanguage === nextLanguage
+        ? current.syncMeta
+        : {
+            ...current.syncMeta,
+            kvUpdatedAt: {
+              ...current.syncMeta.kvUpdatedAt,
+              [SYNC_KV_KEYS.summaryLanguage]: Date.now()
+            }
+          }
   }
   await write(next)
   return toUi(next)
@@ -753,100 +1081,309 @@ export async function resetAiUsage(): Promise<AiUsageSummary> {
 }
 
 // ---------------------------------------------------------------------------
-// Cloud (Cloudflare D1) credentials
+// Cross-device sync configuration
 // ---------------------------------------------------------------------------
 
-/**
- * Persist D1 credentials. The API token is encrypted via safeStorage before
- * touching disk — same pattern as IMAP passwords and AI provider keys.
- * Marks the connection as enabled; callers that want "disabled" use
- * `disconnectCloud` instead.
- */
-export async function setCloudCredentials(
-  databaseUrl: string,
-  authToken: string
-): Promise<UiSettings> {
+function requireSecureStorage(): void {
   if (!safeStorage.isEncryptionAvailable()) {
-    throw i18nError('errors.secureStorageStoreCloud')
+    throw i18nError('errors.deviceSync.secureStorage')
   }
-  const current = await read()
-  const encryptedToken = safeStorage.encryptString(authToken).toString('base64')
-  const next: PersistedSettings = {
-    ...current,
-    cloud: {
-      enabled: true,
-      databaseUrl: databaseUrl.trim(),
-      encryptedToken,
-      // Reset both the pull clock and the event cursor so the first
-      // syncCloudNow after a (re)connect replays the whole event backlog.
-      lastSyncedAt: null,
-      lastEventId: 0,
-      // Preserve the user's "listen-only" preference across reconnects.
-      listenOnly: current.cloud.listenOnly
-    }
-  }
-  await write(next)
-  return toUi(next)
 }
 
-export async function disconnectCloud(): Promise<UiSettings> {
-  const current = await read()
-  const next: PersistedSettings = { ...current, cloud: emptyCloud() }
-  await write(next)
-  return toUi(next)
+function encryptValue(value: string): string {
+  requireSecureStorage()
+  return safeStorage.encryptString(value).toString('base64')
 }
 
-/**
- * Load the plaintext credentials for the main process. Returns null when the
- * user hasn't connected yet or when the token can't be decrypted (e.g. moved
- * the settings file across machines, where safeStorage keys differ).
- */
-export async function getCloudCredentials(): Promise<{
-  databaseUrl: string
-  authToken: string
-} | null> {
-  const settings = await read()
-  const { cloud } = settings
-  if (!cloud.enabled || !cloud.encryptedToken || !cloud.databaseUrl) {
-    return null
-  }
+function decryptSecret(blob: string | null): string | null {
+  if (!blob) return null
   if (!safeStorage.isEncryptionAvailable()) return null
   try {
-    const authToken = safeStorage.decryptString(Buffer.from(cloud.encryptedToken, 'base64'))
-    return { databaseUrl: cloud.databaseUrl, authToken }
+    return safeStorage.decryptString(Buffer.from(blob, 'base64'))
   } catch (err) {
-    console.error('[settings] could not decrypt cloud token:', err)
+    console.error('[settings] could not decrypt a device-sync secret:', err)
     return null
   }
 }
 
-export async function setCloudLastSyncedAt(ms: number): Promise<void> {
-  const current = await read()
-  const next: PersistedSettings = {
-    ...current,
-    cloud: { ...current.cloud, lastSyncedAt: ms }
-  }
-  await write(next)
+function normalizeWebDavUrl(value: string | undefined, preset: 'jianguoyun' | 'custom'): string {
+  let url = (value ?? '').trim()
+  if (!url && preset === 'jianguoyun') url = 'https://dav.jianguoyun.com/dav/'
+  if (!url) return ''
+  if (!/^https?:\/\//i.test(url)) url = `https://${url}`
+  return `${url.replace(/\/+$/, '')}/`
 }
 
-/** Toggle the per-device "listen-only" flag. Preserved across reconnects. */
-export async function setCloudListenOnly(enabled: boolean): Promise<UiSettings> {
+/**
+ * Resolve a candidate setup into plaintext secrets, filling blank secrets
+ * from the stored config. Used both by "Test connection" (no writes) and by
+ * configure (which then encrypts and persists them).
+ */
+export async function resolveDeviceSyncSetup(setup: DeviceSyncSetup): Promise<DeviceSyncSecrets> {
+  const current = await read()
+  const previous = current.deviceSync
+  const passphrase = setup.passphrase?.trim()
+    ? setup.passphrase.trim()
+    : decryptSecret(previous.encryptedPassphrase)
+
+  if (setup.transport === 'webdav') {
+    const input = setup.webdav
+    const url = normalizeWebDavUrl(input?.url, input?.preset ?? 'custom')
+    const username = input?.username.trim() ?? ''
+    const password = input?.password?.trim()
+      ? input.password.trim()
+      : decryptSecret(previous.webdav?.encryptedPassword ?? null)
+    if (!url || !username) throw i18nError('errors.deviceSync.missingFields')
+    if (!password) throw i18nError('errors.deviceSync.missingFields')
+    if (!passphrase) throw i18nError('errors.deviceSync.missingPassphrase')
+    return {
+      transport: 'webdav',
+      webdav: {
+        url,
+        username,
+        password,
+        directory: sanitizeDirectory(input?.directory),
+        allowSelfSigned: Boolean(input?.allowSelfSigned)
+      },
+      folderPath: null,
+      libsql: null,
+      passphrase
+    }
+  }
+
+  if (setup.transport === 'folder') {
+    const path = setup.folder?.path.trim() ?? ''
+    if (!path) throw i18nError('errors.deviceSync.missingFields')
+    if (!passphrase) throw i18nError('errors.deviceSync.missingPassphrase')
+    return {
+      transport: 'folder',
+      webdav: null,
+      folderPath: path,
+      libsql: null,
+      passphrase
+    }
+  }
+
+  if (setup.transport !== 'libsql') {
+    throw i18nError('errors.deviceSync.unsupportedTransport')
+  }
+  const databaseUrl = setup.libsql?.databaseUrl.trim() ?? ''
+  const authToken = setup.libsql?.authToken?.trim()
+    ? setup.libsql.authToken.trim()
+    : decryptSecret(previous.libsql?.encryptedToken ?? null)
+  if (!databaseUrl || !authToken) throw i18nError('errors.deviceSync.missingFields')
+  return {
+    transport: 'libsql',
+    webdav: null,
+    folderPath: null,
+    libsql: { databaseUrl, authToken },
+    passphrase
+  }
+}
+
+/**
+ * Persist a validated setup and enable sync. Secrets are encrypted with
+ * safeStorage; the old Turso connection is kept under `libsql` so existing
+ * users do not lose it when they try a file transport.
+ */
+export async function configureDeviceSync(setup: DeviceSyncSetup): Promise<UiSettings> {
+  const secrets = await resolveDeviceSyncSetup(setup)
+  const current = await read()
+  const previous = current.deviceSync
+  const next: PersistedDeviceSync = {
+    ...previous,
+    enabled: true,
+    transport: secrets.transport,
+    lastSyncedAt: null,
+    lastError: null,
+    deviceCount: 0,
+    lastPullCount: 0,
+    lastPushCount: 0,
+    lastPushedHash: null,
+    remoteEtags: {}
+  }
+
+  if (secrets.transport === 'webdav' && secrets.webdav) {
+    next.webdav = {
+      preset: setup.transport === 'webdav' ? (setup.webdav?.preset ?? 'custom') : 'custom',
+      url: secrets.webdav.url,
+      username: secrets.webdav.username,
+      encryptedPassword: encryptValue(secrets.webdav.password),
+      directory: secrets.webdav.directory,
+      allowSelfSigned: secrets.webdav.allowSelfSigned
+    }
+  }
+  if (secrets.transport === 'folder' && secrets.folderPath) {
+    next.folderPath = secrets.folderPath
+  }
+  if (secrets.transport === 'libsql' && secrets.libsql) {
+    next.libsql = {
+      databaseUrl: secrets.libsql.databaseUrl,
+      encryptedToken: encryptValue(secrets.libsql.authToken)
+    }
+  }
+  next.encryptedPassphrase = secrets.passphrase ? encryptValue(secrets.passphrase) : null
+
+  const nextSettings: PersistedSettings = { ...current, deviceSync: next }
+  await write(nextSettings)
+  return toUi(nextSettings)
+}
+
+/** Drop stored credentials; remote snapshots are left untouched. */
+export async function disconnectDeviceSync(): Promise<UiSettings> {
+  const current = await read()
+  const fresh = emptyDeviceSync()
+  fresh.deviceId = current.deviceSync.deviceId
+  fresh.deviceName = current.deviceSync.deviceName
+  fresh.listenOnly = current.deviceSync.listenOnly
+  const next: PersistedSettings = { ...current, deviceSync: fresh }
+  await write(next)
+  return toUi(next)
+}
+
+/**
+ * Decrypted transport credentials for the engine. Null when sync is disabled
+ * or a stored secret can no longer be decrypted (e.g. the settings file was
+ * copied from another machine, where safeStorage keys differ).
+ */
+export async function getDeviceSyncSecrets(): Promise<DeviceSyncSecrets | null> {
+  const { deviceSync } = await read()
+  if (!deviceSync.enabled || !deviceSync.transport) return null
+  const passphrase = decryptSecret(deviceSync.encryptedPassphrase)
+
+  if (deviceSync.transport === 'webdav') {
+    if (!deviceSync.webdav?.encryptedPassword) return null
+    const password = decryptSecret(deviceSync.webdav.encryptedPassword)
+    if (!password) return null
+    return {
+      transport: 'webdav',
+      webdav: {
+        url: deviceSync.webdav.url,
+        username: deviceSync.webdav.username,
+        password,
+        directory: deviceSync.webdav.directory,
+        allowSelfSigned: deviceSync.webdav.allowSelfSigned
+      },
+      folderPath: null,
+      libsql: null,
+      passphrase
+    }
+  }
+
+  if (deviceSync.transport === 'folder') {
+    if (!deviceSync.folderPath) return null
+    return {
+      transport: 'folder',
+      webdav: null,
+      folderPath: deviceSync.folderPath,
+      libsql: null,
+      passphrase
+    }
+  }
+
+  if (!deviceSync.libsql?.encryptedToken) return null
+  const authToken = decryptSecret(deviceSync.libsql.encryptedToken)
+  if (!authToken) return null
+  return {
+    transport: 'libsql',
+    webdav: null,
+    folderPath: null,
+    libsql: { databaseUrl: deviceSync.libsql.databaseUrl, authToken },
+    passphrase
+  }
+}
+
+export async function getDeviceSyncConfig(): Promise<DeviceSyncConfig> {
+  return toDeviceSyncUi((await read()).deviceSync)
+}
+
+/** Internal state the sync engine needs (cursor/hash), not for the renderer. */
+export async function getDeviceSyncInternalState(): Promise<{
+  lastPushedHash: string | null
+  remoteEtags: Record<string, string>
+}> {
+  const { deviceSync } = await read()
+  return { lastPushedHash: deviceSync.lastPushedHash, remoteEtags: deviceSync.remoteEtags }
+}
+
+export async function setDeviceSyncListenOnly(enabled: boolean): Promise<UiSettings> {
   const current = await read()
   const next: PersistedSettings = {
     ...current,
-    cloud: { ...current.cloud, listenOnly: Boolean(enabled) }
+    deviceSync: { ...current.deviceSync, listenOnly: Boolean(enabled) }
   }
   await write(next)
   return toUi(next)
 }
 
-/** Advance the cloud event cursor. Monotonic — callers should never decrease it. */
-export async function setCloudLastEventId(id: number): Promise<void> {
+export async function setDeviceSyncDeviceName(name: string): Promise<UiSettings> {
   const current = await read()
-  if (id <= current.cloud.lastEventId) return
+  const trimmed = name.trim().slice(0, 100)
+  if (!trimmed) return toUi(current)
   const next: PersistedSettings = {
     ...current,
-    cloud: { ...current.cloud, lastEventId: id }
+    deviceSync: { ...current.deviceSync, deviceName: trimmed }
+  }
+  await write(next)
+  return toUi(next)
+}
+
+export type DeviceSyncStatusPatch = {
+  lastSyncedAt?: number | null
+  lastError?: string | null
+  deviceCount?: number
+  lastPullCount?: number
+  lastPushCount?: number
+  lastPushedHash?: string | null
+  remoteEtags?: Record<string, string>
+}
+
+export async function patchDeviceSyncStatus(patch: DeviceSyncStatusPatch): Promise<void> {
+  const current = await read()
+  const deviceSync: PersistedDeviceSync = { ...current.deviceSync }
+  if (patch.lastSyncedAt !== undefined) deviceSync.lastSyncedAt = patch.lastSyncedAt
+  if (patch.lastError !== undefined) deviceSync.lastError = patch.lastError
+  if (patch.deviceCount !== undefined) deviceSync.deviceCount = patch.deviceCount
+  if (patch.lastPullCount !== undefined) deviceSync.lastPullCount = patch.lastPullCount
+  if (patch.lastPushCount !== undefined) deviceSync.lastPushCount = patch.lastPushCount
+  if (patch.lastPushedHash !== undefined) deviceSync.lastPushedHash = patch.lastPushedHash
+  if (patch.remoteEtags !== undefined) deviceSync.remoteEtags = patch.remoteEtags
+  await write({ ...current, deviceSync })
+}
+
+/** Per-record timestamps used by the snapshot builder. */
+export async function getSyncMeta(): Promise<SyncMeta> {
+  return (await read()).syncMeta
+}
+
+/**
+ * Apply a fully merged remote state. Unlike the user-facing setters, this
+ * writes the given timestamps verbatim — it is the result of an LWW merge,
+ * not a local edit, so it must not restamp anything.
+ */
+export async function applySyncedSettings(input: {
+  categories: Category[]
+  categoryUpdatedAt: Record<string, number>
+  categoryDeletedAt: Record<string, number>
+  summaryLanguage: SummaryLanguage
+  uncategorizedAction: CategoryAction
+  allowUncategorized: boolean
+  uncategorizedCountMode: CategoryCountMode
+  kvUpdatedAt: Record<string, number>
+}): Promise<void> {
+  const current = await read()
+  const next: PersistedSettings = {
+    ...current,
+    categories: sanitizeCategories(input.categories),
+    summaryLanguage: sanitizeSummaryLanguage(input.summaryLanguage),
+    uncategorizedAction: sanitizeAction(input.uncategorizedAction),
+    allowUncategorized: Boolean(input.allowUncategorized),
+    uncategorizedCountMode: sanitizeCountMode(input.uncategorizedCountMode),
+    syncMeta: {
+      categoryUpdatedAt: sanitizeStampMap(input.categoryUpdatedAt),
+      categoryDeletedAt: sanitizeStampMap(input.categoryDeletedAt),
+      kvUpdatedAt: sanitizeStampMap(input.kvUpdatedAt)
+    }
   }
   await write(next)
 }

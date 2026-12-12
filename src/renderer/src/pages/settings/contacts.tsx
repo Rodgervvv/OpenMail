@@ -130,7 +130,7 @@ export function SettingsContactsPage(): React.JSX.Element {
             </Button>
             {state.storedAddresses > 0 && (
               <Button variant="outline" onClick={handleDisconnect} disabled={action === 'loading'}>
-                {t('cloud.disconnect')}
+                {t('contactsSettings.disconnect')}
               </Button>
             )}
           </div>
