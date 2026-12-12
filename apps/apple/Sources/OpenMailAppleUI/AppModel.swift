@@ -30,6 +30,12 @@ public final class AppModel {
     public var errorMessage: String?
     public var isLoadingBody = false
     public var messageBodies: [String: (html: String?, text: String?)] = [:]
+    public var digest: [String]?
+    public var isDigesting = false
+    public var isAnalyzing = false
+    /// Scope drives which slice of messages the list shows (mirrors the web
+    /// build's routes).
+    public var scope: MailScope = .allInboxes
 
     public let store: MailStore
     private let controller = SyncEngineBox()
@@ -42,10 +48,11 @@ public final class AppModel {
 
     public func bootstrap() {
         do {
+            try store.ensureSchema()
             accounts = try store.accounts()
             categories = try store.categories()
             preferences = store.preferences()
-            hasAIKey = KeychainStore.read(account: KeychainStore.aiAPIKeyAccount) != nil
+            hasAIKey = KeychainStore.has(account: KeychainStore.aiAPIKeyAccount)
             if let json = UserDefaults.standard.data(forKey: "aiConfig"),
                let config = try? JSONDecoder().decode(AIProviderConfig.self, from: json) {
                 aiConfig = config
@@ -74,7 +81,21 @@ public final class AppModel {
 
     public func reloadMessages() {
         do {
-            var list = try store.messages(accountId: nil, limit: 800)
+            var list = try store.messages(accountId: scopeAccountId, limit: 800)
+            switch scope {
+            case .important:
+                list = list.filter { $0.aiPriority == .high }
+            case .needsReply:
+                list = list.filter { $0.aiNeedsReply }
+            case .completed:
+                list = []
+            case .archived, .allArchived:
+                list = []
+            case .category(let id):
+                list = list.filter { $0.categoryId == id }
+            default:
+                break
+            }
             if let selectedCategoryId {
                 list = list.filter { $0.categoryId == selectedCategoryId }
             }
@@ -93,6 +114,30 @@ public final class AppModel {
             messages = list
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private var scopeAccountId: UUID? {
+        switch scope {
+        case .inbox(let id): id
+        default: nil
+        }
+    }
+
+    /// Unread count for a scope, used by the sidebar badges.
+    public func unreadCount(matching scope: MailScope) -> Int {
+        let all = (try? store.messages(accountId: accountId(for: scope), limit: 5000)) ?? []
+        switch scope {
+        case .important: return all.filter { !$0.seen && $0.aiPriority == .high }.count
+        case .needsReply: return all.filter { !$0.seen && $0.aiNeedsReply }.count
+        default: return all.filter { !$0.seen }.count
+        }
+    }
+
+    private func accountId(for scope: MailScope) -> UUID? {
+        switch scope {
+        case .inbox(let id): id
+        default: nil
         }
     }
 
@@ -245,16 +290,47 @@ public final class AppModel {
         }
     }
 
+    /// The AI key is read once per launch (see KeychainStore's cache) and
+    /// reused here, so opening a summary never touches the keychain again.
+    private var aiKey: String? {
+        hasAIKey ? KeychainStore.read(account: KeychainStore.aiAPIKeyAccount) : nil
+    }
+
     public func summarize(_ message: MailMessage) async -> String? {
-        let key = KeychainStore.read(account: KeychainStore.aiAPIKeyAccount)
-        let categorizer = AICategorizer(config: hasAIKey ? aiConfig : nil, apiKey: key, store: store)
+        let categorizer = AICategorizer(config: aiConfig, apiKey: aiKey, store: store)
         return await categorizer.summarize(message)
     }
 
     public func draftReply(to message: MailMessage, instruction: String) async -> String? {
-        let key = KeychainStore.read(account: KeychainStore.aiAPIKeyAccount)
-        let categorizer = AICategorizer(config: hasAIKey ? aiConfig : nil, apiKey: key, store: store)
+        let categorizer = AICategorizer(config: aiConfig, apiKey: aiKey, store: store)
         return await categorizer.draftReply(to: message, instruction: instruction)
+    }
+
+    // MARK: - Batch actions (list toolbar)
+
+    public func markAllVisibleCompleted() {
+        for message in messages where !message.seen {
+            markSeen(message, seen: true)
+        }
+    }
+
+    public func analyzeCurrentView() async {
+        guard hasAIKey, !isAnalyzing else { return }
+        isAnalyzing = true
+        defer { isAnalyzing = false }
+        let categorizer = AICategorizer(config: aiConfig, apiKey: aiKey, store: store)
+        await categorizer.categorize(messages: messages, categories: categories)
+        reloadMessages()
+        usage = try? store.usage()
+    }
+
+    public func digestCurrentView() async {
+        guard hasAIKey, !isDigesting else { return }
+        isDigesting = true
+        defer { isDigesting = false }
+        let categorizer = AICategorizer(config: aiConfig, apiKey: aiKey, store: store)
+        let points = await categorizer.digest(messages: messages)
+        digest = points
     }
 
     // MARK: - Preferences

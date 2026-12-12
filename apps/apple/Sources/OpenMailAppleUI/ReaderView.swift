@@ -2,90 +2,6 @@ import OpenMailApple
 import SwiftUI
 import WebKit
 
-public struct SidebarView: View {
-    @Environment(AppModel.self) private var model
-    @Binding var showingSettings: Bool
-    @Binding var showingCompose: Bool
-
-    public init(showingSettings: Binding<Bool>, showingCompose: Binding<Bool>) {
-        _showingSettings = showingSettings
-        _showingCompose = showingCompose
-    }
-
-    public var body: some View {
-        @Bindable var model = model
-        List {
-            Section("Mailboxes") {
-                Label("All Mail", systemImage: "tray.full")
-                    .badge(model.unreadCount)
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.selectedCategoryId = nil; model.reloadMessages() }
-                    .fontWeight(model.selectedCategoryId == nil ? .semibold : .regular)
-                Toggle(isOn: Binding(get: { model.showUnreadOnly }, set: { model.showUnreadOnly = $0; model.reloadMessages() })) {
-                    Label("Unread only", systemImage: "circle.fill")
-                        .font(.system(size: 12))
-                }
-                .toggleStyle(.checkbox)
-            }
-
-            if !model.categories.isEmpty {
-                Section("Categories") {
-                    ForEach(model.categories) { category in
-                        HStack(spacing: 8) {
-                            Image(systemName: category.symbol)
-                                .font(.system(size: 11))
-                                .foregroundStyle(Color(hex: category.colorHex))
-                                .frame(width: 16)
-                            Text(category.name)
-                            Spacer()
-                            if model.selectedCategoryId == category.id {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 9))
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            model.selectedCategoryId = category.id
-                            model.reloadMessages()
-                        }
-                    }
-                }
-            }
-
-            if !model.accounts.isEmpty {
-                Section("Accounts") {
-                    ForEach(model.accounts) { account in
-                        Label(account.title, systemImage: "person.crop.circle")
-                            .font(.system(size: 12))
-                    }
-                }
-            }
-        }
-        .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom) {
-            HStack(spacing: 6) {
-                Button {
-                    showingCompose = true
-                } label: {
-                    Label("New message", systemImage: "square.and.pencil")
-                        .labelStyle(.titleAndIcon)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(model.accounts.isEmpty)
-                Spacer()
-                Button {
-                    showingSettings = true
-                } label: {
-                    Image(systemName: "gearshape")
-                }
-                .help("Settings")
-            }
-            .padding(10)
-        }
-    }
-}
-
 // MARK: - Reader
 
 public struct ReaderView: View {
@@ -100,7 +16,7 @@ public struct ReaderView: View {
         Group {
             if let message = model.selectedMessage {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 18) {
                         header(message)
                         Divider()
                         if model.isLoadingBody {
@@ -124,30 +40,41 @@ public struct ReaderView: View {
                                 .foregroundStyle(.secondary)
                         }
                         if let summary {
-                            GroupBox("Summary") {
-                                Text(summary).font(.system(size: 12)).textSelection(.enabled)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Label("AI 总结", systemImage: "sparkles")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(Theme.secondary)
+                                Text(summary)
+                                    .font(.system(size: 12.5))
+                                    .textSelection(.enabled)
                             }
+                            .card()
                         }
                     }
-                    .padding(20)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 20)
+                    .frame(maxWidth: 820, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .center)
                 }
                 .toolbar {
                     ToolbarItemGroup(placement: .primaryAction) {
-                        Button {
-                            model.markSeen(message, seen: !message.seen)
-                        } label: { Image(systemName: message.seen ? "envelope.badge" : "envelope.open") }
-                            .help("Toggle read state")
+                        Button { model.markSeen(message, seen: !message.seen) } label: {
+                            Image(systemName: message.seen ? "envelope" : "envelope.open")
+                        }
+                        .help("切换已读状态")
                         Button { model.toggleFlag(message) } label: {
                             Image(systemName: message.flagged ? "flag.fill" : "flag")
                         }
-                        .help("Flag")
-                        Button { showingReply = true } label: { Image(systemName: "arrowshape.turn.up.left") }
-                            .help("Reply")
+                        .help("旗标")
+                        Button { showingReply = true } label: {
+                            Image(systemName: "arrowshape.turn.up.left")
+                        }
+                        .help("回复")
                         Button { Task { await runSummary(message) } } label: {
                             if summarizing { ProgressView().controlSize(.small) }
                             else { Image(systemName: "sparkles") }
                         }
-                        .help("Summarize with AI")
+                        .help("AI 总结")
                         .disabled(!model.hasAIKey || summarizing)
                     }
                 }
@@ -172,12 +99,19 @@ public struct ReaderView: View {
     @ViewBuilder
     private func header(_ message: MailMessage) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(message.displaySubject).font(.title3).fontWeight(.semibold).textSelection(.enabled)
+            Text(message.displaySubject)
+                .font(.system(size: 17, weight: .semibold))
+                .textSelection(.enabled)
             HStack(spacing: 10) {
                 Circle()
-                    .fill(Color(hex: "#5B7FFF").opacity(0.18))
-                    .frame(width: 32, height: 32)
-                    .overlay(Text(message.from?.initials ?? "?").font(.system(size: 12, weight: .semibold)))
+                    .fill(.regularMaterial)
+                    .frame(width: 34, height: 34)
+                    .overlay {
+                        Text(message.from?.initials ?? "?")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    .overlay { Circle().strokeBorder(.separator, lineWidth: 0.5) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(message.from?.displayName ?? "Unknown").font(.system(size: 12, weight: .medium))
                     Text(message.from?.address ?? "").font(.system(size: 11)).foregroundStyle(.secondary)
@@ -186,12 +120,28 @@ public struct ReaderView: View {
                 Text(Date(timeIntervalSince1970: message.date / 1000).formatted(date: .abbreviated, time: .shortened))
                     .font(.system(size: 11)).foregroundStyle(.secondary)
             }
-            if let category = model.categories.first(where: { $0.id == message.categoryId }) {
-                Label(category.name, systemImage: category.symbol)
-                    .font(.system(size: 10, weight: .medium))
-                    .padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(Color(hex: category.colorHex).opacity(0.15), in: Capsule())
-                    .foregroundStyle(Color(hex: category.colorHex))
+            HStack(spacing: 6) {
+                if let category = model.categories.first(where: { $0.id == message.categoryId }) {
+                    Label(category.name, systemImage: category.symbol)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Color(hex: category.colorHex).opacity(0.14), in: Capsule())
+                        .foregroundStyle(Color(hex: category.colorHex))
+                }
+                if message.aiPriority == .high {
+                    Label("重要", systemImage: "flame.fill")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(.orange.opacity(0.14), in: Capsule())
+                        .foregroundStyle(.orange)
+                }
+                if message.aiNeedsReply {
+                    Label("待回复", systemImage: "arrowshape.turn.up.left.fill")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(.blue.opacity(0.14), in: Capsule())
+                        .foregroundStyle(.blue)
+                }
             }
         }
     }

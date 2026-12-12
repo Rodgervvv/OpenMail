@@ -135,6 +135,29 @@ public actor AICategorizer {
         return try? await complete(system: system, user: body, config: config, apiKey: apiKey)
     }
 
+    /// A short bullet digest of the messages currently in view.
+    public func digest(messages: [MailMessage]) async -> [String]? {
+        guard isEnabled, let config, let apiKey, !messages.isEmpty else { return nil }
+        let previews = messages.prefix(25).map { message in
+            "- From \(message.from?.displayName ?? "") | \(message.subject ?? ""): " +
+            String((message.textBody ?? message.snippet ?? "").prefix(180))
+        }.joined(separator: "\n")
+        let system = """
+            Summarize the batch of emails below as 2-4 short bullet points in JSON:
+            {"points": ["...", "..."]}
+            Write in the same language as the messages. No preamble.
+            """
+        let reply = try? await complete(system: system, user: previews, config: config, apiKey: apiKey)
+        guard let reply else { return nil }
+        let json = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let start = json.firstIndex(of: "{"), let end = json.lastIndex(of: "}"),
+              let data = String(json[start...end]).data(using: .utf8),
+              let decoded = try? JSONDecoder().decode([String: [String]].self, from: data) else {
+            return nil
+        }
+        return decoded["points"]
+    }
+
     /// Draft a reply in the user's voice given the thread message.
     public func draftReply(to message: MailMessage, instruction: String) async -> String? {
         guard isEnabled, let config, let apiKey else { return nil }

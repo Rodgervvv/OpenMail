@@ -16,7 +16,7 @@ struct OpenMailAppMain: App {
         _model = State(initialValue: AppModel(store: store))
     }
 
-    /// Development helper: adds an account pointing at Tools/mock-imap.mjs.
+    /// Development helper: points the app at Tools/mock-imap.mjs.
     static func seedDemo(store: MailStore) {
         let account = MailAccount(
             displayName: "Mock Mailbox",
@@ -28,16 +28,17 @@ struct OpenMailAppMain: App {
         )
         try? KeychainStore.save("test", account: KeychainStore.passwordAccountKey(for: account.id))
         try? store.save(account: account)
-        let category = MailCategory(name: "Work", prompt: "Anything from a colleague or a work tool.", colorHex: "#3B82F6", symbol: "briefcase", sortIndex: 0)
-        let updates = MailCategory(name: "Updates", prompt: "Notifications and automated messages.", colorHex: "#8B5CF6", symbol: "bell", sortIndex: 1)
-        try? store.save(category: category)
-        try? store.save(category: updates)
+        try? store.save(category: MailCategory(name: "Work", prompt: "Anything from a colleague or a work tool.",
+                                               colorHex: "#3B82F6", symbol: "briefcase", sortIndex: 0))
+        try? store.save(category: MailCategory(name: "Updates", prompt: "Notifications and automated messages.",
+                                               colorHex: "#8B5CF6", symbol: "bell", sortIndex: 1))
     }
 
     var body: some Scene {
         WindowGroup("OpenMail") {
             RootView()
                 .environment(model)
+                .appAppearance(model.preferences.theme)
                 .task {
                     model.bootstrap()
                     model.startPolling()
@@ -46,7 +47,7 @@ struct OpenMailAppMain: App {
         }
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
-        .defaultSize(width: 1180, height: 780)
+        .defaultSize(width: 1240, height: 820)
         .commands {
             MailCommands(model: model)
         }
@@ -54,6 +55,7 @@ struct OpenMailAppMain: App {
         Settings {
             SettingsView()
                 .environment(model)
+                .appAppearance(model.preferences.theme)
         }
     }
 }
@@ -64,16 +66,23 @@ struct RootView: View {
     @State private var showingCompose = false
 
     var body: some View {
+        @Bindable var model = model
         NavigationSplitView {
-            SidebarView(showingSettings: $showingSettings, showingCompose: $showingCompose)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
+            SidebarView(scope: $model.scope, showingSettings: $showingSettings, showingCompose: $showingCompose)
+                .navigationSplitViewColumnWidth(
+                    min: 180, ideal: Theme.sidebarWidth, max: 260
+                )
         } content: {
-            MailListView()
-                .navigationSplitViewColumnWidth(min: 260, ideal: 340, max: 460)
+            MailListView(scope: model.scope)
+                .navigationSplitViewColumnWidth(
+                    min: Theme.listMinWidth, ideal: Theme.listIdealWidth, max: Theme.listMaxWidth
+                )
         } detail: {
             ReaderView()
         }
-        .navigationTitle(model.accounts.count == 1 ? model.accounts[0].title : "OpenMail")
+        .navigationTitle(windowTitle)
+        .toolbarBackgroundVisibility(.automatic, for: .windowToolbar)
+        .onChange(of: model.scope) { _, _ in model.reloadMessages() }
         .sheet(isPresented: $showingSettings) {
             SettingsView().environment(model)
         }
@@ -81,62 +90,64 @@ struct RootView: View {
             ComposeView(mode: .new, isPresented: $showingCompose).environment(model)
         }
         .safeAreaInset(edge: .bottom) {
-            if let message = model.statusMessage ?? model.errorMessage {
-                Text(message)
-                    .font(.system(size: 11))
-                    .foregroundStyle(model.errorMessage != nil ? .red : .secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12).padding(.vertical, 4)
-                    .background(.bar)
+            if let status = model.statusMessage ?? model.errorMessage {
+                StatusBar(text: status, isError: model.errorMessage != nil)
             }
         }
     }
+
+    private var windowTitle: String {
+        if model.accounts.count == 1 { return model.accounts[0].title }
+        return "OpenMail"
+    }
 }
 
-/// The real macOS menu bar, including the Mail and AI menus the Electron build
-/// had in the window instead.
+/// A slim status strip at the bottom, matching the web build's footer.
+struct StatusBar: View {
+    let text: String
+    let isError: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(isError ? Color.red : Color.green.opacity(0.8))
+                .frame(width: 6, height: 6)
+            Text(text)
+                .font(.system(size: 11))
+                .foregroundStyle(isError ? .red : Theme.secondary)
+                .lineLimit(1)
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(.bar)
+    }
+}
+
 struct MailCommands: Commands {
     let model: AppModel
 
     var body: some Commands {
-        CommandGroup(replacing: .newItem) {
-            Button("New Message") { }
-                .keyboardShortcut("n", modifiers: .command)
-                .disabled(true)
-        }
-        CommandMenu("Mail") {
-            Button("Check for New Mail") { Task { await model.syncNow() } }
+        CommandMenu("邮件") {
+            Button("收取新邮件") { Task { await model.syncNow() } }
                 .keyboardShortcut("r", modifiers: .command)
             Divider()
-            Button("Mark as Read") {
+            Button("标记为已读") {
                 if let message = model.selectedMessage { model.markSeen(message, seen: true) }
             }
             .keyboardShortcut("u", modifiers: [.command, .shift])
-            Button("Mark as Unread") {
+            Button("标记为未读") {
                 if let message = model.selectedMessage { model.markSeen(message, seen: false) }
             }
-            Button("Toggle Flag") {
+            Button("切换旗标") {
                 if let message = model.selectedMessage { model.toggleFlag(message) }
             }
             .keyboardShortcut("l", modifiers: [.command, .shift])
         }
         CommandMenu("AI") {
-            Button("Summarize Selected Message") {
-                guard let message = model.selectedMessage else { return }
-                Task {
-                    if let summary = await model.summarize(message) {
-                        model.statusMessage = summary
-                    } else {
-                        model.errorMessage = "Configure an AI provider in Settings first."
-                    }
-                }
-            }
-        }
-        CommandGroup(after: .toolbar) {
-            Button("Show Unread Only") {
-                model.showUnreadOnly.toggle()
-                model.reloadMessages()
-            }
+            Button("汇总当前视图") { Task { await model.digestCurrentView() } }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+            Button("分析当前视图全部") { Task { await model.analyzeCurrentView() } }
         }
     }
 }
