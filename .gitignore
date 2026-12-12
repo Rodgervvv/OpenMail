@@ -1,7 +1,33 @@
+# OpenMail monorepo
+
+# Dependencies (each product keeps its own package tree)
 node_modules
+apps/**/node_modules
+
+# Build output
 dist
 out
+apps/**/out
+apps/**/dist
+apps/**/release
+apps/**/.next
+apps/**/.build
+apps/**/DerivedData
+
+# Long-lived build artifacts by extension
+*.dmg
+*.zip
+*.pkg
+*.snap
+*.deb
+*.AppImage
+*.exe
+*.msi
+*.blockmap
+
+# macOS / OS noise
 .DS_Store
+Thumbs.db
 *.log*
 .env
 .env.local
@@ -13,27 +39,23 @@ out
 !.vscode/settings.json
 .idea
 
-# OS
-Thumbs.db
-
-# Build artifacts
-release
-*.dmg
-*.snap
-*.deb
-*.AppImage
-*.exe
-
 # Code-signing assets and release env (NEVER commit)
 .signing/*
 !.signing/release.env.example
 
-# Native addon build artifacts
-native/**/build/
-native/**/prebuilds/
+# Native / Swift build artifacts
+*.o
+*.a
+*.node
+apps/**/native/**/build/
+apps/**/native/**/prebuilds/
+apps/apple/**/.build/
+apps/apple/**/*.xcodeproj/xcuserdata
+apps/apple/**/*.xcworkspace/xcuserdata
+apps/apple/**/DerivedData
 
-# Icon preview sheet (regenerate from build/icon-src/icon-1024.png when needed)
-build/icon-src/preview/
+# Icon preview sheet (regenerate from the 1024 master when needed)
+apps/desktop/build/icon-src/preview/
 
 # TypeScript incremental build info
 *.tsbuildinfo

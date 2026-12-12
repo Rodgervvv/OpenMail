@@ -1,16 +1,15 @@
 # AGENTS.md
 
-This repository keeps one agent guide. **See [CLAUDE.md](./CLAUDE.md)** for the
-stack, layout, conventions, scripts, packaging, release process, and how an
-agent drives the running app through the control server in `agent/`.
+This repository keeps one agent guide per product line, not one per tool.
 
-That file is read automatically by Claude Code and applies equally to any other
-coding agent. Do not maintain a second copy here: two guides drift apart, and
-this file previously carried stale claims (features marked "planned" that had
-shipped months earlier, packaging notes describing the pre-2.0 pipeline).
+- **Electron desktop app (macOS + Windows):** [`apps/desktop/CLAUDE.md`](apps/desktop/CLAUDE.md)
+- **Apple-native line (SwiftUI/AppKit):** [`apps/apple/README.md`](apps/apple/README.md)
+- **Monorepo overview:** [`README.md`](README.md)
+- **Maintenance process:** [`MAINTAINING.md`](MAINTAINING.md)
 
-Quick pointers:
+Rules that apply everywhere in this repo:
 
-- Commands: `npm run dev` (human), `npm run dist` (all installers), `npm run lint`, `npm run typecheck`.
-- Never run `npm run dev` from an agent; use the agent control server (`npm run agent:serve`).
+- Never run `npm run dev` from an agent; use the agent control server
+  (`npm run agent:serve`, see the desktop guide).
 - Never commit `.signing/` contents or any credential.
+- The two lines share the `OMSYNC1` sync envelope — keep it byte-compatible.
