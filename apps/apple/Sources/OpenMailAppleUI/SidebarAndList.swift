@@ -72,18 +72,14 @@ public struct SidebarView: View {
                     Button {
                         Task { await model.syncNow() }
                     } label: {
-                        ZStack {
-                            if model.isSyncing {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                // "new mail arriving" reads better than a generic
-                                // refresh arrow for a mailbox action.
-                                Image(systemName: "arrow.down.message")
-                                    .imageScale(.large)
-                            }
+                        if model.isSyncing {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            // "new mail arriving" reads better than a generic
+                            // refresh arrow for a mailbox action.
+                            Image(systemName: "arrow.down.message")
+                                .font(.system(size: 15, weight: .medium))
                         }
-                        .frame(width: 38, height: 38)
-                        .contentShape(Circle())
                     }
                     .glassSecondaryAction()
                     .controlSize(.large)
