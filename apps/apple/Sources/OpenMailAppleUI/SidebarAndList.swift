@@ -102,14 +102,10 @@ public struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        .scrollContentBackground(.hidden)
-        .padding(.horizontal, 2)
-        .background {
-            // The web build gives the sidebar its own surface; a slightly
-            // stronger material keeps the three panes distinguishable.
-            Rectangle().fill(.thickMaterial)
-        }
-        .overlay(alignment: .trailing) { Divider() }
+        // Let `NavigationSplitView` supply the native sidebar material and
+        // boundary. The hand-rolled `.thickMaterial` + divider drew a stray
+        // hairline across the empty area at mid-height, and duplicated what
+        // the system already renders.
     }
 
     private func scopeRow(_ value: MailScope, title: String? = nil, badge: Int) -> some View {

@@ -39,8 +39,12 @@ public struct SettingsView: View {
 
     public var body: some View {
         // A Settings *window* (see the `Window` scene), not a sheet: the
-        // system supplies the traffic-light controls. Sizes are minimums so
-        // the user can resize it, with HIG-standard inner margins.
+        // system supplies the traffic-light controls. The pane list keeps a
+        // fixed width the way `System Settings` does — previously it shared
+        // the `HStack` half-and-half with the content, which left a half-
+        // empty sidebar and squeezed the detail cards — and the grouped
+        // `Form` already supplies the HIG-standard card insets, so no extra
+        // padding is stacked on top.
         HStack(spacing: 0) {
             List(selection: $selection) {
                 Section {
@@ -51,19 +55,18 @@ public struct SettingsView: View {
             }
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
-            .frame(minWidth: 180, idealWidth: 188)
+            .frame(width: 200)
             .background(.regularMaterial)
 
             Divider()
 
-            ScrollView {
-                detail
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
-            }
-            .frame(maxWidth: .infinity)
+            detail
+                .frame(maxWidth: .infinity)
         }
         .frame(minWidth: 720, minHeight: 520)
+        // Same refresh trick as the main window: `t(...)` reads static state
+        // SwiftUI cannot observe, so a language switch bumps this revision.
+        .id(model.i18nRevision)
     }
 
     @ViewBuilder
@@ -405,7 +408,6 @@ struct SyncSettings: View {
 struct AppearanceSettings: View {
     @Environment(AppModel.self) private var model
     @State private var theme: AppPreferences.Theme = .system
-    @State private var language: UiLanguage = .system
 
     var body: some View {
         Form {
@@ -420,23 +422,35 @@ struct AppearanceSettings: View {
                 }
             }
             Section(t("appearance.language")) {
-                Picker(t("appearance.language"), selection: $language) {
-                    ForEach(UiLanguage.allCases, id: \.self) { Text($0.title).tag($0) }
+                // A native pop-up button (`NSPopUpButton`), with only the two
+                // interface languages. There is no "follow system" choice:
+                // an unset preference still resolves from the macOS locale at
+                // launch and is shown here as whichever language it resolved
+                // to, so the popup always reflects what the UI is using.
+                Picker(t("appearance.language"), selection: Binding(
+                    get: {
+                        model.uiLanguage == .system
+                            ? (I18n.language == .zhCN ? .zhCN : .en)
+                            : model.uiLanguage
+                    },
+                    set: { model.setLanguage($0) }
+                )) {
+                    ForEach(UiLanguage.selectable, id: \.self) { option in
+                        Text(option.title).tag(option)
+                    }
                 }
-                .pickerStyle(.radioGroup)
+                .pickerStyle(.menu)
             }
         }
         .formStyle(.grouped)
         .onAppear {
             theme = model.preferences.theme
-            language = model.uiLanguage
         }
         .onChange(of: theme) { _, value in
             var next = model.preferences
             next.theme = value
             model.save(preferences: next)
         }
-        .onChange(of: language) { _, value in model.setLanguage(value) }
     }
 
     private func themeRow(_ value: AppPreferences.Theme) -> some View {

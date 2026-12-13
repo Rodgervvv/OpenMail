@@ -13,6 +13,11 @@ public enum UiLanguage: String, Codable, CaseIterable, Sendable {
     case en
     case zhCN = "zh-CN"
 
+    /// The two interface languages the Settings popup offers, in its order.
+    /// "Follow system" is still stored and resolved at launch, but it is not
+    /// a choice: the popup shows whichever language it resolved to.
+    public static let selectable: [UiLanguage] = [.en, .zhCN]
+
     public var title: String {
         switch self {
         case .system: "Follow system"

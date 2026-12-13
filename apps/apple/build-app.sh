@@ -50,6 +50,17 @@ cat > "$BUNDLE/Contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key>        <string>OpenMail</string>
     <key>CFBundleIconFile</key>          <string>AppIcon</string>
     <key>CFBundlePackageType</key>       <string>APPL</string>
+    <key>CFBundleDevelopmentRegion</key> <string>en</string>
+    <!-- AppKit localizes the standard menus (File, Edit, View, Window, Help)
+         from the system's own translations only when the bundle declares a
+         matching localization. The app's own strings are in Swift tables (see
+         I18n), so these .lproj folders exist solely to let the system menus
+         follow the macOS language. -->
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>zh-Hans</string>
+    </array>
     <key>CFBundleShortVersionString</key><string>2.0.0</string>
     <key>CFBundleVersion</key>           <string>1</string>
     <key>LSMinimumSystemVersion</key>    <string>15.0</string>
@@ -60,6 +71,14 @@ cat > "$BUNDLE/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
+
+# The declared localizations above need real folders on disk; without them
+# AppKit sees an English-only bundle and leaves the system menus in English.
+mkdir -p "$BUNDLE/Contents/Resources/en.lproj" "$BUNDLE/Contents/Resources/zh-Hans.lproj"
+printf '"CFBundleDisplayName" = "OpenMail";\n' \
+    > "$BUNDLE/Contents/Resources/en.lproj/InfoPlist.strings"
+printf '"CFBundleDisplayName" = "OpenMail";\n' \
+    > "$BUNDLE/Contents/Resources/zh-Hans.lproj/InfoPlist.strings"
 
 # A stable signing identity matters: an ad-hoc signature changes with every
 # rebuild, so macOS treats the new binary as a different app and the keychain

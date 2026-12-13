@@ -190,6 +190,17 @@ struct MailCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
+        // Menu titles are static strings to AppKit, so read the revision
+        // explicitly: it makes SwiftUI observe it and rebuild the menu bar
+        // when the interface language changes.
+        let _ = model.i18nRevision
+        // SwiftUI derives "New OpenMail Window" from the bundle name, which
+        // stays half-English in a Chinese menu. Replacing it gives a title
+        // from the string tables, and keeps the same action and shortcut.
+        CommandGroup(replacing: .newItem) {
+            Button(t("nav.newWindow")) { openWindow(id: "main") }
+                .keyboardShortcut("n", modifiers: .command)
+        }
         CommandGroup(replacing: .appSettings) {
             Button(t("nav.settings")) { openWindow(id: "settings") }
                 .keyboardShortcut(",", modifiers: .command)
