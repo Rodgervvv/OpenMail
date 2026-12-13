@@ -46,6 +46,20 @@ public actor SMTPSender {
 
     public init() {}
 
+    /// Signs in to the outgoing server without sending anything. The
+    /// add-account form uses it so a wrong SMTP host or password is caught
+    /// before the account is saved.
+    public func verify(_ config: Config) async throws {
+        try await connect(config)
+        defer { connection?.cancel(); connection = nil }
+        _ = try await expect([220])
+        try await command("EHLO openmail.local", expect: [250])
+        let payload = Data("\0".utf8)
+            + Data("\(config.username)\0\(config.password)".utf8)
+        try await command("AUTH PLAIN \(payload.base64EncodedString())", expect: [235])
+        try await command("QUIT", expect: [221])
+    }
+
     public func send(_ outgoing: Outgoing, config: Config) async throws {
         try await connect(config)
         defer { connection?.cancel(); connection = nil }
@@ -93,7 +107,13 @@ public actor SMTPSender {
     // MARK: - Transport
 
     private func connect(_ config: Config) async throws {
-        let parameters = NWParameters.tls
+        // Implicit TLS is the norm (465); plain TCP exists for local bridges
+        // and servers on a trusted network. STARTTLS is not implemented yet,
+        // so say that instead of failing the handshake.
+        if config.encryption == .starttls {
+            throw IMAPClient.Failure.tls("STARTTLS is not supported yet; use SSL/TLS (465) or no encryption.")
+        }
+        let parameters = config.encryption == .plain ? NWParameters.tcp : NWParameters.tls
         let port = NWEndpoint.Port(integerLiteral: UInt16(config.port))
         let connection = NWConnection(host: NWEndpoint.Host(config.host), port: port, using: parameters)
         self.connection = connection

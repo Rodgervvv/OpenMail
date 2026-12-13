@@ -4,17 +4,44 @@ import Foundation
 /// picks the protocol, base URL, model and auth in Settings, exactly like the
 /// Electron build.
 public struct AIProviderConfig: Codable, Sendable {
+    /// The three wire protocols a provider can speak. The family is named by
+    /// the endpoint (`chat/completions`, `responses`, `messages`), not by a
+    /// vendor: any gateway that implements one of these works.
     public enum ProtocolKind: String, Codable, CaseIterable, Sendable {
-        case openaiCompatible = "openai-compatible"
-        case anthropic
-        case google
+        case chatCompletions = "chat-completions"
+        case responses
+        case messages
 
         public var title: String {
             switch self {
-            case .openaiCompatible: "OpenAI-compatible"
-            case .anthropic: "Anthropic"
-            case .google: "Google Gemini"
+            case .chatCompletions: "Chat Completions"
+            case .responses: "Responses"
+            case .messages: "Messages"
             }
+        }
+
+        /// The protocol family, shown under the name (e.g. "OpenAI compatible").
+        public var familyKey: String {
+            switch self {
+            case .chatCompletions, .responses: "ai.familyOpenAI"
+            case .messages: "ai.familyAnthropic"
+            }
+        }
+
+        /// Who the protocol is meant for, mirroring the reference card copy.
+        public var recommenderKey: String {
+            switch self {
+            case .chatCompletions: "ai.recommendChatCompletions"
+            case .responses: "ai.recommendResponses"
+            case .messages: "ai.recommendMessages"
+            }
+        }
+
+        /// Auth the protocol expects. Messages always uses `x-api-key`;
+        /// Chat Completions and Responses default to a bearer token but can
+        /// be overridden per provider.
+        public var defaultAuth: AuthMode {
+            self == .messages ? .xApiKey : .bearer
         }
     }
     public enum AuthMode: String, Codable, CaseIterable, Sendable {
@@ -34,7 +61,7 @@ public struct AIProviderConfig: Codable, Sendable {
     public var auth: AuthMode
     public var maxTokens: Int
 
-    public init(kind: ProtocolKind = .openaiCompatible,
+    public init(kind: ProtocolKind = .chatCompletions,
                 baseURL: String = "https://api.openai.com/v1",
                 model: String = "gpt-4o-mini",
                 auth: AuthMode = .bearer,
@@ -46,15 +73,29 @@ public struct AIProviderConfig: Codable, Sendable {
         self.maxTokens = maxTokens
     }
 
-    public static let anthropicDefault = AIProviderConfig(
-        kind: .anthropic, baseURL: "https://api.anthropic.com",
+    /// Presets per protocol. Tolerates unknown stored values: anything that
+    /// fails to decode falls back to the Chat Completions preset, per the
+    /// "no migration" choice.
+    public static let chatCompletionsDefault = AIProviderConfig()
+
+    public static let responsesDefault = AIProviderConfig(
+        kind: .responses, baseURL: "https://api.openai.com/v1",
+        model: "gpt-4.1", auth: .bearer, maxTokens: 700)
+
+    public static let messagesDefault = AIProviderConfig(
+        kind: .messages, baseURL: "https://api.anthropic.com",
         model: "claude-sonnet-5-5", auth: .xApiKey, maxTokens: 700)
 
-    public static let openAIDefault = AIProviderConfig()
+    /// Convenience alias used by callers that just need "the default config".
+    public static let openAIDefault = chatCompletionsDefault
 
-    public static let googleDefault = AIProviderConfig(
-        kind: .google, baseURL: "https://generativelanguage.googleapis.com",
-        model: "gemini-2.5-pro", auth: .xApiKey, maxTokens: 700)
+    public static func preset(for kind: ProtocolKind) -> AIProviderConfig {
+        switch kind {
+        case .chatCompletions: chatCompletionsDefault
+        case .responses: responsesDefault
+        case .messages: messagesDefault
+        }
+    }
 }
 
 /// Categorizes and summarizes. Uses the user's configured provider; if none is
@@ -71,6 +112,37 @@ public actor AICategorizer {
     }
 
     public var isEnabled: Bool { config != nil && apiKey?.isEmpty == false }
+
+    /// Asks the configured endpoint for its model list. OpenAI-family
+    /// endpoints share `GET {base}/models`; Anthropic exposes
+    /// `GET {base}/v1/models`. Returns model ids in the order the provider
+    /// gives them, so the newest/first entry can be suggested.
+    public static func listModels(config: AIProviderConfig, apiKey: String) async throws -> [String] {
+        let path = config.kind == .messages ? "v1/models" : "models"
+        guard let url = URL(string: config.baseURL.hasSuffix("/") ? config.baseURL + path : config.baseURL + "/" + path) else {
+            throw AIError.badURL
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        switch config.auth {
+        case .bearer: request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        case .xApiKey: request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+        case .none: break
+        }
+        if config.kind == .messages { request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version") }
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw AIError.http(status: (response as? HTTPURLResponse)?.statusCode ?? 0, data: data)
+        }
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw AIError.badResponse
+        }
+        // Both shapes are `{ "data": [ { "id": "..." }, ... ] }`; pick out
+        // the ids without relying on decoder types.
+        guard let rows = json["data"] as? [[String: Any]] else { throw AIError.badResponse }
+        return rows.compactMap { $0["id"] as? String }
+    }
 
     public struct Verdict: Sendable, Codable {
         public var categoryName: String?
@@ -172,14 +244,13 @@ public actor AICategorizer {
     // MARK: - Provider HTTP
 
     private func complete(system: String, user: String, config: AIProviderConfig, apiKey: String) async throws -> String {
-        switch config.kind {
-        case .openaiCompatible:
-            return try await openAICompatible(system: system, user: user, config: config, apiKey: apiKey)
-        case .anthropic:
-            return try await anthropic(system: system, user: user, config: config, apiKey: apiKey)
-        case .google:
-            return try await google(system: system, user: user, config: config, apiKey: apiKey)
+        let wire = AIWire.forKind(config.kind)
+        let body = wire.payload(system: system, user: user, config: config)
+        let json = try await send(try request(path: wire.path, body: body, config: config, apiKey: apiKey))
+        if let usage = json["usage"] as? [String: Any] {
+            await record(usage, keys: wire.usageKeys)
         }
+        return try wire.extractText(from: json)
     }
 
     private func request(path: String, body: [String: Any], config: AIProviderConfig, apiKey: String) throws -> URLRequest {
@@ -194,7 +265,7 @@ public actor AICategorizer {
         case .xApiKey: request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         case .none: break
         }
-        if config.kind == .anthropic { request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version") }
+        if config.kind == .messages { request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version") }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         return request
     }
@@ -202,8 +273,7 @@ public actor AICategorizer {
     private func send(_ request: URLRequest) async throws -> [String: Any] {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            let text = String(data: data, encoding: .utf8) ?? ""
-            throw AIError.http((response as? HTTPURLResponse)?.statusCode ?? 0, String(text.prefix(300)))
+            throw AIError.http(status: (response as? HTTPURLResponse)?.statusCode ?? 0, data: data)
         }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw AIError.badResponse
@@ -211,68 +281,7 @@ public actor AICategorizer {
         return json
     }
 
-    private func openAICompatible(system: String, user: String, config: AIProviderConfig, apiKey: String) async throws -> String {
-        let body: [String: Any] = [
-            "model": config.model,
-            "max_tokens": config.maxTokens,
-            "messages": [
-                ["role": "system", "content": system],
-                ["role": "user", "content": user]
-            ]
-        ]
-        let json = try await send(try request(path: "chat/completions", body: body, config: config, apiKey: apiKey))
-        if let usage = json["usage"] as? [String: Any] {
-            await record(usage)
-        }
-        guard let choices = json["choices"] as? [[String: Any]],
-              let content = (choices.first?["message"] as? [String: Any])?["content"] as? String else {
-            throw AIError.badResponse
-        }
-        return content
-    }
-
-    private func anthropic(system: String, user: String, config: AIProviderConfig, apiKey: String) async throws -> String {
-        let body: [String: Any] = [
-            "model": config.model,
-            "max_tokens": config.maxTokens,
-            "system": system,
-            "messages": [["role": "user", "content": user]]
-        ]
-        let json = try await send(try request(path: "v1/messages", body: body, config: config, apiKey: apiKey))
-        if let usage = json["usage"] as? [String: Any] {
-            await record(usage, keys: ("input_tokens", "output_tokens"))
-        }
-        guard let content = json["content"] as? [[String: Any]],
-              let text = content.first(where: { $0["type"] as? String == "text" })?["text"] as? String else {
-            throw AIError.badResponse
-        }
-        return text
-    }
-
-    private func google(system: String, user: String, config: AIProviderConfig, apiKey: String) async throws -> String {
-        var request = try request(path: "v1beta/models/\(config.model):generateContent",
-                                  body: [:], config: config, apiKey: apiKey)
-        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
-        request.setValue(nil, forHTTPHeaderField: "x-api-key")
-        let body: [String: Any] = [
-            "systemInstruction": ["parts": [["text": system]]],
-            "contents": [["role": "user", "parts": [["text": user]]]],
-            "generationConfig": ["maxOutputTokens": config.maxTokens]
-        ]
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let json = try await send(request)
-        if let meta = json["usageMetadata"] as? [String: Any] {
-            await record(meta, keys: ("promptTokenCount", "candidatesTokenCount"))
-        }
-        guard let candidates = json["candidates"] as? [[String: Any]],
-              let parts = (candidates.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]],
-              let text = parts.first?["text"] as? String else {
-            throw AIError.badResponse
-        }
-        return text
-    }
-
-    private func record(_ usage: [String: Any], keys: (String, String) = ("prompt_tokens", "completion_tokens")) async {
+    private func record(_ usage: [String: Any], keys: (String, String)) async {
         let prompt = (usage[keys.0] as? Int) ?? (usage[keys.0] as? NSNumber)?.intValue ?? 0
         let completion = (usage[keys.1] as? Int) ?? (usage[keys.1] as? NSNumber)?.intValue ?? 0
         try? await store.recordUsage(kind: "categorize", prompt: prompt, completion: completion)
@@ -294,12 +303,105 @@ public actor AICategorizer {
     public enum AIError: Error, LocalizedError {
         case badURL, badResponse
         case http(Int, String)
+
+        /// Providers return an error envelope (`{"error": {"message": ...}}`)
+        /// or, on proxied gateways, plain text. Surface the short message
+        /// rather than dumping the whole JSON body into the form.
+        static func http(status: Int, data: Data) -> AIError {
+            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let error = json["error"] as? [String: Any],
+               let message = error["message"] as? String, !message.isEmpty {
+                return .http(status, String(message.prefix(200)))
+            }
+            let text = String(data: data, encoding: .utf8) ?? ""
+            return .http(status, String(text.prefix(200)))
+        }
+
         public var errorDescription: String? {
             switch self {
             case .badURL: "The AI base URL is not valid."
             case .badResponse: "The AI provider returned an unexpected response."
             case .http(let code, let message): "AI request failed (\(code)): \(message)"
             }
+        }
+    }
+}
+
+/// The wire-level differences between the three protocols: request path,
+/// request body, response shape and usage field names. Kept as plain values
+/// so the shapes can be unit-tested without a network.
+public struct AIWire: Sendable {
+    public let path: String
+    public let usageKeys: (String, String)
+
+    public static func forKind(_ kind: AIProviderConfig.ProtocolKind) -> AIWire {
+        switch kind {
+        case .chatCompletions:
+            AIWire(path: "chat/completions", usageKeys: ("prompt_tokens", "completion_tokens"))
+        case .responses:
+            AIWire(path: "responses", usageKeys: ("input_tokens", "output_tokens"))
+        case .messages:
+            AIWire(path: "v1/messages", usageKeys: ("input_tokens", "output_tokens"))
+        }
+    }
+
+    public func payload(system: String, user: String, config: AIProviderConfig) -> [String: Any] {
+        switch config.kind {
+        case .chatCompletions:
+            [
+                "model": config.model,
+                "max_tokens": config.maxTokens,
+                "messages": [
+                    ["role": "system", "content": system],
+                    ["role": "user", "content": user]
+                ]
+            ]
+        case .responses:
+            // OpenAI's Responses API: instructions + input instead of a
+            // chat-style messages array, and max_output_tokens.
+            [
+                "model": config.model,
+                "max_output_tokens": config.maxTokens,
+                "instructions": system,
+                "input": user
+            ]
+        case .messages:
+            // Anthropic Messages: top-level system, user-only messages.
+            [
+                "model": config.model,
+                "max_tokens": config.maxTokens,
+                "system": system,
+                "messages": [["role": "user", "content": user]]
+            ]
+        }
+    }
+
+    public func extractText(from json: [String: Any]) throws -> String {
+        switch path {
+        case "chat/completions":
+            guard let choices = json["choices"] as? [[String: Any]],
+                  let content = (choices.first?["message"] as? [String: Any])?["content"] as? String else {
+                throw AICategorizer.AIError.badResponse
+            }
+            return content
+        case "responses":
+            // The raw API has no top-level `output_text` (that is an SDK
+            // convenience); concatenate the text parts of the output items.
+            if let output = json["output"] as? [[String: Any]] {
+                let parts = output.flatMap { item -> [String] in
+                    guard let content = item["content"] as? [[String: Any]] else { return [] }
+                    return content.compactMap { $0["text"] as? String }
+                }
+                if !parts.isEmpty { return parts.joined() }
+            }
+            if let text = json["output_text"] as? String { return text }
+            throw AICategorizer.AIError.badResponse
+        default:
+            guard let content = json["content"] as? [[String: Any]],
+                  let text = content.first(where: { $0["type"] as? String == "text" })?["text"] as? String else {
+                throw AICategorizer.AIError.badResponse
+            }
+            return text
         }
     }
 }

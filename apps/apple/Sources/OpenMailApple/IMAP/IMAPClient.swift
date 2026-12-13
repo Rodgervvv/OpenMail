@@ -79,6 +79,10 @@ public actor IMAPClient {
             try await startTLS()
         }
         try await login(user: credentials.username, password: credentials.password)
+        // NetEase/Coremail servers accept LOGIN but reject SELECT until the
+        // client sends an RFC 2971 ID ("Unsafe Login"). Servers that do not
+        // advertise ID are left alone.
+        try? await identifyIfSupported()
     }
 
     private func openSocket(_ credentials: Credentials) async throws {
@@ -168,6 +172,20 @@ public actor IMAPClient {
 
     private func login(user: String, password: String) async throws {
         try await command("LOGIN \(Self.quote(user)) \(Self.quote(password))")
+    }
+
+    /// Sends the client identification NetEase (Coremail) requires before it
+    /// will open a mailbox. Harmless on other servers because it only runs
+    /// when the CAPABILITY response advertises ID.
+    private func identifyIfSupported() async throws {
+        let capabilities = try await commandCollect("CAPABILITY")
+        let supportsID = capabilities.contains { line in
+            let upper = line.uppercased()
+            guard upper.hasPrefix("* CAPABILITY") else { return false }
+            return upper.split(separator: " ").map(String.init).contains("ID")
+        }
+        guard supportsID else { return }
+        _ = try await command("ID (\"name\" \"OpenMail\" \"version\" \"2.0\" \"vendor\" \"OpenMail\")")
     }
 
     private static func quote(_ value: String) -> String {
@@ -264,8 +282,9 @@ public actor IMAPClient {
                 } else {
                     pendingBody = bytes
                 }
-                // The line after the literal closes the fetch item; read it.
-                let closing = try await readLine()
+                // The line after the literal closes the fetch item; consume
+                // it so the next iteration starts on a fresh line.
+                _ = try await readLine()
                 if let uid = pendingUid {
                     results.append(FetchedMessage(
                         uid: uid,

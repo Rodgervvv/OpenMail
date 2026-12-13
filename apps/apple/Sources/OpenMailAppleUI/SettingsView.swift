@@ -87,7 +87,7 @@ public struct SettingsView: View {
 
 struct AISettings: View {
     @Environment(AppModel.self) private var model
-    @State private var kind: AIProviderConfig.ProtocolKind = .openaiCompatible
+    @State private var kind: AIProviderConfig.ProtocolKind = .chatCompletions
     @State private var baseURL = ""
     @State private var modelName = ""
     @State private var auth: AIProviderConfig.AuthMode = .bearer
@@ -101,6 +101,10 @@ struct AISettings: View {
     @State private var digest = true
     @State private var threadSummary = true
     @State private var rewrite = true
+    @State private var modelOptions: [String] = []
+    @State private var fetchingModels = false
+    @State private var showingModelPicker = false
+    @State private var modelFetchError: String?
 
     var body: some View {
         Form {
@@ -110,40 +114,38 @@ struct AISettings: View {
 
             Section {
                 Picker(t("ai.protocol"), selection: $kind) {
-                    ForEach(AIProviderConfig.ProtocolKind.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .onChange(of: kind) { _, value in applyDefault(value) }
-                TextField(t("ai.baseUrl"), text: $baseURL).textFieldStyle(.roundedBorder)
-                if kind == .openaiCompatible {
-                    Picker(t("ai.authMode"), selection: $auth) {
-                        ForEach(AIProviderConfig.AuthMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                    ForEach(AIProviderConfig.ProtocolKind.allCases, id: \.self) { option in
+                        Text(option.title).tag(option)
                     }
                 }
-                TextField(t("ai.model"), text: $modelName).textFieldStyle(.roundedBorder)
+                .pickerStyle(.menu)
+                .onChange(of: kind) { _, value in applyDefault(value) }
+                LabeledContent(t("ai.protocolFamily"), value: t(kind.familyKey))
+                TextField(t("ai.baseUrl"), text: $baseURL).textFieldStyle(.roundedBorder)
+                Picker(t("ai.authMode"), selection: $auth) {
+                    ForEach(AIProviderConfig.AuthMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                keyRow
+                modelRow
+                // The connection test belongs to this card, at its bottom:
+                // it verifies exactly what the rows above describe.
+                HStack(spacing: 12) {
+                    Button {
+                        Task { await test() }
+                    } label: {
+                        if testing { ProgressView().controlSize(.small) } else { Text(t("ai.testConnection")) }
+                    }
+                    .glassPrimaryAction()
+                    .disabled(testing || baseURL.isEmpty || modelName.isEmpty)
+                    if let testResult {
+                        Text(testResult).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
             } header: {
                 Text(t("ai.title"))
             } footer: {
                 Text(t("ai.protocolHint")).font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section(t("ai.apiKey")) {
-                HStack {
-                    if showKey {
-                        TextField(t("ai.apiKey"), text: $apiKey).textFieldStyle(.roundedBorder)
-                    } else {
-                        SecureField(t("ai.apiKey"), text: $apiKey).textFieldStyle(.roundedBorder)
-                    }
-                    Button { showKey.toggle() } label: {
-                        Image(systemName: showKey ? "eye.slash" : "eye")
-                    }
-                    .buttonStyle(.borderless)
-                    .help(showKey ? t("ai.hideKey") : t("ai.showKey"))
-                    if model.hasAIKey {
-                        Button { model.clearAIKey() } label: { Image(systemName: "trash") }
-                            .buttonStyle(.borderless)
-                            .help(t("ai.clearKey"))
-                    }
-                }
             }
 
             Section(t("ai.features")) {
@@ -156,26 +158,19 @@ struct AISettings: View {
             }
 
             Section {
-                HStack(spacing: 12) {
-                    Button {
-                        Task { await test() }
-                    } label: {
-                        if testing { ProgressView().controlSize(.small) } else { Text(t("ai.testConnection")) }
-                    }
-                    .glassPrimaryAction()
-                    .disabled(testing || baseURL.isEmpty || modelName.isEmpty)
-                    if let testResult {
-                        Text(testResult).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                if let usage = model.usage {
-                    LabeledContent(t("ai.usage"),
-                                   value: t("ai.usage", ["calls": String(usage.count),
-                                                              "tokens": String(usage.prompt + usage.completion)]))
-                }
+                usageStats
+            } header: {
+                Text(t("ai.usage"))
+            } footer: {
+                Text(t("ai.usageDescription")).font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $showingModelPicker) {
+            ModelPickerSheet(models: modelOptions, current: modelName) { picked in
+                modelName = picked
+            }
+        }
         .onAppear {
             kind = model.aiConfig.kind
             baseURL = model.aiConfig.baseURL
@@ -185,15 +180,143 @@ struct AISettings: View {
     }
 
     private func applyDefault(_ kind: AIProviderConfig.ProtocolKind) {
-        let preset: AIProviderConfig
-        switch kind {
-        case .anthropic: preset = .anthropicDefault
-        case .google: preset = .googleDefault
-        case .openaiCompatible: preset = .openAIDefault
-        }
+        let preset = AIProviderConfig.preset(for: kind)
         baseURL = preset.baseURL
         modelName = preset.model
         auth = preset.auth
+    }
+
+    /// The key field belongs to the same card as the rest of the connection
+    /// settings; the eye toggles masking and the trash clears the stored key.
+    private var keyRow: some View {
+        LabeledContent(t("ai.apiKey")) {
+            HStack(spacing: 8) {
+                if showKey {
+                    TextField(t("ai.apiKey"), text: $apiKey)
+                        .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
+                } else {
+                    SecureField(t("ai.apiKey"), text: $apiKey)
+                        .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
+                }
+                Button { showKey.toggle() } label: {
+                    Image(systemName: showKey ? "eye.slash" : "eye")
+                }
+                .buttonStyle(.borderless)
+                .help(showKey ? t("ai.hideKey") : t("ai.showKey"))
+                if model.hasAIKey {
+                    Button { model.clearAIKey() } label: { Image(systemName: "trash") }
+                        .buttonStyle(.borderless)
+                        .help(t("ai.clearKey"))
+                }
+            }
+        }
+    }
+
+    /// Model is still a free-text field (gateways differ), but the arrow
+    /// button asks the endpoint for its model list and opens a dialog to
+    /// choose one, rather than crowding the form with a second dropdown.
+    private var modelRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            LabeledContent(t("ai.model")) {
+                HStack(spacing: 8) {
+                    TextField(t("ai.model"), text: $modelName)
+                        .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
+                    Button {
+                        Task { await fetchModels() }
+                    } label: {
+                        if fetchingModels { ProgressView().controlSize(.small) }
+                        else { Image(systemName: "arrow.down.circle") }
+                    }
+                    .buttonStyle(.borderless)
+                    .help(t("ai.fetchModels"))
+                    .disabled(fetchingModels || baseURL.isEmpty)
+                }
+            }
+            if let modelFetchError {
+                Text(modelFetchError)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    private func fetchModels() async {
+        fetchingModels = true
+        defer { fetchingModels = false }
+        modelFetchError = nil
+        let config = AIProviderConfig(kind: kind, baseURL: baseURL, model: modelName, auth: auth)
+        let key = apiKey.isEmpty ? KeychainStore.read(account: KeychainStore.aiAPIKeyAccount) : apiKey
+        do {
+            let models = try await AICategorizer.listModels(config: config, apiKey: key ?? "")
+            modelOptions = models
+            if models.isEmpty {
+                modelFetchError = t("ai.modelFetchEmpty")
+            } else {
+                showingModelPicker = true
+            }
+        } catch {
+            modelOptions = []
+            modelFetchError = error.localizedDescription
+        }
+    }
+
+    /// The usage card: three headline numbers and a prompt/completion split
+    /// bar. Counts cover every AI call this Mac has made; token totals are
+    /// whatever the provider reported.
+    private var usageStats: some View {
+        let count = model.usage?.count ?? 0
+        let prompt = model.usage?.prompt ?? 0
+        let completion = model.usage?.completion ?? 0
+        let total = prompt + completion
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 0) {
+                usageMetric(t("ai.usageCalls"), count)
+                Divider().frame(height: 34).padding(.horizontal, 14)
+                usageMetric(t("ai.usagePrompt"), prompt)
+                Divider().frame(height: 34).padding(.horizontal, 14)
+                usageMetric(t("ai.usageCompletion"), completion)
+            }
+            if total > 0 {
+                VStack(alignment: .leading, spacing: 6) {
+                    GeometryReader { geo in
+                        HStack(spacing: 2) {
+                            Capsule()
+                                .fill(Color.accentColor)
+                                .frame(width: max(2, geo.size.width * CGFloat(prompt) / CGFloat(total)))
+                            Capsule()
+                                .fill(Color.accentColor.opacity(0.25))
+                        }
+                    }
+                    .frame(height: 6)
+                    HStack(spacing: 12) {
+                        Text(t("ai.usageTotal", ["tokens": total.formatted()]))
+                        Text(t("ai.usageSplit", [
+                            "prompt": String(Int((Double(prompt) / Double(total) * 100).rounded())),
+                            "completion": String(Int((Double(completion) / Double(total) * 100).rounded()))
+                        ]))
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func usageMetric(_ label: String, _ value: Int) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value.formatted())
+                .font(.system(size: 20, weight: .semibold))
+                .monospacedDigit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func test() async {
@@ -206,6 +329,52 @@ struct AISettings: View {
                                 date: Date().timeIntervalSince1970 * 1000,
                                 snippet: "This is a connectivity test.")
         testResult = await model.summarize(probe) == nil ? t("ai.testConnection") : t("ai.testOk")
+    }
+}
+
+// MARK: - Model picker
+
+/// The dialog shown after asking the endpoint for its model list. A sheet,
+/// not an inline dropdown: the list can be long and scrolls here.
+struct ModelPickerSheet: View {
+    let models: [String]
+    let current: String
+    let onPick: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var selection: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(t("ai.pickModelTitle"))
+                    .font(.system(size: 14, weight: .semibold))
+                Spacer()
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            Divider()
+            List(models, id: \.self, selection: $selection) { model in
+                Text(model).tag(model)
+            }
+            .listStyle(.inset)
+            Divider()
+            HStack(spacing: 10) {
+                Spacer()
+                Button(t("common.cancel")) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(t("common.use")) {
+                    if let selection { onPick(selection) }
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(selection == nil)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 14)
+        }
+        .frame(width: 440, height: 420)
+        .onAppear {
+            selection = models.contains(current) ? current : models.first
+        }
     }
 }
 
