@@ -288,7 +288,14 @@ public final class AppModel {
         reloadMessages()
     }
 
-    public func testAccount(_ account: MailAccount, password: String) async -> String? {
+    /// Result of the add-account connectivity check: a successful sign-in to
+    /// both servers, or the error that stopped it.
+    public enum AccountTestOutcome: Sendable {
+        case ok(messages: Int)
+        case failure(String)
+    }
+
+    public func testAccount(_ account: MailAccount, password: String) async -> AccountTestOutcome {
         do {
             let client = IMAPClient()
             try await client.connect(.init(
@@ -296,11 +303,27 @@ public final class AppModel {
                 encryption: account.imap.encryption,
                 username: account.loginUser, password: password
             ))
-            let status = try await client.selectInbox()
+            let status: IMAPClient.MailboxStatus
+            do {
+                status = try await client.selectInbox()
+            } catch {
+                await client.logout()
+                throw error
+            }
             await client.logout()
-            return "Connected — \(status.exists) messages in INBOX"
+
+            // The outgoing server is part of the same promise: signing in to
+            // it catches a wrong SMTP password or host before the account is
+            // saved.
+            try await SMTPSender().verify(.init(
+                host: account.smtp.host, port: account.smtp.port,
+                encryption: account.smtp.encryption,
+                username: account.loginUser, password: password,
+                from: account.email
+            ))
+            return .ok(messages: status.exists)
         } catch {
-            return error.localizedDescription
+            return .failure(error.localizedDescription)
         }
     }
 
