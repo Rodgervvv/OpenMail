@@ -8,7 +8,11 @@ import {
 } from '../shared/settings'
 import * as accounts from './accounts-store'
 import { getPassword } from './accounts-store'
-import { categorizePendingMessages } from './ai-auto'
+import {
+  canRunAutoCategorization,
+  categorizePendingMessages,
+  INITIAL_ANALYZE_LIMIT
+} from './ai-auto'
 import { syncDeviceNow } from './device-sync'
 import { type SyncResult, syncAccount } from './imap-sync'
 import { imapTransport } from './mail-server'
@@ -74,11 +78,22 @@ async function doSync(accountId: string): Promise<SyncResult | null> {
     `[sync] ${account.email} added=${result.added} updated=${result.updated} archived=${result.archived} deleted=${result.deleted}`
   )
   notifyChanged(accountId)
-  // Fire-and-forget: the categorizer serializes itself internally, so
-  // concurrent sync runs across accounts collapse into a single pass.
-  categorizePendingMessages().catch((err) =>
-    console.error('[ai] auto-categorize pass failed:', err)
-  )
+
+  // The add-account form records a one-shot choice for the first import.
+  // `skip` suppresses this sync's pass entirely; `analyze` starts a larger
+  // pass scoped to the new account; older accounts keep the normal global
+  // pass. Unconfigured AI is a no-op.
+  const choice = account.aiImportChoice
+  if (choice) {
+    await accounts.setAiImportChoice(account.id, null)
+  }
+  if (choice !== 'skip' && (await canRunAutoCategorization())) {
+    const options =
+      choice === 'analyze' ? { accountId: account.id, limit: INITIAL_ANALYZE_LIMIT } : undefined
+    categorizePendingMessages(options).catch((err) =>
+      console.error('[ai] auto-categorize pass failed:', err)
+    )
+  }
   return result
 }
 
@@ -121,10 +136,13 @@ export async function fetchAllNow(): Promise<FetchSummary> {
       })
     )
   )
-  // One categorization pass at the end instead of one per account.
-  categorizePendingMessages().catch((err) =>
-    console.error('[ai] auto-categorize pass failed:', err)
-  )
+  // One categorization pass at the end instead of one per account. Manual
+  // "fetch all" is also a no-op when the endpoint is not configured.
+  if (await canRunAutoCategorization()) {
+    categorizePendingMessages().catch((err) =>
+      console.error('[ai] auto-categorize pass failed:', err)
+    )
+  }
   notifyChanged()
   return {
     added: results.reduce((sum, result) => sum + (result?.added ?? 0), 0),

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   nativeTheme,
@@ -36,6 +37,7 @@ import type {
   DeviceSyncSetup,
   EmailDraft,
   ExportLogsResult,
+  MessageFolder,
   MessagesQuery,
   SummaryLanguage,
   ThemePreference,
@@ -62,7 +64,7 @@ import {
   syncDeviceNow,
   testDeviceSyncSetup
 } from './device-sync'
-import { setMessageSeen } from './imap-sync'
+import { setMessageFlagged, setMessageSeen } from './imap-sync'
 import { testImapAuth } from './imap-test'
 import { getLogFilePath, readLogFiles } from './logger'
 import * as macContacts from './mac-contacts'
@@ -197,6 +199,10 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('app:openExternal', (_event, url: string) => {
     if (!/^https?:\/\//i.test(url)) throw i18nError('errors.url.unsupported')
     return shell.openExternal(url)
+  })
+  ipcMain.handle('app:copyText', (_event, text: string) => {
+    if (typeof text !== 'string' || text.length > 10_000) return
+    clipboard.writeText(text)
   })
 
   ipcMain.handle('app:exportLogs', async (): Promise<ExportLogsResult> => {
@@ -423,20 +429,45 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('messages:counts', () => messages.getCounts())
 
-  ipcMain.handle('messages:get', (_event, accountId: string, uid: number) =>
-    messages.getMessage(accountId, uid)
+  ipcMain.handle(
+    'messages:get',
+    (_event, accountId: string, uid: number, folder: MessageFolder = 'inbox') =>
+      messages.getMessage(accountId, uid, folder)
   )
 
   ipcMain.handle(
     'messages:setSeen',
-    async (_event, accountId: string, uid: number, seen: boolean) => {
-      messages.setSeenLocal(accountId, uid, seen)
+    async (
+      _event,
+      accountId: string,
+      uid: number,
+      seen: boolean,
+      folder: MessageFolder = 'inbox'
+    ) => {
+      messages.setSeenLocal(accountId, uid, seen, folder)
       notifyChanged(accountId)
+      // Sent and drafts are read-only server copies in this app; only INBOX
+      // has a mark-read round-trip.
+      if (folder !== 'inbox') return
       const list = await accounts.list()
       const account = list.find((a) => a.id === accountId)
       if (!account) return
       setMessageSeen(account, uid, seen).catch((err) =>
         console.error(`[imap] setSeen uid=${uid} failed:`, err)
+      )
+    }
+  )
+
+  ipcMain.handle(
+    'messages:setFlagged',
+    async (_event, accountId: string, uid: number, flagged: boolean) => {
+      messages.setFlaggedLocal(accountId, uid, flagged)
+      notifyChanged(accountId)
+      const list = await accounts.list()
+      const account = list.find((a) => a.id === accountId)
+      if (!account) return
+      setMessageFlagged(account, uid, flagged).catch((err) =>
+        console.error(`[imap] setFlagged uid=${uid} failed:`, err)
       )
     }
   )
@@ -588,7 +619,8 @@ export function registerIpcHandlers(): void {
         category,
         other: 'Uncategorized',
         inbox: 'All inboxes',
-        account: accountEmail
+        account: accountEmail,
+        verification: 'Verification codes'
       }),
       previews,
       summaryLanguage: settings.summaryLanguage,

@@ -4,6 +4,17 @@ import { i18nError } from '../shared/i18n'
 import { type Account, ARCHIVE_RETENTION_MS, type EmailAddress } from '../shared/settings'
 import { getPassword } from './accounts-store'
 import { recordMessageAddresses } from './contacts-store'
+import {
+  type CachedFolder,
+  deleteFolderMessages,
+  getFolderSyncState,
+  listFolderLocalUids,
+  reconcileFolder,
+  setFolderSyncState,
+  type UpsertFolderMessage,
+  updateFolderFlags,
+  upsertFolderMessages
+} from './folder-store'
 import { imapTransport } from './mail-server'
 import {
   completedAtForMessageId,
@@ -22,6 +33,7 @@ import {
   updateFlags,
   upsertMessages
 } from './messages-store'
+import { extractVerificationCode } from './verification'
 
 export type SyncResult = {
   accountId: string
@@ -159,6 +171,90 @@ function extractInlineAttachments(parsed: {
   return out
 }
 
+type FetchableMessage = {
+  uid?: number | bigint
+  source?: Buffer
+  flags?: Set<string>
+  internalDate?: Date
+  envelope?: {
+    date?: Date
+    subject?: string
+    messageId?: string
+    from?: { name?: string; address?: string }[]
+    to?: { name?: string; address?: string }[]
+    cc?: { name?: string; address?: string }[]
+  }
+}
+
+type ParsedFetchedMessage = {
+  uid: number
+  messageId: string | null
+  subject: string | null
+  from: EmailAddress | null
+  to: EmailAddress[]
+  cc: EmailAddress[]
+  dateMs: number
+  flags: string[]
+  snippet: string | null
+  bodyText: string | null
+  bodyHtml: string | null
+  inlineAttachments: UpsertInlineAttachment[]
+  inReplyTo: string | null
+  threadKey: string | null
+}
+
+/**
+ * Parse one fetched IMAP message into the fields both the INBOX and the
+ * Sent/Drafts caches need. Returns null when the server omitted the UID.
+ */
+async function parseFetchedMessage(msg: FetchableMessage): Promise<ParsedFetchedMessage | null> {
+  const uid = Number(msg.uid)
+  if (!Number.isFinite(uid)) return null
+
+  const source = msg.source as Buffer | undefined
+  const flags = Array.from(msg.flags ?? [])
+  const internalDate = msg.internalDate as Date | undefined
+  const envelope = msg.envelope
+  const parsed = source ? await simpleParser(source) : null
+
+  const dateMs =
+    internalDate?.getTime() ?? envelope?.date?.getTime() ?? parsed?.date?.getTime() ?? Date.now()
+
+  const fromAddress = toAddress(parsed?.from?.value?.[0]) ?? toAddress(envelope?.from?.[0])
+  const toAddresses = parsed?.to
+    ? toAddressList(parsed.to as never)
+    : (envelope?.to ?? []).map((a) => toAddress(a)).filter((a): a is EmailAddress => a !== null)
+  const ccAddresses = parsed?.cc
+    ? toAddressList(parsed.cc as never)
+    : (envelope?.cc ?? []).map((a) => toAddress(a)).filter((a): a is EmailAddress => a !== null)
+
+  const messageId = parsed?.messageId ?? envelope?.messageId ?? null
+  // Thread graph: mailparser exposes the raw In-Reply-To and the parsed
+  // References array. The root-most reference is the conversation key.
+  const inReplyTo = parsed?.inReplyTo ?? null
+  const references = parseReferencesHeader(parsed?.references as string | string[] | undefined)
+  const threadKey = deriveThreadKey({ messageId, inReplyTo, references })
+
+  return {
+    uid,
+    messageId,
+    subject: parsed?.subject ?? envelope?.subject ?? null,
+    from: fromAddress,
+    to: toAddresses,
+    cc: ccAddresses,
+    dateMs,
+    flags,
+    snippet: makeSnippet(parsed?.text ?? null),
+    bodyText: parsed?.text ?? null,
+    bodyHtml: typeof parsed?.html === 'string' ? parsed.html : null,
+    inlineAttachments: parsed
+      ? extractInlineAttachments(parsed as { attachments?: ParsedAttachment[] })
+      : [],
+    inReplyTo: typeof inReplyTo === 'string' ? inReplyTo.replace(/[<>]/g, '') : null,
+    threadKey
+  }
+}
+
 /**
  * Sync the INBOX of one account into the local cache.
  * - Adds messages newer than `syncFromMs` (null = all mail) that aren't cached yet
@@ -190,8 +286,10 @@ export async function syncAccount(
 
       const state = getSyncState(account.id)
       if (state.uidValidity !== null && state.uidValidity !== uidValidity) {
-        // UIDVALIDITY changed — wipe the cache for this account.
-        deleteAllForAccount(account.id, { includeCompleted: false })
+        // UIDVALIDITY changed — wipe the INBOX cache for this account. The
+        // auxiliary Sent/Drafts caches have their own UIDVALIDITY state and
+        // must survive an INBOX reset.
+        deleteAllForAccount(account.id, { includeCompleted: false, includeFolders: false })
       }
 
       // A null floor means the account syncs every message in INBOX.
@@ -220,82 +318,32 @@ export async function syncAccount(
           { uid: true }
         )) {
           try {
-            const source = msg.source as Buffer | undefined
-            const flags = Array.from((msg.flags as Set<string> | undefined) ?? [])
-            const internalDate = msg.internalDate as Date | undefined
-            const envelope = msg.envelope as
-              | {
-                  date?: Date
-                  subject?: string
-                  messageId?: string
-                  from?: { name?: string; address?: string }[]
-                  to?: { name?: string; address?: string }[]
-                  cc?: { name?: string; address?: string }[]
-                }
-              | undefined
+            const parsed = await parseFetchedMessage(msg as FetchableMessage)
+            if (!parsed) continue
 
-            const parsed = source ? await simpleParser(source) : null
-
-            const dateMs =
-              internalDate?.getTime() ??
-              envelope?.date?.getTime() ??
-              parsed?.date?.getTime() ??
-              Date.now()
-
-            const fromAddress =
-              toAddress(parsed?.from?.value?.[0]) ?? toAddress(envelope?.from?.[0])
-            const toAddresses = parsed?.to
-              ? toAddressList(parsed.to as never)
-              : (envelope?.to ?? [])
-                  .map((a) => toAddress(a))
-                  .filter((a): a is EmailAddress => a !== null)
-            const ccAddresses = parsed?.cc
-              ? toAddressList(parsed.cc as never)
-              : (envelope?.cc ?? [])
-                  .map((a) => toAddress(a))
-                  .filter((a): a is EmailAddress => a !== null)
-
-            const messageId = parsed?.messageId ?? envelope?.messageId ?? null
-            // Thread graph: mailparser exposes the raw In-Reply-To and the
-            // parsed References array. The root-most reference is the
-            // conversation key; see deriveThreadKey.
-            const inReplyTo = parsed?.inReplyTo ?? null
-            const references = parseReferencesHeader(
-              parsed?.references as string | string[] | undefined
-            )
-            const threadKey = deriveThreadKey({ messageId, inReplyTo, references })
-            const completedAt = completedAtForMessageId(account.id, messageId)
+            const completedAt = completedAtForMessageId(account.id, parsed.messageId)
             if (completedAt !== null) {
               recordCompletedMapping({
                 accountId: account.id,
                 uidValidity,
-                uid: Number(msg.uid),
-                messageId,
-                dateMs,
+                uid: parsed.uid,
+                messageId: parsed.messageId,
+                dateMs: parsed.dateMs,
                 completedAt
               })
               continue
             }
 
+            const verificationCode = extractVerificationCode(
+              parsed.subject,
+              parsed.bodyText || parsed.bodyHtml
+            )
             batch.push({
               accountId: account.id,
               uidValidity,
-              uid: Number(msg.uid),
-              messageId,
-              subject: parsed?.subject ?? envelope?.subject ?? null,
-              from: fromAddress,
-              to: toAddresses,
-              cc: ccAddresses,
-              dateMs,
-              flags,
-              snippet: makeSnippet(parsed?.text ?? null),
-              bodyText: parsed?.text ?? null,
-              bodyHtml: typeof parsed?.html === 'string' ? parsed.html : null,
-              inlineAttachments: parsed
-                ? extractInlineAttachments(parsed as { attachments?: ParsedAttachment[] })
-                : [],
-              inReplyTo: typeof inReplyTo === 'string' ? inReplyTo.replace(/[<>]/g, '') : null,
-              threadKey
+              ...parsed,
+              isVerification: verificationCode !== null,
+              verificationCode
             })
           } catch (err) {
             console.error(`[sync] failed to parse uid=${msg.uid} for ${account.email}:`, err)
@@ -357,6 +405,26 @@ export async function syncAccount(
       deletedCount = reconciled.deleted
 
       setSyncState(account.id, uidValidity, Date.now())
+
+      // Sent and drafts are auxiliary caches. A server that does not expose
+      // them, or one flaky folder, must not fail the INBOX sync.
+      try {
+        const mailboxes = (await client.list()) as MailboxListEntry[]
+        for (const folder of ['sent', 'drafts'] as const) {
+          const path = pickSpecialFolder(mailboxes, folder)
+          if (!path || path === 'INBOX') continue
+          try {
+            const extra = await syncExtraFolder(client, account, folder, path, syncFromMs, timeout)
+            added += extra.added
+            updated += extra.updated
+            deletedCount += extra.deleted
+          } catch (err) {
+            console.error(`[sync] ${folder} folder failed for ${account.email}:`, err)
+          }
+        }
+      } catch (err) {
+        console.error(`[sync] could not list folders for ${account.email}:`, err)
+      }
     } finally {
       try {
         await client.logout()
@@ -373,6 +441,99 @@ export async function syncAccount(
       deleted: deletedCount
     }
   })
+}
+
+/**
+ * Sync one non-INBOX folder (Sent or Drafts) into its own cache table.
+ * There is no archive/completed state here: rows that left the server folder
+ * or fell outside the sync window are deleted.
+ */
+async function syncExtraFolder(
+  client: ImapFlow,
+  account: Account,
+  folder: CachedFolder,
+  path: string,
+  syncFromMs: number | null,
+  timeout: SyncTimeout
+): Promise<{ added: number; updated: number; deleted: number }> {
+  const mailbox = await client.mailboxOpen(path)
+  const uidValidity = Number(mailbox.uidValidity)
+  const state = getFolderSyncState(account.id, folder)
+  if (state.uidValidity !== null && state.uidValidity !== uidValidity) {
+    deleteFolderMessages(account.id, folder)
+  }
+
+  const serverUidsRaw =
+    (await client.search(syncFromMs === null ? {} : { since: new Date(syncFromMs) }, {
+      uid: true
+    })) || []
+  const serverUids = serverUidsRaw.map((n) => Number(n))
+  const localUids = new Set(listFolderLocalUids(account.id, folder, uidValidity))
+  const newUids = serverUids.filter((uid) => !localUids.has(uid))
+  const existingUids = serverUids.filter((uid) => localUids.has(uid))
+
+  if (newUids.length > 0) timeout.extend(IMAP_SYNC_TIMEOUT_MS + newUids.length * 500)
+
+  let added = 0
+  let updated = 0
+  for (let start = 0; start < newUids.length; start += FETCH_CHUNK_SIZE) {
+    const chunk = newUids.slice(start, start + FETCH_CHUNK_SIZE)
+    const batch: UpsertFolderMessage[] = []
+    for await (const msg of client.fetch(
+      chunk,
+      { uid: true, envelope: true, flags: true, internalDate: true, source: true },
+      { uid: true }
+    )) {
+      try {
+        const parsed = await parseFetchedMessage(msg as FetchableMessage)
+        if (!parsed) continue
+        batch.push({
+          accountId: account.id,
+          folder,
+          uidValidity,
+          ...parsed
+        })
+      } catch (err) {
+        console.error(`[sync] failed to parse ${folder} uid=${msg.uid} for ${account.email}:`, err)
+      }
+    }
+    upsertFolderMessages(batch)
+    for (const m of batch) {
+      recordMessageAddresses({
+        accountId: account.id,
+        ownEmail: account.email,
+        from: m.from,
+        to: m.to,
+        cc: m.cc,
+        dateMs: m.dateMs,
+        fromOwner: true
+      })
+    }
+    added += batch.length
+  }
+
+  for (let start = 0; start < existingUids.length; start += FETCH_CHUNK_SIZE) {
+    const chunk = existingUids.slice(start, start + FETCH_CHUNK_SIZE)
+    const updates: { uid: number; flags: string[] }[] = []
+    for await (const msg of client.fetch(chunk, { uid: true, flags: true }, { uid: true })) {
+      updates.push({
+        uid: Number(msg.uid),
+        flags: Array.from((msg.flags as Set<string> | undefined) ?? [])
+      })
+    }
+    updateFolderFlags(account.id, folder, uidValidity, updates)
+    updated += updates.length
+  }
+
+  const deleted = reconcileFolder({
+    accountId: account.id,
+    folder,
+    uidValidity,
+    serverUids,
+    syncFromMs: syncFromMs ?? 0
+  })
+  setFolderSyncState(account.id, folder, uidValidity, Date.now())
+  return { added, updated, deleted }
 }
 
 /**
@@ -402,10 +563,66 @@ export async function setMessageSeen(account: Account, uid: number, seen: boolea
   }
 }
 
+/** Toggle the IMAP `\Flagged` flag for one INBOX message. */
+export async function setMessageFlagged(
+  account: Account,
+  uid: number,
+  flagged: boolean
+): Promise<void> {
+  const password = await getPassword(account.id)
+  if (!password) throw i18nError('errors.account.noPassword', { email: account.email })
+
+  const client = makeClient(account, password)
+  await client.connect()
+  try {
+    await client.mailboxOpen('INBOX')
+    if (flagged) {
+      await client.messageFlagsAdd(String(uid), ['\\Flagged'], { uid: true })
+    } else {
+      await client.messageFlagsRemove(String(uid), ['\\Flagged'], { uid: true })
+    }
+  } finally {
+    try {
+      await client.logout()
+    } catch {
+      // ignore
+    }
+  }
+}
+
 type MailboxListEntry = {
   path: string
   specialUse?: string
   flags?: Set<string> | string[]
+}
+
+function mailboxHasFlag(m: MailboxListEntry, flag: string): boolean {
+  if (m.specialUse === flag) return true
+  if (!m.flags) return false
+  if (Array.isArray(m.flags)) return m.flags.includes(flag)
+  return m.flags.has(flag)
+}
+
+const SPECIAL_FOLDER_NAMES: Record<CachedFolder, string[]> = {
+  sent: [
+    'Sent',
+    'Sent Items',
+    'Sent Messages',
+    'Sent Mail',
+    '已发送',
+    '已发送邮件',
+    '已发送箱',
+    '[Gmail]/Sent Mail'
+  ],
+  drafts: ['Drafts', 'Draft', '草稿箱', '草稿', '[Gmail]/Drafts']
+}
+
+/** Locate the server's Sent or Drafts mailbox via special-use flags, then names. */
+function pickSpecialFolder(list: MailboxListEntry[], folder: CachedFolder): string | null {
+  const flag = folder === 'sent' ? '\\Sent' : '\\Drafts'
+  const tagged = list.find((m) => mailboxHasFlag(m, flag))
+  if (tagged) return tagged.path
+  return list.find((m) => SPECIAL_FOLDER_NAMES[folder].includes(m.path))?.path ?? null
 }
 
 /**
@@ -414,15 +631,9 @@ type MailboxListEntry = {
  * to common folder names — then bail if nothing plausible exists.
  */
 function pickArchiveMailbox(list: MailboxListEntry[]): string | null {
-  const hasFlag = (m: MailboxListEntry, flag: string): boolean => {
-    if (m.specialUse === flag) return true
-    if (!m.flags) return false
-    if (Array.isArray(m.flags)) return m.flags.includes(flag)
-    return m.flags.has(flag)
-  }
-  const archive = list.find((m) => hasFlag(m, '\\Archive'))
+  const archive = list.find((m) => mailboxHasFlag(m, '\\Archive'))
   if (archive) return archive.path
-  const all = list.find((m) => hasFlag(m, '\\All'))
+  const all = list.find((m) => mailboxHasFlag(m, '\\All'))
   if (all) return all.path
   const byName = list.find((m) => ['Archive', 'Archives', '[Gmail]/All Mail'].includes(m.path))
   return byName?.path ?? null
@@ -462,13 +673,7 @@ export async function archiveMessage(account: Account, uid: number): Promise<voi
  * available — caller should surface an error rather than silently swallowing.
  */
 function pickTrashMailbox(list: MailboxListEntry[]): string | null {
-  const hasFlag = (m: MailboxListEntry, flag: string): boolean => {
-    if (m.specialUse === flag) return true
-    if (!m.flags) return false
-    if (Array.isArray(m.flags)) return m.flags.includes(flag)
-    return m.flags.has(flag)
-  }
-  const trash = list.find((m) => hasFlag(m, '\\Trash'))
+  const trash = list.find((m) => mailboxHasFlag(m, '\\Trash'))
   if (trash) return trash.path
   const byName = list.find((m) =>
     ['Trash', 'Deleted Messages', 'Deleted Items', '[Gmail]/Trash'].includes(m.path)

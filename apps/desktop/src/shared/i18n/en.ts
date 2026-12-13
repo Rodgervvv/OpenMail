@@ -1,14 +1,9 @@
 /**
- * English language pack — the source of truth for every translation key.
- *
- * Conventions:
- *  - Flat keys, grouped by area with section comments.
- *  - `{name}` placeholders are interpolated with parameters.
- *  - A value can be `{ one, other }` for count-based pluralization; the
- *    translated string receives `count` as a parameter either way.
+ * Generated from packages/contracts/i18n/messages.json by
+ * packages/contracts/tools/generate.mjs. Do not edit by hand — run
+ * `npm run contracts:generate` after changing the contract.
  */
 export const en = {
-  // Common -------------------------------------------------------------------
   'common.save': 'Save',
   'common.saved': 'Saved',
   'common.cancel': 'Cancel',
@@ -22,8 +17,6 @@ export const en = {
   'sidebar.toggle': 'Toggle Sidebar',
   'common.back': 'Back',
   'common.unsavedChanges': 'Unsaved changes — save to apply.',
-
-  // Navigation / sidebar ------------------------------------------------------
   'nav.newMessage': 'New Message',
   'nav.categories': 'Categories',
   'nav.mailboxes': 'Mailboxes',
@@ -47,8 +40,6 @@ export const en = {
   },
   'nav.fetchNothing': 'No new mail.',
   'nav.fetchFailed': 'Fetch failed. Check the connection and try again.',
-
-  // Inbox / message list / reader ---------------------------------------------
   'inbox.titleArchive': '{account} · Archive',
   'inbox.titleCompleted': '{account} · Completed',
   'inbox.titleInbox': '{account} · Inbox',
@@ -82,7 +73,10 @@ export const en = {
   'inbox.uncategorized': 'Uncategorized',
   'inbox.toastCompleted': 'Completed',
   'inbox.toastMovedToInbox': 'Moved to inbox',
-  'inbox.toastMessageCount': { one: '{count} message', other: '{count} messages' },
+  'inbox.toastMessageCount': {
+    one: '{count} message',
+    other: '{count} messages'
+  },
   'inbox.toastCompleteFailed': 'Complete failed',
   'inbox.toastMoveFailed': 'Move failed',
   'inbox.emptyBody': '(empty message)',
@@ -113,8 +107,6 @@ export const en = {
   'inbox.summarizeThread': 'Summarize conversation',
   'inbox.summarizingThread': 'Summarizing conversation…',
   'inbox.threadSummaryTitle': 'Conversation summary · {count} messages',
-
-  // Compose --------------------------------------------------------------------
   'compose.titleNew': 'New Message',
   'compose.titleReply': 'Reply',
   'compose.titleReplyAll': 'Reply All',
@@ -155,15 +147,13 @@ export const en = {
   'compose.forwardDate': 'Date',
   'compose.forwardSubject': 'Subject',
   'compose.attribution': 'On {date}, {who} wrote:',
-
-  // Accounts -------------------------------------------------------------------
   'accounts.title': 'Email accounts',
   'accounts.subtitle':
     'Connect any IMAP mailbox. Most providers need an app password or authorization code.',
   'accounts.add': 'Add account',
   'accounts.addTitle': 'Add email account',
   'accounts.addDescription':
-    "Pick your provider and we'll fill in the servers. Use the app password or authorization code from the provider's website, not your regular password.",
+    'Pick your provider and we\'ll fill in the servers. Use the app password or authorization code from the provider\'s website, not your regular password.',
   'accounts.provider': 'Provider',
   'accounts.groupInternational': 'International',
   'accounts.groupChina': 'China',
@@ -195,7 +185,7 @@ export const en = {
   'accounts.helpOutlook':
     'Use an app password from your Microsoft account security settings. Some accounts now require OAuth sign-in — if an app password is rejected too, the account cannot be added over IMAP here.',
   'accounts.helpOffice365':
-    "Use an app password, or have your organization's admin enable IMAP and SMTP AUTH for the mailbox.",
+    'Use an app password, or have your organization\'s admin enable IMAP and SMTP AUTH for the mailbox.',
   'accounts.helpYahoo': 'Account security → Generate app password.',
   'accounts.helpFastmail': 'Settings → Privacy & Security → App passwords.',
   'accounts.helpZoho':
@@ -203,7 +193,7 @@ export const en = {
   'accounts.helpYandex':
     'Enable IMAP in Mail settings, then create an app password: ID → Security → App passwords.',
   'accounts.helpProton':
-    "Proton doesn't offer IMAP directly. Install Proton Mail Bridge, then use the bridge's host, port and generated password.",
+    'Proton doesn\'t offer IMAP directly. Install Proton Mail Bridge, then use the bridge\'s host, port and generated password.',
   'accounts.helpQq':
     'Settings → Account → enable IMAP/SMTP, then use the generated authorization code (授权码) as the password — not your QQ password.',
   'accounts.helpExmail':
@@ -271,11 +261,7 @@ export const en = {
   'accounts.addedHint':
     'Messages appear as they download — for All mail this can take several minutes. Check progress in the inbox, or use the Fetch new mail button in the sidebar later.',
   'accounts.fetchNow': 'Fetch now',
-
-  // Address autocomplete -------------------------------------------------------
   'addressInput.noMatches': 'No matches.',
-
-  // Settings layout -----------------------------------------------------------
   'settings.title': 'Settings',
   'settings.sectionsAria': 'Settings sections',
   'settings.navAi': 'AI API',
@@ -285,8 +271,6 @@ export const en = {
   'settings.navSync': 'Sync',
   'settings.navAppearance': 'Appearance',
   'settings.navAbout': 'About',
-
-  // Settings — appearance ------------------------------------------------------
   'appearance.title': 'Appearance',
   'appearance.description':
     'Choose a color scheme. Automatic follows your macOS appearance — currently {mode}.',
@@ -324,8 +308,6 @@ export const en = {
   'appearance.languageEnglishHint': 'Use English throughout the interface.',
   'appearance.languageChinese': '简体中文',
   'appearance.languageChineseHint': 'Use Simplified Chinese throughout the interface.',
-
-  // Settings — AI --------------------------------------------------------------
   'ai.title': 'AI API',
   'ai.description':
     'OpenMail talks to any AI endpoint you point it at — a hosted API, a gateway, or a model running on your own machine. Save only works after a real test call succeeds.',
@@ -376,7 +358,7 @@ export const en = {
   'ai.saveInstructions': 'Save instructions',
   'ai.summaryLanguage': 'Summary language',
   'ai.summaryLanguageDescription':
-    "Language used for the one-sentence summary shown in the message list. Pick one to force every summary into that language, or leave it on auto to match the email's original language.",
+    'Language used for the one-sentence summary shown in the message list. Pick one to force every summary into that language, or leave it on auto to match the email\'s original language.',
   'ai.summaryAuto': 'Auto (detect from email)',
   'ai.summaryEnglish': 'English',
   'ai.summarySpanish': 'Español',
@@ -418,25 +400,21 @@ export const en = {
   'ai.usageEmpty': 'No AI calls recorded yet.',
   'ai.resetUsage': 'Reset counters',
   'ai.usageReset': 'Counters reset.',
-
-  // Settings — sync ------------------------------------------------------------
   'sync.title': 'Sync',
   'sync.pageDescription': 'Manage mail fetching and cross-device sync.',
   'sync.mailTitle': 'Mail sync',
   'sync.mailDescription': 'Fetch new mail from your accounts into the local cache.',
   'sync.description':
-    "OpenMail syncs and categorizes emails starting from {date}. Anything in your inbox from that date on stays cached locally until it's archived upstream or completed locally. Archived copies and completed message content are removed after {archiveDays} and {completedDays} days respectively; completed tombstones stay lightweight so those emails do not reappear. New mail is watched almost in real time with IMAP IDLE; the interval below is the fallback resync cadence.",
+    'OpenMail syncs and categorizes emails starting from {date}. Anything in your inbox from that date on stays cached locally until it\'s archived upstream or completed locally. Archived copies and completed message content are removed after {archiveDays} and {completedDays} days respectively; completed tombstones stay lightweight so those emails do not reappear. New mail is watched almost in real time with IMAP IDLE; the interval below is the fallback resync cadence.',
   'sync.syncFrom': 'Sync from',
   'sync.syncFromHint': 'Earliest date to sync. Older messages are ignored.',
   'sync.pollInterval': 'Fallback resync interval (minutes)',
   'sync.pollIntervalHint': 'Used for periodic catch-up syncs between {min} and {max} minutes.',
   'sync.loadRemoteImages': 'Load remote images',
   'sync.loadRemoteImagesHint':
-    "When on, the email reader fetches images from the sender's servers. This makes messages render the way they were designed but also lets senders track when you open the email (a tracking pixel).",
+    'When on, the email reader fetches images from the sender\'s servers. This makes messages render the way they were designed but also lets senders track when you open the email (a tracking pixel).',
   'sync.presetMinutes': '{count} min',
   'sync.presetOneHour': '1 hour',
-
-  // Settings — cross-device sync ----------------------------------------------
   'deviceSync.title': 'Cross-device sync',
   'deviceSync.description':
     'Share categories, AI decisions and a few preferences across your computers. Email bodies, passwords and AI keys never leave this device.',
@@ -450,7 +428,10 @@ export const en = {
   'deviceSync.connected': 'Connected',
   'deviceSync.lastSynced': 'Last synced {when}',
   'deviceSync.neverSynced': 'Not synced yet',
-  'deviceSync.deviceCount': { one: '{count} device', other: '{count} devices' },
+  'deviceSync.deviceCount': {
+    one: '{count} device',
+    other: '{count} devices'
+  },
   'deviceSync.syncNow': 'Sync now',
   'deviceSync.manage': 'Manage',
   'deviceSync.disconnect': 'Disconnect',
@@ -515,8 +496,6 @@ export const en = {
   'deviceSync.syncedNow': 'Synced',
   'deviceSync.mergedSummary':
     'Merged {pulled} records from other devices · uploaded {pushed} records this round.',
-
-  // Settings — contacts --------------------------------------------------------
   'contactsSettings.title': 'Contacts',
   'contactsSettings.description':
     'Use names from your macOS Contacts app when autocompleting recipients.',
@@ -545,8 +524,6 @@ export const en = {
   'contactsSettings.denied': 'Denied',
   'contactsSettings.restricted': 'Restricted',
   'contactsSettings.notConnected': 'Not connected',
-
-  // Settings — categories ------------------------------------------------------
   'categories.title': 'Categories',
   'categories.description':
     'OpenMail sorts incoming messages into these buckets. Each category has a name and free-form instructions the AI uses to decide whether a message belongs in it.',
@@ -573,7 +550,7 @@ export const en = {
   'categories.remove': 'Remove category',
   'categories.fallbackTitle': 'When a message matches no category',
   'categories.fallbackDescription':
-    "Fallback action for incoming mail that doesn't fit any of the categories above.",
+    'Fallback action for incoming mail that doesn\'t fit any of the categories above.',
   'categories.allowNone': 'Allow category none',
   'categories.allowNoneHint':
     'Enabled by default. If you turn this off, the AI must always choose one of your categories and can’t leave the message as uncategorized.',
@@ -602,8 +579,6 @@ export const en = {
   'categories.countUnreadHint': 'Only count messages you haven’t read yet.',
   'categories.countTotal': 'Total messages',
   'categories.countTotalHint': 'Count every non-archived message in the category.',
-
-  // Settings — about -----------------------------------------------------------
   'about.title': 'About',
   'about.descriptionPrefix': 'OpenMail is an open-source email client built by',
   'about.descriptionSuffix': '. Released under the MIT license.',
@@ -617,10 +592,10 @@ export const en = {
     'Export a log bundle with version and device info to attach to a GitHub issue.',
   'about.exportLogs': 'Export logs',
   'about.logsSaved': 'Logs saved. Attach the file to your GitHub issue.',
-  'about.logsExportFailed': "Couldn't export logs: {error}",
+  'about.logsExportFailed': 'Couldn\'t export logs: {error}',
   'about.updateDev': 'Updates are only available in packaged builds.',
   'about.updateChecking': 'Checking for updates…',
-  'about.updateLatest': "You're on the latest version.",
+  'about.updateLatest': 'You\'re on the latest version.',
   'about.updateAvailableVersion': 'Update available: version {version}. Downloading…',
   'about.updateAvailable': 'Update available. Downloading…',
   'about.updateDownloadingPercent': 'Downloading update… {percent}%',
@@ -635,12 +610,8 @@ export const en = {
   'about.openDownloadedUpdate': 'Show downloaded update',
   'about.updateErrorWith': 'Update error: {message}',
   'about.updateError': 'Update error.',
-
-  // Native (main process) -------------------------------------------------------
   'native.exportLogsDialog': 'Export OpenMail logs',
   'native.logFileFilter': 'Log file',
-
-  // Errors shown to the user over IPC ------------------------------------------
   'errors.secureStorageStoreKey':
     'OS secure storage is not available; cannot store API key safely.',
   'errors.secureStorageReadKey': 'OS secure storage is not available; cannot read stored API key.',
@@ -717,7 +688,77 @@ export const en = {
     'Secure storage is unavailable, so credentials cannot be saved.',
   'errors.deviceSync.unsupportedTransport': 'This sync method is not available.',
   'errors.deviceSync.passphraseMismatch':
-    "Another device's encrypted snapshot could not be decrypted. The sync passphrase must match the one used on that device."
+    'Another device\'s encrypted snapshot could not be decrypted. The sync passphrase must match the one used on that device.',
+  'nav.newWindow': 'New Window',
+  'accounts.credentials': 'Sign-in details',
+  'accounts.displayName': 'Account name',
+  'accounts.learnMore': 'Learn more',
+  'accounts.testOk': 'Connected — {count} messages in the inbox.',
+  'ai.protocolFamily': 'Family',
+  'ai.familyOpenAI': 'OpenAI compatible',
+  'ai.familyAnthropic': 'Anthropic compatible',
+  'ai.fetchModels': 'Fetch models',
+  'ai.modelFetchEmpty': 'The endpoint returned no models.',
+  'ai.pickModelTitle': 'Choose a model',
+  'common.use': 'Use',
+  'ai.usagePrompt': 'Input tokens',
+  'ai.usageCompletion': 'Output tokens',
+  'ai.usageTotal': '{tokens} tokens total',
+  'ai.usageSplit': 'Input {prompt}% · Output {completion}%',
+  'ai.featureLabel': 'Features',
+  'sync.lastSyncLabel': 'Last sync',
+  'sync.fetchNowButton': 'Sync now',
+  'categories.promptField': 'What belongs here',
+  'categories.colorField': 'Color (hex)',
+  'accounts.testConnection': 'Test connection',
+  'inbox.categoryLabelValue': 'Category: {name}',
+  'mail.menu': 'Mail',
+  'mail.aiMenu': 'AI',
+  'inbox.noSelection': 'No message selected',
+  'compose.message': 'Message',
+  'compose.draftReply': 'Draft reply',
+  'compose.sendHint': '⌘↩ to send',
+  'inbox.noContent': 'This message has no readable content.',
+  'common.search': 'Search',
+  'common.searchHint': 'Search subject, sender or snippet.',
+  'inbox.messageCount': {
+    one: '{count} messages',
+    other: '{count} messages'
+  },
+  'nav.smartMailboxes': 'Smart Mailboxes',
+  'inbox.moreActions': 'More actions',
+  'ai.protocolHintEndpoint':
+    'The protocol is chosen by endpoint, not by vendor: Chat Completions (chat/completions) and Responses (responses) speak the OpenAI wire format, Messages (messages) speaks Anthropic’s. Any gateway that implements one of them works.',
+  'ai.usageCallsLabel': 'Calls',
+  'nav.unread': 'Unread',
+  'nav.flagged': 'Flagged',
+  'nav.drafts': 'Drafts',
+  'nav.sent': 'Sent',
+  'nav.allUnread': 'All Unread',
+  'nav.allFlagged': 'All Flagged',
+  'nav.allDrafts': 'All Drafts',
+  'nav.allSent': 'All Sent',
+  'inbox.titleUnread': '{account} · Unread',
+  'inbox.titleFlagged': '{account} · Flagged',
+  'inbox.titleDrafts': '{account} · Drafts',
+  'inbox.titleSent': '{account} · Sent',
+  'inbox.emptyFlagged': 'No flagged messages.',
+  'inbox.emptyDrafts': 'No drafts.',
+  'inbox.emptySent': 'No sent messages.',
+  'inbox.unknownRecipient': 'No recipient',
+  'inbox.draftBadge': 'Draft',
+  'inbox.flag': 'Flag',
+  'inbox.unflag': 'Unflag',
+  'inbox.flagged': 'Flagged',
+  'inbox.verification': 'Verification codes',
+  'inbox.titleVerification': 'Verification codes',
+  'inbox.emptyVerification': 'No verification emails.',
+  'accounts.analyzeOnAdd': 'Analyze existing mail with AI',
+  'accounts.analyzeOnAddHint':
+    'Off by default. Large imports are analyzed gradually in the background.',
+  'accounts.analyzeOnAddUnavailable': 'Set up AI in Settings first.',
+  'inbox.copyCode': 'Copy verification code',
+  'inbox.codeCopied': 'Verification code copied'
 }
 
 export type EnDictionary = typeof en

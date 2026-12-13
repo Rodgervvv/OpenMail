@@ -1,0 +1,2588 @@
+{
+  "common.save": {
+    "en": "Save",
+    "zh-CN": "保存"
+  },
+  "common.saved": {
+    "en": "Saved",
+    "zh-CN": "已保存"
+  },
+  "common.cancel": {
+    "en": "Cancel",
+    "zh-CN": "取消"
+  },
+  "common.undo": {
+    "en": "Undo",
+    "zh-CN": "撤销"
+  },
+  "common.loading": {
+    "en": "Loading…",
+    "zh-CN": "加载中…"
+  },
+  "common.never": {
+    "en": "never",
+    "zh-CN": "从未"
+  },
+  "common.close": {
+    "en": "Close",
+    "zh-CN": "关闭"
+  },
+  "notifications.aria": {
+    "en": "Notifications",
+    "zh-CN": "通知"
+  },
+  "sidebar.title": {
+    "en": "Sidebar",
+    "zh-CN": "侧边栏"
+  },
+  "sidebar.mobileDescription": {
+    "en": "Displays the mobile sidebar.",
+    "zh-CN": "显示移动端侧边栏。"
+  },
+  "sidebar.toggle": {
+    "en": "Toggle Sidebar",
+    "zh-CN": "切换侧边栏"
+  },
+  "common.back": {
+    "en": "Back",
+    "zh-CN": "返回"
+  },
+  "common.unsavedChanges": {
+    "en": "Unsaved changes — save to apply.",
+    "zh-CN": "有未保存的更改——保存后生效。"
+  },
+  "nav.newMessage": {
+    "en": "New Message",
+    "zh-CN": "写新邮件"
+  },
+  "nav.categories": {
+    "en": "Categories",
+    "zh-CN": "分类"
+  },
+  "nav.mailboxes": {
+    "en": "Mailboxes",
+    "zh-CN": "邮箱"
+  },
+  "nav.allInboxes": {
+    "en": "All Inboxes",
+    "zh-CN": "所有收件箱"
+  },
+  "nav.inbox": {
+    "en": "Inbox",
+    "zh-CN": "收件箱"
+  },
+  "nav.other": {
+    "en": "Other",
+    "zh-CN": "其他"
+  },
+  "nav.completed": {
+    "en": "Completed",
+    "zh-CN": "已完成"
+  },
+  "nav.recentlyCompleted": {
+    "en": "Recently Completed",
+    "zh-CN": "最近完成"
+  },
+  "nav.archived": {
+    "en": "Archived",
+    "zh-CN": "已归档"
+  },
+  "nav.allArchived": {
+    "en": "All Archived",
+    "zh-CN": "所有归档"
+  },
+  "nav.settings": {
+    "en": "Settings",
+    "zh-CN": "设置"
+  },
+  "nav.restarting": {
+    "en": "Restarting…",
+    "zh-CN": "正在重启…"
+  },
+  "nav.updateTo": {
+    "en": "Update to {version}",
+    "zh-CN": "更新至 {version}"
+  },
+  "nav.updateNow": {
+    "en": "Update now",
+    "zh-CN": "立即更新"
+  },
+  "nav.fetchAll": {
+    "en": "Fetch new mail",
+    "zh-CN": "收取新邮件"
+  },
+  "nav.fetchingAll": {
+    "en": "Fetching…",
+    "zh-CN": "正在收取…"
+  },
+  "nav.fetchAllHint": {
+    "en": "Pull new mail from every account right now.",
+    "zh-CN": "立即从所有账户拉取新邮件。"
+  },
+  "nav.fetchDone": {
+    "en": {
+      "one": "Fetched {count} new message.",
+      "other": "Fetched {count} new messages."
+    },
+    "zh-CN": {
+      "one": "收到 {count} 封新邮件。",
+      "other": "收到 {count} 封新邮件。"
+    }
+  },
+  "nav.fetchNothing": {
+    "en": "No new mail.",
+    "zh-CN": "没有新邮件。"
+  },
+  "nav.fetchFailed": {
+    "en": "Fetch failed. Check the connection and try again.",
+    "zh-CN": "收取失败，请检查网络连接后重试。"
+  },
+  "inbox.titleArchive": {
+    "en": "{account} · Archive",
+    "zh-CN": "{account} · 归档"
+  },
+  "inbox.titleCompleted": {
+    "en": "{account} · Completed",
+    "zh-CN": "{account} · 已完成"
+  },
+  "inbox.titleInbox": {
+    "en": "{account} · Inbox",
+    "zh-CN": "{account} · 收件箱"
+  },
+  "inbox.unknownCategory": {
+    "en": "Category",
+    "zh-CN": "分类"
+  },
+  "inbox.showUnreadOnly": {
+    "en": "Show unread only",
+    "zh-CN": "仅显示未读"
+  },
+  "inbox.showingUnreadOnly": {
+    "en": "Showing unread only",
+    "zh-CN": "正在仅显示未读"
+  },
+  "inbox.completeAll": {
+    "en": "Complete all",
+    "zh-CN": "全部完成"
+  },
+  "inbox.refresh": {
+    "en": "Refresh",
+    "zh-CN": "刷新"
+  },
+  "inbox.syncNow": {
+    "en": "Sync now",
+    "zh-CN": "立即同步"
+  },
+  "inbox.messagesAria": {
+    "en": "Messages",
+    "zh-CN": "邮件"
+  },
+  "inbox.emptyUnread": {
+    "en": "No unread messages.",
+    "zh-CN": "没有未读邮件。"
+  },
+  "inbox.emptyCategory": {
+    "en": "No messages in this category yet.",
+    "zh-CN": "此分类中还没有邮件。"
+  },
+  "inbox.emptyOther": {
+    "en": "No other messages.",
+    "zh-CN": "没有其他邮件。"
+  },
+  "inbox.emptyArchive": {
+    "en": "No archived messages yet.",
+    "zh-CN": "还没有归档邮件。"
+  },
+  "inbox.emptyCompleted": {
+    "en": "No completed messages recently.",
+    "zh-CN": "最近没有已完成的邮件。"
+  },
+  "inbox.emptyInbox": {
+    "en": "Inbox zero. Nice.",
+    "zh-CN": "收件箱清空，真棒！"
+  },
+  "inbox.noSubject": {
+    "en": "(no subject)",
+    "zh-CN": "（无主题）"
+  },
+  "inbox.unknownSender": {
+    "en": "(unknown sender)",
+    "zh-CN": "（未知发件人）"
+  },
+  "inbox.unread": {
+    "en": "Unread",
+    "zh-CN": "未读"
+  },
+  "inbox.analyzing": {
+    "en": "Analyzing…",
+    "zh-CN": "分析中…"
+  },
+  "inbox.selectMessage": {
+    "en": "Select a message",
+    "zh-CN": "选择一封邮件"
+  },
+  "inbox.markAsUnread": {
+    "en": "Mark as unread",
+    "zh-CN": "标记为未读"
+  },
+  "inbox.markAsRead": {
+    "en": "Mark as read",
+    "zh-CN": "标记为已读"
+  },
+  "inbox.moveBackToInbox": {
+    "en": "Move back to inbox",
+    "zh-CN": "移回收件箱"
+  },
+  "inbox.complete": {
+    "en": "Complete",
+    "zh-CN": "完成"
+  },
+  "inbox.reply": {
+    "en": "Reply",
+    "zh-CN": "回复"
+  },
+  "inbox.replyAll": {
+    "en": "Reply All",
+    "zh-CN": "全部回复"
+  },
+  "inbox.forward": {
+    "en": "Forward",
+    "zh-CN": "转发"
+  },
+  "inbox.replyAllWithAi": {
+    "en": "Reply All with AI",
+    "zh-CN": "用 AI 全部回复"
+  },
+  "inbox.categoryAria": {
+    "en": "Category",
+    "zh-CN": "分类"
+  },
+  "inbox.uncategorized": {
+    "en": "Uncategorized",
+    "zh-CN": "未分类"
+  },
+  "inbox.toastCompleted": {
+    "en": "Completed",
+    "zh-CN": "已完成"
+  },
+  "inbox.toastMovedToInbox": {
+    "en": "Moved to inbox",
+    "zh-CN": "已移回收件箱"
+  },
+  "inbox.toastMessageCount": {
+    "en": {
+      "one": "{count} message",
+      "other": "{count} messages"
+    },
+    "zh-CN": {
+      "one": "{count} 封邮件",
+      "other": "{count} 封邮件"
+    }
+  },
+  "inbox.toastCompleteFailed": {
+    "en": "Complete failed",
+    "zh-CN": "标记完成失败"
+  },
+  "inbox.toastMoveFailed": {
+    "en": "Move failed",
+    "zh-CN": "移动失败"
+  },
+  "inbox.emptyBody": {
+    "en": "(empty message)",
+    "zh-CN": "（空邮件）"
+  },
+  "inbox.emailBodyTitle": {
+    "en": "Email body",
+    "zh-CN": "邮件正文"
+  },
+  "inbox.toLabel": {
+    "en": "To:",
+    "zh-CN": "收件人："
+  },
+  "inbox.important": {
+    "en": "Important",
+    "zh-CN": "重要"
+  },
+  "inbox.needsReply": {
+    "en": "Needs reply",
+    "zh-CN": "待回复"
+  },
+  "inbox.titleImportant": {
+    "en": "Important",
+    "zh-CN": "重要"
+  },
+  "inbox.titleNeedsReply": {
+    "en": "Needs reply",
+    "zh-CN": "待回复"
+  },
+  "inbox.emptyImportant": {
+    "en": "Nothing flagged important. The AI marks urgent mail here.",
+    "zh-CN": "暂无重要邮件。AI 会把紧急邮件标记到这里。"
+  },
+  "inbox.emptyNeedsReply": {
+    "en": "Nothing needs a reply right now.",
+    "zh-CN": "目前没有需要回复的邮件。"
+  },
+  "inbox.analyzeAgain": {
+    "en": "Analyze again",
+    "zh-CN": "重新分析"
+  },
+  "inbox.analyzeAll": {
+    "en": "Analyze all in this view",
+    "zh-CN": "分析当前视图全部邮件"
+  },
+  "inbox.analyzingNow": {
+    "en": "Analyzing…",
+    "zh-CN": "正在分析…"
+  },
+  "inbox.analyzeQueued": {
+    "en": "Re-analyzing {count} messages…",
+    "zh-CN": "已排队重新分析 {count} 封邮件…"
+  },
+  "inbox.markImportant": {
+    "en": "Mark important",
+    "zh-CN": "标记为重要"
+  },
+  "inbox.unmarkImportant": {
+    "en": "Remove important flag",
+    "zh-CN": "取消重要标记"
+  },
+  "inbox.markNeedsReply": {
+    "en": "Mark as needing a reply",
+    "zh-CN": "标记为需要回复"
+  },
+  "inbox.unmarkNeedsReply": {
+    "en": "Mark as not needing a reply",
+    "zh-CN": "标记为无需回复"
+  },
+  "inbox.aiVerdict": {
+    "en": "AI summary",
+    "zh-CN": "AI 摘要"
+  },
+  "inbox.urgentFlag": {
+    "en": "High priority",
+    "zh-CN": "高优先级"
+  },
+  "inbox.digest": {
+    "en": "Summarize this view",
+    "zh-CN": "汇总当前视图"
+  },
+  "inbox.digesting": {
+    "en": "Summarizing…",
+    "zh-CN": "正在汇总…"
+  },
+  "inbox.digestTitle": {
+    "en": "Catch-up summary · {count} messages",
+    "zh-CN": "快速回顾 · {count} 封邮件"
+  },
+  "inbox.collapse": {
+    "en": "Collapse",
+    "zh-CN": "收起"
+  },
+  "inbox.expand": {
+    "en": "Expand",
+    "zh-CN": "展开"
+  },
+  "inbox.dismissDigest": {
+    "en": "Dismiss summary",
+    "zh-CN": "关闭摘要"
+  },
+  "inbox.summarizeThread": {
+    "en": "Summarize conversation",
+    "zh-CN": "总结会话"
+  },
+  "inbox.summarizingThread": {
+    "en": "Summarizing conversation…",
+    "zh-CN": "正在总结会话…"
+  },
+  "inbox.threadSummaryTitle": {
+    "en": "Conversation summary · {count} messages",
+    "zh-CN": "会话摘要 · {count} 封邮件"
+  },
+  "compose.titleNew": {
+    "en": "New Message",
+    "zh-CN": "写新邮件"
+  },
+  "compose.titleReply": {
+    "en": "Reply",
+    "zh-CN": "回复"
+  },
+  "compose.titleReplyAll": {
+    "en": "Reply All",
+    "zh-CN": "全部回复"
+  },
+  "compose.titleForward": {
+    "en": "Forward",
+    "zh-CN": "转发"
+  },
+  "compose.from": {
+    "en": "From",
+    "zh-CN": "发件人"
+  },
+  "compose.to": {
+    "en": "To",
+    "zh-CN": "收件人"
+  },
+  "compose.cc": {
+    "en": "Cc",
+    "zh-CN": "抄送"
+  },
+  "compose.subject": {
+    "en": "Subject",
+    "zh-CN": "主题"
+  },
+  "compose.subjectPlaceholder": {
+    "en": "Subject",
+    "zh-CN": "主题"
+  },
+  "compose.addressPlaceholder": {
+    "en": "name@example.com",
+    "zh-CN": "name@example.com"
+  },
+  "compose.bold": {
+    "en": "Bold",
+    "zh-CN": "粗体"
+  },
+  "compose.italic": {
+    "en": "Italic",
+    "zh-CN": "斜体"
+  },
+  "compose.underline": {
+    "en": "Underline",
+    "zh-CN": "下划线"
+  },
+  "compose.bulletedList": {
+    "en": "Bulleted list",
+    "zh-CN": "项目符号列表"
+  },
+  "compose.numberedList": {
+    "en": "Numbered list",
+    "zh-CN": "编号列表"
+  },
+  "compose.insertLink": {
+    "en": "Insert link",
+    "zh-CN": "插入链接"
+  },
+  "compose.linkUrlPrompt": {
+    "en": "Link URL",
+    "zh-CN": "链接地址"
+  },
+  "compose.draftWithAi": {
+    "en": "Draft with AI",
+    "zh-CN": "用 AI 撰写"
+  },
+  "compose.aiPromptNew": {
+    "en": "Describe the email you want to write…",
+    "zh-CN": "描述你想写的邮件…"
+  },
+  "compose.aiPromptReply": {
+    "en": "How should I reply? (e.g. \"accept and propose Tuesday at 3pm\")",
+    "zh-CN": "如何回复？（例如“接受，并建议周二下午 3 点”）"
+  },
+  "compose.generate": {
+    "en": "Generate",
+    "zh-CN": "生成"
+  },
+  "compose.proofread": {
+    "en": "Proofread",
+    "zh-CN": "校对"
+  },
+  "compose.rewrite": {
+    "en": "Rewrite",
+    "zh-CN": "改写"
+  },
+  "compose.makeShorter": {
+    "en": "Make shorter",
+    "zh-CN": "精简"
+  },
+  "compose.makeFormal": {
+    "en": "Make formal",
+    "zh-CN": "更正式"
+  },
+  "compose.rewriting": {
+    "en": "Rewriting…",
+    "zh-CN": "正在改写…"
+  },
+  "compose.aiTools": {
+    "en": "AI text tools",
+    "zh-CN": "AI 文字工具"
+  },
+  "compose.selectTextFirst": {
+    "en": "Select some text in the message first, then use these tools.",
+    "zh-CN": "请先在正文中选中一段文字，再使用这些工具。"
+  },
+  "compose.generating": {
+    "en": "Generating…",
+    "zh-CN": "正在生成…"
+  },
+  "compose.closeAiPrompt": {
+    "en": "Close AI prompt",
+    "zh-CN": "关闭 AI 提示"
+  },
+  "compose.messageBodyAria": {
+    "en": "Message body",
+    "zh-CN": "邮件正文"
+  },
+  "compose.send": {
+    "en": "Send",
+    "zh-CN": "发送"
+  },
+  "compose.sending": {
+    "en": "Sending…",
+    "zh-CN": "正在发送…"
+  },
+  "compose.pickAccount": {
+    "en": "Pick an account to send from.",
+    "zh-CN": "请选择一个发件账户。"
+  },
+  "compose.addRecipient": {
+    "en": "Add at least one recipient.",
+    "zh-CN": "请至少添加一位收件人。"
+  },
+  "compose.forwardedMessage": {
+    "en": "---------- Forwarded message ---------",
+    "zh-CN": "---------- 转发的邮件 ---------"
+  },
+  "compose.forwardFrom": {
+    "en": "From",
+    "zh-CN": "发件人"
+  },
+  "compose.forwardDate": {
+    "en": "Date",
+    "zh-CN": "日期"
+  },
+  "compose.forwardSubject": {
+    "en": "Subject",
+    "zh-CN": "主题"
+  },
+  "compose.attribution": {
+    "en": "On {date}, {who} wrote:",
+    "zh-CN": "在 {date}，{who} 写道："
+  },
+  "accounts.title": {
+    "en": "Email accounts",
+    "zh-CN": "电子邮件账户"
+  },
+  "accounts.subtitle": {
+    "en": "Connect any IMAP mailbox. Most providers need an app password or authorization code.",
+    "zh-CN": "连接任意 IMAP 邮箱。大多数服务商需要使用专用密码或授权码。"
+  },
+  "accounts.add": {
+    "en": "Add account",
+    "zh-CN": "添加账户"
+  },
+  "accounts.addTitle": {
+    "en": "Add email account",
+    "zh-CN": "添加电子邮件账户"
+  },
+  "accounts.addDescription": {
+    "en": "Pick your provider and we'll fill in the servers. Use the app password or authorization code from the provider's website, not your regular password.",
+    "zh-CN": "选择服务商后会自动填入服务器地址。密码请使用服务商官网生成的专用密码或授权码，而不是日常登录密码。"
+  },
+  "accounts.provider": {
+    "en": "Provider",
+    "zh-CN": "服务商"
+  },
+  "accounts.groupInternational": {
+    "en": "International",
+    "zh-CN": "国际"
+  },
+  "accounts.groupChina": {
+    "en": "China",
+    "zh-CN": "国内"
+  },
+  "accounts.providerGmail": {
+    "en": "Gmail",
+    "zh-CN": "Gmail"
+  },
+  "accounts.providerIcloud": {
+    "en": "iCloud",
+    "zh-CN": "iCloud"
+  },
+  "accounts.providerOutlook": {
+    "en": "Outlook.com",
+    "zh-CN": "Outlook.com"
+  },
+  "accounts.providerOffice365": {
+    "en": "Microsoft 365",
+    "zh-CN": "Microsoft 365"
+  },
+  "accounts.providerYahoo": {
+    "en": "Yahoo Mail",
+    "zh-CN": "Yahoo Mail"
+  },
+  "accounts.providerFastmail": {
+    "en": "Fastmail",
+    "zh-CN": "Fastmail"
+  },
+  "accounts.providerZoho": {
+    "en": "Zoho Mail",
+    "zh-CN": "Zoho Mail"
+  },
+  "accounts.providerGmx": {
+    "en": "GMX",
+    "zh-CN": "GMX"
+  },
+  "accounts.providerYandex": {
+    "en": "Yandex Mail",
+    "zh-CN": "Yandex Mail"
+  },
+  "accounts.providerProton": {
+    "en": "Proton Mail",
+    "zh-CN": "Proton Mail"
+  },
+  "accounts.providerQq": {
+    "en": "QQ Mail",
+    "zh-CN": "QQ 邮箱"
+  },
+  "accounts.providerExmail": {
+    "en": "Tencent Exmail",
+    "zh-CN": "腾讯企业邮箱"
+  },
+  "accounts.providerNetease163": {
+    "en": "163 Mail",
+    "zh-CN": "163 邮箱"
+  },
+  "accounts.providerNetease126": {
+    "en": "126 Mail",
+    "zh-CN": "126 邮箱"
+  },
+  "accounts.providerYeah": {
+    "en": "yeah.net Mail",
+    "zh-CN": "yeah.net 邮箱"
+  },
+  "accounts.providerAliyun": {
+    "en": "Alibaba Mail",
+    "zh-CN": "阿里邮箱"
+  },
+  "accounts.providerAliyunEnt": {
+    "en": "Alibaba Mail (Enterprise)",
+    "zh-CN": "阿里企业邮箱"
+  },
+  "accounts.providerSina": {
+    "en": "Sina Mail",
+    "zh-CN": "新浪邮箱"
+  },
+  "accounts.provider139": {
+    "en": "139 Mail",
+    "zh-CN": "139 邮箱"
+  },
+  "accounts.provider189": {
+    "en": "189 Mail",
+    "zh-CN": "189 邮箱"
+  },
+  "accounts.providerSohu": {
+    "en": "Sohu Mail",
+    "zh-CN": "搜狐邮箱"
+  },
+  "accounts.providerCustom": {
+    "en": "Custom",
+    "zh-CN": "自定义"
+  },
+  "accounts.helpGmail": {
+    "en": "Requires 2-Step Verification. Generate an app password and paste it here.",
+    "zh-CN": "需要开启两步验证。生成专用密码后粘贴到此处。"
+  },
+  "accounts.helpIcloud": {
+    "en": "Requires two-factor authentication. Sign in → Sign-In and Security → App-Specific Password.",
+    "zh-CN": "需要开启双重认证。登录 → 登录与安全 → App 专用密码。"
+  },
+  "accounts.helpOutlook": {
+    "en": "Use an app password from your Microsoft account security settings. Some accounts now require OAuth sign-in — if an app password is rejected too, the account cannot be added over IMAP here.",
+    "zh-CN": "请在 Microsoft 账户安全设置中生成应用密码。部分账户现在只允许 OAuth 登录——如果应用密码也被拒绝，则无法通过 IMAP 添加该账户。"
+  },
+  "accounts.helpOffice365": {
+    "en": "Use an app password, or have your organization's admin enable IMAP and SMTP AUTH for the mailbox.",
+    "zh-CN": "使用应用密码，或请组织的管理员为邮箱启用 IMAP 和 SMTP AUTH。"
+  },
+  "accounts.helpYahoo": {
+    "en": "Account security → Generate app password.",
+    "zh-CN": "账户安全 → 生成应用专用密码。"
+  },
+  "accounts.helpFastmail": {
+    "en": "Settings → Privacy & Security → App passwords.",
+    "zh-CN": "设置 → 隐私与安全 → App passwords。"
+  },
+  "accounts.helpZoho": {
+    "en": "IMAP must be enabled for the mailbox; with two-factor authentication on, use an app password.",
+    "zh-CN": "需要为邮箱开启 IMAP；开启两步验证后请使用应用专用密码。"
+  },
+  "accounts.helpYandex": {
+    "en": "Enable IMAP in Mail settings, then create an app password: ID → Security → App passwords.",
+    "zh-CN": "在邮箱设置中开启 IMAP，然后在 Yandex ID → 安全中创建应用密码。"
+  },
+  "accounts.helpProton": {
+    "en": "Proton doesn't offer IMAP directly. Install Proton Mail Bridge, then use the bridge's host, port and generated password.",
+    "zh-CN": "Proton 不直接提供 IMAP。请安装 Proton Mail Bridge，使用它给出的主机、端口和生成的密码。"
+  },
+  "accounts.helpQq": {
+    "en": "Settings → Account → enable IMAP/SMTP, then use the generated authorization code (授权码) as the password — not your QQ password.",
+    "zh-CN": "设置 → 账户 → 开启 IMAP/SMTP，然后使用生成的授权码作为密码——不是 QQ 登录密码。"
+  },
+  "accounts.helpExmail": {
+    "en": "The admin console must enable IMAP/SMTP for the mailbox; use the login password or a client-specific password.",
+    "zh-CN": "管理员需在管理端为邮箱开启 IMAP/SMTP；密码为管理端设置的登录密码或客户端专用密码。"
+  },
+  "accounts.helpNetease": {
+    "en": "Settings → POP3/IMAP/SMTP: enable IMAP/SMTP and use the authorization code (授权码) instead of your password.",
+    "zh-CN": "设置 → POP3/IMAP/SMTP：开启 IMAP/SMTP，并使用授权码代替日常密码。"
+  },
+  "accounts.helpAliyun": {
+    "en": "Enable IMAP/SMTP in Mail settings. Some accounts use a separate security password for client access.",
+    "zh-CN": "在邮箱设置中开启 IMAP/SMTP；部分账户需要使用安全密码进行客户端登录。"
+  },
+  "accounts.helpAliyunEnt": {
+    "en": "Enable IMAP/SMTP in the admin console, or use a client-specific password.",
+    "zh-CN": "在管理端开启 IMAP/SMTP，或使用客户端专用密码。"
+  },
+  "accounts.helpSina": {
+    "en": "Enable POP3/IMAP/SMTP in the mailbox settings and use the authorization code shown there.",
+    "zh-CN": "在邮箱设置中开启 POP3/IMAP/SMTP，并使用页面上显示的授权码。"
+  },
+  "accounts.help139": {
+    "en": "Enable IMAP/SMTP in your mailbox settings; some accounts need a client password.",
+    "zh-CN": "在邮箱设置中开启 IMAP/SMTP；部分账户需要客户端密码。"
+  },
+  "accounts.help189": {
+    "en": "Enable IMAP/SMTP in your mailbox settings; some accounts need a client password.",
+    "zh-CN": "在邮箱设置中开启 IMAP/SMTP；部分账户需要客户端密码。"
+  },
+  "accounts.helpSohu": {
+    "en": "Enable IMAP/SMTP in your mailbox settings; some accounts need a client password.",
+    "zh-CN": "在邮箱设置中开启 IMAP/SMTP；部分账户需要客户端密码。"
+  },
+  "accounts.openSettings": {
+    "en": "Open settings",
+    "zh-CN": "打开设置"
+  },
+  "accounts.email": {
+    "en": "Email address",
+    "zh-CN": "电子邮件地址"
+  },
+  "accounts.emailPlaceholder": {
+    "en": "you@example.com",
+    "zh-CN": "you@example.com"
+  },
+  "accounts.appPassword": {
+    "en": "App password / authorization code",
+    "zh-CN": "专用密码 / 授权码"
+  },
+  "accounts.appPasswordPlaceholder": {
+    "en": "Paste the app password",
+    "zh-CN": "粘贴专用密码"
+  },
+  "accounts.username": {
+    "en": "Username",
+    "zh-CN": "用户名"
+  },
+  "accounts.usernameHint": {
+    "en": "Leave empty to use the email address.",
+    "zh-CN": "留空则使用电子邮件地址。"
+  },
+  "accounts.usernamePlaceholder": {
+    "en": "Usually the same as the address",
+    "zh-CN": "通常与邮箱地址相同"
+  },
+  "accounts.manualConfig": {
+    "en": "Server settings",
+    "zh-CN": "服务器设置"
+  },
+  "accounts.manualConfigHint": {
+    "en": "Edit the servers if the preset is wrong or you host your own mail.",
+    "zh-CN": "预置有误或使用自建邮箱时，可在此修改服务器。"
+  },
+  "accounts.incoming": {
+    "en": "Incoming (IMAP)",
+    "zh-CN": "收件（IMAP）"
+  },
+  "accounts.outgoing": {
+    "en": "Outgoing (SMTP)",
+    "zh-CN": "发件（SMTP）"
+  },
+  "accounts.host": {
+    "en": "Server",
+    "zh-CN": "服务器"
+  },
+  "accounts.port": {
+    "en": "Port",
+    "zh-CN": "端口"
+  },
+  "accounts.encryption": {
+    "en": "Encryption",
+    "zh-CN": "加密方式"
+  },
+  "accounts.encSsl": {
+    "en": "SSL/TLS",
+    "zh-CN": "SSL/TLS"
+  },
+  "accounts.encSslHint": {
+    "en": "Implicit TLS from the first byte — the usual mode for IMAP 993 and SMTP 465.",
+    "zh-CN": "从连接开始即使用 TLS——IMAP 993 与 SMTP 465 的常用模式。"
+  },
+  "accounts.encStarttls": {
+    "en": "STARTTLS",
+    "zh-CN": "STARTTLS"
+  },
+  "accounts.encStarttlsHint": {
+    "en": "Plain connection upgraded to TLS — the usual mode for IMAP 143 and SMTP 587.",
+    "zh-CN": "先建立明文连接再升级为 TLS——IMAP 143 与 SMTP 587 的常用模式。"
+  },
+  "accounts.encNone": {
+    "en": "None",
+    "zh-CN": "无加密"
+  },
+  "accounts.encNoneHint": {
+    "en": "No encryption. Only for a local bridge or a trusted network.",
+    "zh-CN": "不加密。仅用于本地桥接或可信网络。"
+  },
+  "accounts.detected": {
+    "en": "Recognized {provider} — servers filled in automatically.",
+    "zh-CN": "已识别 {provider}，服务器已自动填入。"
+  },
+  "accounts.testing": {
+    "en": "Testing connection…",
+    "zh-CN": "正在测试连接…"
+  },
+  "accounts.testNote": {
+    "en": "Both the incoming and outgoing servers are tested before the account is saved.",
+    "zh-CN": "保存账户前会同时测试收件和发件服务器。"
+  },
+  "accounts.addButton": {
+    "en": "Add account",
+    "zh-CN": "添加账户"
+  },
+  "accounts.emptyTitle": {
+    "en": "No accounts yet",
+    "zh-CN": "还没有账户"
+  },
+  "accounts.emptyBody": {
+    "en": "Add your first account to start fetching mail.",
+    "zh-CN": "添加第一个账户，开始收取邮件。"
+  },
+  "accounts.moveUp": {
+    "en": "Move {email} up",
+    "zh-CN": "将 {email} 上移"
+  },
+  "accounts.moveDown": {
+    "en": "Move {email} down",
+    "zh-CN": "将 {email} 下移"
+  },
+  "accounts.remove": {
+    "en": "Remove {email}",
+    "zh-CN": "移除 {email}"
+  },
+  "accounts.labelFor": {
+    "en": "Label for {email}",
+    "zh-CN": "{email} 的显示名称"
+  },
+  "accounts.fetchWindow": {
+    "en": "Fetch mail from",
+    "zh-CN": "拉取邮件范围"
+  },
+  "accounts.window7": {
+    "en": "Last 7 days",
+    "zh-CN": "最近 7 天"
+  },
+  "accounts.window7Hint": {
+    "en": "Start with the past week — quickest first sync, best for a busy inbox.",
+    "zh-CN": "只拉取最近一周的邮件——首次同步最快，适合收件较多的邮箱。"
+  },
+  "accounts.window30": {
+    "en": "Last 30 days",
+    "zh-CN": "最近 30 天"
+  },
+  "accounts.window30Hint": {
+    "en": "Cover the past month, including recent attachments and threads.",
+    "zh-CN": "拉取最近一个月的邮件，包含近期的附件和往来邮件。"
+  },
+  "accounts.windowAll": {
+    "en": "All mail",
+    "zh-CN": "所有邮件"
+  },
+  "accounts.windowAllHint": {
+    "en": "Download the entire inbox. The first sync can take a while and uses more disk space.",
+    "zh-CN": "下载整个收件箱。首次同步可能耗时较长，并占用更多磁盘空间。"
+  },
+  "accounts.fetchWindowLabel": {
+    "en": "from {window}",
+    "zh-CN": "{window}起"
+  },
+  "accounts.addedTitle": {
+    "en": "Account added",
+    "zh-CN": "账户已添加"
+  },
+  "accounts.addedDescription": {
+    "en": "OpenMail is fetching {window} of mail for {email} in the background.",
+    "zh-CN": "正在后台为 {email} 拉取{window}的邮件。"
+  },
+  "accounts.addedHint": {
+    "en": "Messages appear as they download — for All mail this can take several minutes. Check progress in the inbox, or use the Fetch new mail button in the sidebar later.",
+    "zh-CN": "邮件会边下载边出现——选择“所有邮件”时可能需要几分钟。可在收件箱查看进度，之后也可以随时点击侧栏的“收取新邮件”按钮。"
+  },
+  "accounts.fetchNow": {
+    "en": "Fetch now",
+    "zh-CN": "立即拉取"
+  },
+  "addressInput.noMatches": {
+    "en": "No matches.",
+    "zh-CN": "没有匹配项。"
+  },
+  "settings.title": {
+    "en": "Settings",
+    "zh-CN": "设置"
+  },
+  "settings.sectionsAria": {
+    "en": "Settings sections",
+    "zh-CN": "设置分区"
+  },
+  "settings.navAi": {
+    "en": "AI API",
+    "zh-CN": "AI 接入"
+  },
+  "settings.navAccounts": {
+    "en": "Accounts",
+    "zh-CN": "账户"
+  },
+  "settings.navContacts": {
+    "en": "Contacts",
+    "zh-CN": "通讯录"
+  },
+  "settings.navCategories": {
+    "en": "Categories",
+    "zh-CN": "分类"
+  },
+  "settings.navSync": {
+    "en": "Sync",
+    "zh-CN": "同步"
+  },
+  "settings.navAppearance": {
+    "en": "Appearance",
+    "zh-CN": "外观"
+  },
+  "settings.navAbout": {
+    "en": "About",
+    "zh-CN": "关于"
+  },
+  "appearance.title": {
+    "en": "Appearance",
+    "zh-CN": "外观"
+  },
+  "appearance.description": {
+    "en": "Choose a color scheme. Automatic follows your macOS appearance — currently {mode}.",
+    "zh-CN": "选择配色方案。自动模式跟随 macOS 外观——当前为{mode}模式。"
+  },
+  "appearance.modeDark": {
+    "en": "dark",
+    "zh-CN": "深色"
+  },
+  "appearance.modeLight": {
+    "en": "light",
+    "zh-CN": "浅色"
+  },
+  "appearance.theme": {
+    "en": "Theme",
+    "zh-CN": "主题"
+  },
+  "appearance.themeSystem": {
+    "en": "Automatic",
+    "zh-CN": "自动"
+  },
+  "appearance.themeSystemHint": {
+    "en": "Follow the macOS appearance setting.",
+    "zh-CN": "跟随 macOS 外观设置。"
+  },
+  "appearance.themeLight": {
+    "en": "Force light",
+    "zh-CN": "强制浅色"
+  },
+  "appearance.themeLightHint": {
+    "en": "Always use the light theme.",
+    "zh-CN": "始终使用浅色主题。"
+  },
+  "appearance.themeDark": {
+    "en": "Force dark",
+    "zh-CN": "强制深色"
+  },
+  "appearance.themeDarkHint": {
+    "en": "Always use the dark theme.",
+    "zh-CN": "始终使用深色主题。"
+  },
+  "appearance.windowChrome": {
+    "en": "Window chrome",
+    "zh-CN": "窗口材质"
+  },
+  "appearance.windowChromeDescription": {
+    "en": "The native macOS material drawn behind the window.",
+    "zh-CN": "绘制在窗口背后的原生 macOS 材质。"
+  },
+  "appearance.styleDefault": {
+    "en": "Default",
+    "zh-CN": "默认"
+  },
+  "appearance.styleDefaultHint": {
+    "en": "Solid neutral-gray window, the standard macOS look — no material.",
+    "zh-CN": "中性灰的纯色窗口，标准 macOS 外观——不使用材质。"
+  },
+  "appearance.styleVibrant": {
+    "en": "Light glass",
+    "zh-CN": "通透"
+  },
+  "appearance.styleVibrantHint": {
+    "en": "A light blur with a thin tint, so the desktop shows through softly.",
+    "zh-CN": "轻度玻璃：桌面透过柔和的模糊显现，面板色调较薄。"
+  },
+  "appearance.styleTranslucent": {
+    "en": "Deep glass",
+    "zh-CN": "加深"
+  },
+  "appearance.styleTranslucentHint": {
+    "en": "A heavier blur with a thicker tint, so the desktop is only faintly visible.",
+    "zh-CN": "更深玻璃：模糊更重、色调更浓，桌面只隐约可见。"
+  },
+  "appearance.accent": {
+    "en": "Accent color",
+    "zh-CN": "强调色"
+  },
+  "appearance.accentDescription": {
+    "en": "Tint selections and focus rings with the color macOS is set to use.",
+    "zh-CN": "使用 macOS 所设置的颜色为选中项和焦点环着色。"
+  },
+  "appearance.useSystemAccent": {
+    "en": "Use the system accent",
+    "zh-CN": "使用系统强调色"
+  },
+  "appearance.useSystemAccentHint": {
+    "en": "Matches the color in System Settings → Appearance. Turn off to keep the neutral gray selection.",
+    "zh-CN": "与“系统设置 → 外观”中的颜色一致。关闭后将保持中性的灰色选中效果。"
+  },
+  "appearance.language": {
+    "en": "Language",
+    "zh-CN": "语言"
+  },
+  "appearance.languageDescription": {
+    "en": "Language used across the OpenMail interface.",
+    "zh-CN": "OpenMail 界面使用的语言。"
+  },
+  "appearance.languageSystem": {
+    "en": "System default",
+    "zh-CN": "跟随系统"
+  },
+  "appearance.languageSystemHint": {
+    "en": "Follow the macOS language setting. Currently {language}.",
+    "zh-CN": "跟随 macOS 的语言设置。当前为{language}。"
+  },
+  "appearance.languageEnglish": {
+    "en": "English",
+    "zh-CN": "English"
+  },
+  "appearance.languageEnglishHint": {
+    "en": "Use English throughout the interface.",
+    "zh-CN": "整个界面使用英文。"
+  },
+  "appearance.languageChinese": {
+    "en": "简体中文",
+    "zh-CN": "简体中文"
+  },
+  "appearance.languageChineseHint": {
+    "en": "Use Simplified Chinese throughout the interface.",
+    "zh-CN": "整个界面使用简体中文。"
+  },
+  "ai.title": {
+    "en": "AI API",
+    "zh-CN": "AI API 接入"
+  },
+  "ai.description": {
+    "en": "OpenMail talks to any AI endpoint you point it at — a hosted API, a gateway, or a model running on your own machine. Save only works after a real test call succeeds.",
+    "zh-CN": "OpenMail 可以接入任意 AI 接口——在线 API、中转网关，或本机运行的模型。只有真实调用测试通过后才能保存。"
+  },
+  "ai.protocol": {
+    "en": "API protocol",
+    "zh-CN": "API 协议"
+  },
+  "ai.protocolHint": {
+    "en": "Use OpenAI-compatible for OpenAI, DeepSeek, Moonshot, OpenRouter, Groq, Ollama, LM Studio and most gateways. Anthropic and Gemini keep their native protocols.",
+    "zh-CN": "OpenAI、DeepSeek、Moonshot、OpenRouter、Groq、Ollama、LM Studio 及大多数网关都选 “OpenAI-compatible”。Anthropic 与 Gemini 保留各自的原生协议。"
+  },
+  "ai.baseUrl": {
+    "en": "Base URL",
+    "zh-CN": "Base URL"
+  },
+  "ai.baseUrlHint": {
+    "en": "Without the trailing path, e.g. {url}. Requests go to the protocol’s chat completions path below it.",
+    "zh-CN": "不含末尾路径，例如 {url}。请求会发往其下的对话补全路径。"
+  },
+  "ai.baseUrlInvalid": {
+    "en": "The base URL must start with http:// or https://.",
+    "zh-CN": "Base URL 必须以 http:// 或 https:// 开头。"
+  },
+  "ai.authMode": {
+    "en": "Authentication",
+    "zh-CN": "认证方式"
+  },
+  "ai.authBearer": {
+    "en": "Bearer token",
+    "zh-CN": "Bearer 令牌"
+  },
+  "ai.authBearerHint": {
+    "en": "Sends “Authorization: Bearer <key>”. Most APIs use this.",
+    "zh-CN": "发送 “Authorization: Bearer <密钥>”，大多数 API 使用这种方式。"
+  },
+  "ai.authXApiKey": {
+    "en": "x-api-key header",
+    "zh-CN": "x-api-key 请求头"
+  },
+  "ai.authXApiKeyHint": {
+    "en": "Sends the key as an “x-api-key” header instead.",
+    "zh-CN": "改为通过 “x-api-key” 请求头发送密钥。"
+  },
+  "ai.authNone": {
+    "en": "No authentication",
+    "zh-CN": "无需认证"
+  },
+  "ai.authNoneHint": {
+    "en": "For local servers that accept every request.",
+    "zh-CN": "适用于接受任意请求的本机服务。"
+  },
+  "ai.extraHeaders": {
+    "en": "Extra headers",
+    "zh-CN": "附加请求头"
+  },
+  "ai.extraHeadersHint": {
+    "en": "Optional. One “Name: Value” per line for gateways that need routing or attribution headers. The placeholder token below is replaced with the key.",
+    "zh-CN": "可选。每行一个 “名称: 值”，用于需要路由或标识请求头的网关。其中的占位令牌会替换为密钥。"
+  },
+  "ai.testConnection": {
+    "en": "Test connection",
+    "zh-CN": "测试连接"
+  },
+  "ai.testing": {
+    "en": "Calling the endpoint…",
+    "zh-CN": "正在调用接口…"
+  },
+  "ai.testOk": {
+    "en": "Connected in {ms} ms",
+    "zh-CN": "连接成功，耗时 {ms} 毫秒"
+  },
+  "ai.testFailedBadge": {
+    "en": "Test failed",
+    "zh-CN": "测试失败"
+  },
+  "ai.apiKey": {
+    "en": "API key",
+    "zh-CN": "API 密钥"
+  },
+  "ai.storedKeyPlaceholder": {
+    "en": "•••••••••••• (stored)",
+    "zh-CN": "••••••••••••（已保存）"
+  },
+  "ai.pasteKey": {
+    "en": "Paste key",
+    "zh-CN": "粘贴密钥"
+  },
+  "ai.storedKeyOnFile": {
+    "en": "Stored key on file.",
+    "zh-CN": "已保存密钥。"
+  },
+  "ai.noKeyStored": {
+    "en": "No key stored yet.",
+    "zh-CN": "尚未保存密钥。"
+  },
+  "ai.model": {
+    "en": "Model",
+    "zh-CN": "模型"
+  },
+  "ai.modelHint": {
+    "en": "Type the model ID exactly as the endpoint names it, or load the list from “/models”.",
+    "zh-CN": "按接口给出的模型 ID 原样填写，或从 “/models” 加载列表。"
+  },
+  "ai.noModelMatches": {
+    "en": "No matching models.",
+    "zh-CN": "没有匹配的模型。"
+  },
+  "ai.refreshModels": {
+    "en": "Refresh models",
+    "zh-CN": "刷新模型"
+  },
+  "ai.loadModels": {
+    "en": "Load models",
+    "zh-CN": "加载模型"
+  },
+  "ai.modelsLoaded": {
+    "en": "{count} models loaded",
+    "zh-CN": "已加载 {count} 个模型"
+  },
+  "ai.modelsUnavailable": {
+    "en": "The endpoint didn’t list models — type the model ID instead.",
+    "zh-CN": "接口未返回模型列表——请直接填写模型 ID。"
+  },
+  "ai.showKey": {
+    "en": "Show key",
+    "zh-CN": "显示密钥"
+  },
+  "ai.hideKey": {
+    "en": "Hide key",
+    "zh-CN": "隐藏密钥"
+  },
+  "ai.clearKey": {
+    "en": "Remove stored key",
+    "zh-CN": "删除已存密钥"
+  },
+  "ai.keepKeyHint": {
+    "en": "Leave blank to keep the key on file.",
+    "zh-CN": "留空则保留已保存的密钥。"
+  },
+  "ai.replyInstructions": {
+    "en": "Reply instructions",
+    "zh-CN": "回复指令"
+  },
+  "ai.replyInstructionsDescription": {
+    "en": "Custom instructions the AI follows every time you use \"Draft with AI\" in the compose window. Tone, signature, language, length — anything goes.",
+    "zh-CN": "每次在撰写窗口使用“用 AI 撰写”时，AI 都会遵循这些自定义指令。语气、签名、语言、长度——都可以写。"
+  },
+  "ai.customInstructions": {
+    "en": "Custom instructions",
+    "zh-CN": "自定义指令"
+  },
+  "ai.replyInstructionsPlaceholder": {
+    "en": "e.g. \"Write in Spanish, use tú not usted. Never use emojis. Keep replies under 4 sentences. Sign as Nicolás.\"",
+    "zh-CN": "例如：“用简体中文回复，语气专业友好。不要使用表情符号。回复不超过四句话。署名 Nicolás。”"
+  },
+  "ai.saveInstructions": {
+    "en": "Save instructions",
+    "zh-CN": "保存指令"
+  },
+  "ai.summaryLanguage": {
+    "en": "Summary language",
+    "zh-CN": "摘要语言"
+  },
+  "ai.summaryLanguageDescription": {
+    "en": "Language used for the one-sentence summary shown in the message list. Pick one to force every summary into that language, or leave it on auto to match the email's original language.",
+    "zh-CN": "邮件列表中一句话摘要所使用的语言。选择一种语言可强制所有摘要使用该语言，或保持自动以匹配邮件原文的语言。"
+  },
+  "ai.summaryAuto": {
+    "en": "Auto (detect from email)",
+    "zh-CN": "自动（从邮件检测）"
+  },
+  "ai.summaryEnglish": {
+    "en": "English",
+    "zh-CN": "English"
+  },
+  "ai.summarySpanish": {
+    "en": "Español",
+    "zh-CN": "Español"
+  },
+  "ai.summaryPortuguese": {
+    "en": "Português",
+    "zh-CN": "Português"
+  },
+  "ai.summaryFrench": {
+    "en": "Français",
+    "zh-CN": "Français"
+  },
+  "ai.summaryGerman": {
+    "en": "Deutsch",
+    "zh-CN": "Deutsch"
+  },
+  "ai.summaryItalian": {
+    "en": "Italiano",
+    "zh-CN": "Italiano"
+  },
+  "ai.summaryJapanese": {
+    "en": "日本語",
+    "zh-CN": "日本語"
+  },
+  "ai.summaryChinese": {
+    "en": "中文",
+    "zh-CN": "中文"
+  },
+  "ai.features": {
+    "en": "AI features",
+    "zh-CN": "AI 功能开关"
+  },
+  "ai.featuresDescription": {
+    "en": "Turn individual AI features on or off. Nothing is sent to your endpoint while a feature is disabled.",
+    "zh-CN": "单独开关各个 AI 功能。关闭后不会再向接入点发送任何内容。"
+  },
+  "ai.featureCategorize": {
+    "en": "Categorize incoming mail",
+    "zh-CN": "自动分类新邮件"
+  },
+  "ai.featureCategorizeHint": {
+    "en": "Runs after every sync: assigns a category, priority and needs-reply verdict to each new message.",
+    "zh-CN": "每次同步后运行：为新邮件分配类别、优先级与是否需要回复。"
+  },
+  "ai.featureSummarize": {
+    "en": "Write one-line summaries",
+    "zh-CN": "生成一句话摘要"
+  },
+  "ai.featureSummarizeHint": {
+    "en": "Include the short summary shown in the message list. Turning this off saves tokens on every categorization call.",
+    "zh-CN": "在邮件列表中显示的一句话摘要。关闭后每次分类调用可节省一部分 token。"
+  },
+  "ai.featureDraftReplies": {
+    "en": "AI reply drafting",
+    "zh-CN": "AI 草稿回复"
+  },
+  "ai.featureDraftRepliesHint": {
+    "en": "Allow “Draft with AI” and “Reply All with AI” in the compose window.",
+    "zh-CN": "允许在撰写窗口使用“AI 起草”与“AI 全部回复”。"
+  },
+  "ai.featureDigest": {
+    "en": "Catch-up digests",
+    "zh-CN": "快速回顾摘要"
+  },
+  "ai.featureDigestHint": {
+    "en": "On-demand “Summarize this view” in the message list. Nothing runs until you click.",
+    "zh-CN": "邮件列表中的“汇总当前视图”。只有点击时才调用模型。"
+  },
+  "ai.featureThreadSummary": {
+    "en": "Conversation summaries",
+    "zh-CN": "会话摘要"
+  },
+  "ai.featureThreadSummaryHint": {
+    "en": "On-demand “Summarize conversation” in the reader for long threads.",
+    "zh-CN": "阅读器中的“总结会话”，适合长邮件往来。"
+  },
+  "ai.featureRewrite": {
+    "en": "Proofread & rewrite",
+    "zh-CN": "校对与改写"
+  },
+  "ai.featureRewriteHint": {
+    "en": "On-demand proofread and rewrite tools for the text you select in the composer.",
+    "zh-CN": "对撰写窗口中选中的文字做校对和改写。"
+  },
+  "ai.usage": {
+    "en": "Usage",
+    "zh-CN": "用量"
+  },
+  "ai.usageDescription": {
+    "en": "Lifetime counter of every AI call this copy of OpenMail has made. Tokens are reported by the endpoint; some local servers omit them.",
+    "zh-CN": "本机 OpenMail 所有 AI 调用的累计统计。token 数由接入点返回，部分本地服务不提供。"
+  },
+  "ai.usageCalls": {
+    "en": "{count} calls",
+    "zh-CN": "共 {count} 次调用"
+  },
+  "ai.usageTokens": {
+    "en": "{input} in / {output} out tokens",
+    "zh-CN": "输入 {input} / 输出 {output} token"
+  },
+  "ai.usageByKind": {
+    "en": "Categorize {categorize} · Draft {draft} · Digest {digest} · Thread {thread} · Rewrite {rewrite} · Test {test} calls",
+    "zh-CN": "分类 {categorize} · 草稿 {draft} · 摘要 {digest} · 会话 {thread} · 改写 {rewrite} · 测试 {test} 次"
+  },
+  "ai.usageSince": {
+    "en": "Counting since {date}",
+    "zh-CN": "自 {date} 起统计"
+  },
+  "ai.usageEmpty": {
+    "en": "No AI calls recorded yet.",
+    "zh-CN": "尚未记录任何 AI 调用。"
+  },
+  "ai.resetUsage": {
+    "en": "Reset counters",
+    "zh-CN": "重置统计"
+  },
+  "ai.usageReset": {
+    "en": "Counters reset.",
+    "zh-CN": "统计已重置。"
+  },
+  "sync.title": {
+    "en": "Sync",
+    "zh-CN": "同步"
+  },
+  "sync.pageDescription": {
+    "en": "Manage mail fetching and cross-device sync.",
+    "zh-CN": "管理邮件拉取与跨设备同步。"
+  },
+  "sync.mailTitle": {
+    "en": "Mail sync",
+    "zh-CN": "邮件同步"
+  },
+  "sync.mailDescription": {
+    "en": "Fetch new mail from your accounts into the local cache.",
+    "zh-CN": "从邮箱账户获取新邮件并缓存到本地。"
+  },
+  "sync.description": {
+    "en": "OpenMail syncs and categorizes emails starting from {date}. Anything in your inbox from that date on stays cached locally until it's archived upstream or completed locally. Archived copies and completed message content are removed after {archiveDays} and {completedDays} days respectively; completed tombstones stay lightweight so those emails do not reappear. New mail is watched almost in real time with IMAP IDLE; the interval below is the fallback resync cadence.",
+    "zh-CN": "OpenMail 从 {date} 起同步并分类邮件。从该日期起，收件箱中的所有邮件都会缓存在本地，直到在服务器上被归档或在本地被标记完成。归档副本和已完成邮件的正文会分别在 {archiveDays} 天和 {completedDays} 天后删除；完成标记会保留为轻量记录，确保这些邮件不会重新出现。新邮件通过 IMAP IDLE 近乎实时地监听；下方的间隔是备用重同步频率。"
+  },
+  "sync.syncFrom": {
+    "en": "Sync from",
+    "zh-CN": "同步起始日期"
+  },
+  "sync.syncFromHint": {
+    "en": "Earliest date to sync. Older messages are ignored.",
+    "zh-CN": "最早同步的日期。更早的邮件将被忽略。"
+  },
+  "sync.pollInterval": {
+    "en": "Fallback resync interval (minutes)",
+    "zh-CN": "备用同步间隔（分钟）"
+  },
+  "sync.pollIntervalHint": {
+    "en": "Used for periodic catch-up syncs between {min} and {max} minutes.",
+    "zh-CN": "用于 {min} 到 {max} 分钟之间的定期补充同步。"
+  },
+  "sync.loadRemoteImages": {
+    "en": "Load remote images",
+    "zh-CN": "加载远程图片"
+  },
+  "sync.loadRemoteImagesHint": {
+    "en": "When on, the email reader fetches images from the sender's servers. This makes messages render the way they were designed but also lets senders track when you open the email (a tracking pixel).",
+    "zh-CN": "开启后，邮件阅读器会从发送方的服务器获取图片。这能让邮件按设计的样式显示，但也会让发送方知道你何时打开了邮件（追踪像素）。"
+  },
+  "sync.presetMinutes": {
+    "en": "{count} min",
+    "zh-CN": "{count} 分钟"
+  },
+  "sync.presetOneHour": {
+    "en": "1 hour",
+    "zh-CN": "1 小时"
+  },
+  "deviceSync.title": {
+    "en": "Cross-device sync",
+    "zh-CN": "跨设备同步"
+  },
+  "deviceSync.description": {
+    "en": "Share categories, AI decisions and a few preferences across your computers. Email bodies, passwords and AI keys never leave this device.",
+    "zh-CN": "在多台电脑之间同步分类、AI 判定和少量偏好。邮件正文、账户密码和 AI Key 不会离开这台电脑。"
+  },
+  "deviceSync.scopeTitle": {
+    "en": "What travels",
+    "zh-CN": "同步范围"
+  },
+  "deviceSync.scopeSynced": {
+    "en": "Categories and their order, AI verdicts (category, summary, priority, needs reply) and a few shared preferences.",
+    "zh-CN": "分类与排序、AI 判定（分类、摘要、优先级、是否需要回复）以及少量共享偏好。"
+  },
+  "deviceSync.scopeLocal": {
+    "en": "Email bodies, contacts, account passwords and AI API keys stay on this device.",
+    "zh-CN": "邮件正文、通讯录、账户密码和 AI API Key 只保留在本机。"
+  },
+  "deviceSync.scopeEncrypted": {
+    "en": "File transports are end-to-end encrypted with a sync passphrase.",
+    "zh-CN": "文件方式使用同步口令进行端到端加密。"
+  },
+  "deviceSync.setupAction": {
+    "en": "Choose a sync method",
+    "zh-CN": "选择同步方式"
+  },
+  "deviceSync.connected": {
+    "en": "Connected",
+    "zh-CN": "已连接"
+  },
+  "deviceSync.lastSynced": {
+    "en": "Last synced {when}",
+    "zh-CN": "上次同步 {when}"
+  },
+  "deviceSync.neverSynced": {
+    "en": "Not synced yet",
+    "zh-CN": "尚未同步"
+  },
+  "deviceSync.deviceCount": {
+    "en": {
+      "one": "{count} device",
+      "other": "{count} devices"
+    },
+    "zh-CN": {
+      "one": "{count} 台设备",
+      "other": "{count} 台设备"
+    }
+  },
+  "deviceSync.syncNow": {
+    "en": "Sync now",
+    "zh-CN": "立即同步"
+  },
+  "deviceSync.manage": {
+    "en": "Manage",
+    "zh-CN": "管理"
+  },
+  "deviceSync.disconnect": {
+    "en": "Disconnect",
+    "zh-CN": "断开连接"
+  },
+  "deviceSync.listenOnly": {
+    "en": "Receive categories only on this device",
+    "zh-CN": "本机仅接收分类结果"
+  },
+  "deviceSync.listenOnlyHint": {
+    "en": "Skip the background AI pass here. Mail stays uncategorized until another device categorizes it and the decision syncs down. Useful when this machine should not spend API tokens.",
+    "zh-CN": "本机跳过后台 AI 分类。邮件会保持未分类，直到另一台设备完成分类并同步下来。适用于不想让这台机器消耗 API 令牌的情况。"
+  },
+  "deviceSync.deviceName": {
+    "en": "Device name",
+    "zh-CN": "设备名称"
+  },
+  "deviceSync.deviceNameHint": {
+    "en": "Shown when listing connected devices.",
+    "zh-CN": "用于在多设备列表中识别这台电脑。"
+  },
+  "deviceSync.encryptionOn": {
+    "en": "End-to-end encrypted",
+    "zh-CN": "已启用端到端加密"
+  },
+  "deviceSync.encryptionOff": {
+    "en": "Not encrypted — set a passphrase to protect your data",
+    "zh-CN": "未加密——建议设置同步口令"
+  },
+  "deviceSync.lastError": {
+    "en": "Sync failed: {message}",
+    "zh-CN": "同步失败：{message}"
+  },
+  "deviceSync.transportWebdav": {
+    "en": "WebDAV",
+    "zh-CN": "WebDAV"
+  },
+  "deviceSync.transportFolder": {
+    "en": "Local folder",
+    "zh-CN": "本地文件夹"
+  },
+  "deviceSync.transportLibsql": {
+    "en": "Turso",
+    "zh-CN": "Turso"
+  },
+  "deviceSync.presetJianguoyun": {
+    "en": "Nutstore (Jianguoyun)",
+    "zh-CN": "坚果云"
+  },
+  "deviceSync.presetCustom": {
+    "en": "Other WebDAV / NAS",
+    "zh-CN": "其他 WebDAV / NAS"
+  },
+  "deviceSync.setupTitle": {
+    "en": "Set up cross-device sync",
+    "zh-CN": "设置跨设备同步"
+  },
+  "deviceSync.setupDescription": {
+    "en": "Pick where the encrypted snapshots live. Every device must use the same method and passphrase.",
+    "zh-CN": "选择加密快照的存放位置。所有设备需要使用相同的方式和同步口令。"
+  },
+  "deviceSync.methodJianguoyun": {
+    "en": "Nutstore (recommended)",
+    "zh-CN": "坚果云（推荐）"
+  },
+  "deviceSync.recommended": {
+    "en": "Recommended",
+    "zh-CN": "推荐"
+  },
+  "deviceSync.methodJianguoyunHint": {
+    "en": "Works without a VPN in mainland China; the free plan is enough for this small payload.",
+    "zh-CN": "国内可直连，无需梯子；免费额度对这点数据量足够。"
+  },
+  "deviceSync.methodWebdav": {
+    "en": "WebDAV / NAS",
+    "zh-CN": "WebDAV / NAS"
+  },
+  "deviceSync.methodWebdavHint": {
+    "en": "Nextcloud, Synology, QNAP or any WebDAV server you already own.",
+    "zh-CN": "群晖、威联通、Nextcloud 或任何自建 WebDAV 服务器。"
+  },
+  "deviceSync.methodFolder": {
+    "en": "Local folder",
+    "zh-CN": "本地文件夹"
+  },
+  "deviceSync.methodFolderHint": {
+    "en": "Use a folder your cloud drive already syncs (OneDrive, Aliyun Drive, iCloud Drive, a network share).",
+    "zh-CN": "选择网盘客户端（OneDrive、阿里云盘、iCloud Drive、局域网共享）正在同步的文件夹。"
+  },
+  "deviceSync.methodLibsql": {
+    "en": "Turso (advanced)",
+    "zh-CN": "Turso（高级）"
+  },
+  "deviceSync.methodLibsqlHint": {
+    "en": "Keep an existing Turso database. New setups should prefer the options above.",
+    "zh-CN": "沿用已有的 Turso 数据库。新用户建议选择上面的方式。"
+  },
+  "deviceSync.jianguoyunGuide": {
+    "en": "Sign in to Nutstore, open Account settings → Security → Third-party apps, add an app password and paste it here.",
+    "zh-CN": "登录坚果云网页版，进入「账户设置 → 安全选项 → 第三方应用管理」，添加应用并生成应用密码后填入。"
+  },
+  "deviceSync.serverUrl": {
+    "en": "Server URL",
+    "zh-CN": "服务器地址"
+  },
+  "deviceSync.username": {
+    "en": "Account",
+    "zh-CN": "账号"
+  },
+  "deviceSync.password": {
+    "en": "Password",
+    "zh-CN": "密码"
+  },
+  "deviceSync.appPassword": {
+    "en": "App password",
+    "zh-CN": "应用密码"
+  },
+  "deviceSync.keepPassword": {
+    "en": "Leave blank to keep the saved password",
+    "zh-CN": "留空则保持已保存的密码"
+  },
+  "deviceSync.keepToken": {
+    "en": "Leave blank to keep the saved token",
+    "zh-CN": "留空则保持已保存的令牌"
+  },
+  "deviceSync.directory": {
+    "en": "Folder",
+    "zh-CN": "目录"
+  },
+  "deviceSync.directoryHint": {
+    "en": "Created under the server root. Defaults to OpenMail.",
+    "zh-CN": "将在服务器根目录下创建，默认 OpenMail。"
+  },
+  "deviceSync.allowSelfSigned": {
+    "en": "Accept self-signed certificates",
+    "zh-CN": "接受自签名证书"
+  },
+  "deviceSync.folderPath": {
+    "en": "Folder",
+    "zh-CN": "文件夹"
+  },
+  "deviceSync.folderHint": {
+    "en": "Snapshots live in an OpenMail subfolder. Pick a folder that your drive app syncs.",
+    "zh-CN": "快照保存在所选文件夹下的 OpenMail 子目录中。请选择网盘客户端正在同步的文件夹。"
+  },
+  "deviceSync.chooseFolder": {
+    "en": "Choose…",
+    "zh-CN": "选择…"
+  },
+  "deviceSync.databaseUrl": {
+    "en": "Database URL",
+    "zh-CN": "数据库 URL"
+  },
+  "deviceSync.authToken": {
+    "en": "Auth token",
+    "zh-CN": "认证令牌"
+  },
+  "deviceSync.libsqlHint": {
+    "en": "Your existing Turso database. Its old data is imported on the first sync.",
+    "zh-CN": "沿用已有的 Turso 数据库，首次同步会自动导入旧数据。"
+  },
+  "deviceSync.passphrase": {
+    "en": "Sync passphrase",
+    "zh-CN": "同步口令"
+  },
+  "deviceSync.passphraseHint": {
+    "en": "At least 8 characters. Use the same passphrase on every device. It encrypts categories and AI summaries end to end.",
+    "zh-CN": "至少 8 位，所有设备需使用同一口令。分类和 AI 摘要会以此口令端到端加密。"
+  },
+  "deviceSync.passphraseKeep": {
+    "en": "Leave blank to keep the current passphrase",
+    "zh-CN": "留空则保持当前口令"
+  },
+  "deviceSync.passphraseRequired": {
+    "en": "A sync passphrase is required for file sync.",
+    "zh-CN": "文件同步需要设置同步口令。"
+  },
+  "deviceSync.testConnection": {
+    "en": "Test connection",
+    "zh-CN": "测试连接"
+  },
+  "deviceSync.connect": {
+    "en": "Connect & sync",
+    "zh-CN": "连接并同步"
+  },
+  "deviceSync.connectionOk": {
+    "en": "Connection OK",
+    "zh-CN": "连接正常"
+  },
+  "deviceSync.missingFields": {
+    "en": "Fill in all required fields.",
+    "zh-CN": "请填写所有必填项。"
+  },
+  "deviceSync.wrongPassphrase": {
+    "en": "The sync passphrase does not match the one used for the existing snapshots.",
+    "zh-CN": "同步口令与已有快照不一致。"
+  },
+  "deviceSync.syncedNow": {
+    "en": "Synced",
+    "zh-CN": "已同步"
+  },
+  "deviceSync.mergedSummary": {
+    "en": "Merged {pulled} records from other devices · uploaded {pushed} records this round.",
+    "zh-CN": "已从其他设备合并 {pulled} 条记录，本轮上传 {pushed} 条记录。"
+  },
+  "contactsSettings.title": {
+    "en": "Contacts",
+    "zh-CN": "通讯录"
+  },
+  "contactsSettings.description": {
+    "en": "Use names from your macOS Contacts app when autocompleting recipients.",
+    "zh-CN": "自动补全收件人时使用 macOS 通讯录中的姓名。"
+  },
+  "contactsSettings.macosOnly": {
+    "en": "macOS Contacts integration is only available on macOS.",
+    "zh-CN": "macOS 通讯录集成仅在 macOS 上可用。"
+  },
+  "contactsSettings.macName": {
+    "en": "macOS Contacts",
+    "zh-CN": "macOS 通讯录"
+  },
+  "contactsSettings.notConnectedYet": {
+    "en": "Not connected yet.",
+    "zh-CN": "尚未连接。"
+  },
+  "contactsSettings.permissionDenied": {
+    "en": "Permission denied by the user.",
+    "zh-CN": "用户拒绝了权限。"
+  },
+  "contactsSettings.blocked": {
+    "en": "Blocked.",
+    "zh-CN": "已被阻止。"
+  },
+  "contactsSettings.importedSummary": {
+    "en": {
+      "one": "{count} address imported · last refresh {when}",
+      "other": "{count} addresses imported · last refresh {when}"
+    },
+    "zh-CN": {
+      "one": "已导入 {count} 个地址 · 上次刷新 {when}",
+      "other": "已导入 {count} 个地址 · 上次刷新 {when}"
+    }
+  },
+  "contactsSettings.connectHint": {
+    "en": "OpenMail will ask macOS for permission. Once granted, names from your address book override whatever shows up in email headers.",
+    "zh-CN": "OpenMail 将请求 macOS 授权。授权后，通讯录中的姓名将覆盖邮件头中显示的名称。"
+  },
+  "contactsSettings.connect": {
+    "en": "Connect Mac Contacts",
+    "zh-CN": "连接 Mac 通讯录"
+  },
+  "contactsSettings.deniedHintPrefix": {
+    "en": "Access was denied. Grant it in",
+    "zh-CN": "访问权限被拒绝。请在"
+  },
+  "contactsSettings.deniedHintSuffix": {
+    "en": ", then come back and import.",
+    "zh-CN": "中授予权限，然后返回此处导入。"
+  },
+  "contactsSettings.checkAgain": {
+    "en": "Check again",
+    "zh-CN": "重新检查"
+  },
+  "contactsSettings.restrictedHint": {
+    "en": "Contacts access is blocked by parental controls or an MDM profile.",
+    "zh-CN": "通讯录访问被家长控制或 MDM 描述文件阻止。"
+  },
+  "contactsSettings.importNow": {
+    "en": "Import now",
+    "zh-CN": "立即导入"
+  },
+  "contactsSettings.refreshImport": {
+    "en": "Refresh import",
+    "zh-CN": "刷新导入"
+  },
+  "contactsSettings.imported": {
+    "en": "Imported.",
+    "zh-CN": "已导入。"
+  },
+  "contactsSettings.disconnect": {
+    "en": "Disconnect",
+    "zh-CN": "断开连接"
+  },
+  "contactsSettings.connected": {
+    "en": "Connected",
+    "zh-CN": "已连接"
+  },
+  "contactsSettings.denied": {
+    "en": "Denied",
+    "zh-CN": "已拒绝"
+  },
+  "contactsSettings.restricted": {
+    "en": "Restricted",
+    "zh-CN": "受限"
+  },
+  "contactsSettings.notConnected": {
+    "en": "Not connected",
+    "zh-CN": "未连接"
+  },
+  "categories.title": {
+    "en": "Categories",
+    "zh-CN": "分类"
+  },
+  "categories.description": {
+    "en": "OpenMail sorts incoming messages into these buckets. Each category has a name and free-form instructions the AI uses to decide whether a message belongs in it.",
+    "zh-CN": "OpenMail 用这些分类来整理收到的邮件。每个分类都有一个名称和一段自由描述的指令，AI 根据它判断一封邮件是否属于该分类。"
+  },
+  "categories.empty": {
+    "en": "No categories yet. Add one to get started.",
+    "zh-CN": "还没有分类。添加一个以开始使用。"
+  },
+  "categories.untitled": {
+    "en": "Untitled category",
+    "zh-CN": "未命名分类"
+  },
+  "categories.add": {
+    "en": "Add category",
+    "zh-CN": "添加分类"
+  },
+  "categories.name": {
+    "en": "Name",
+    "zh-CN": "名称"
+  },
+  "categories.namePlaceholder": {
+    "en": "e.g. Receipts",
+    "zh-CN": "例如：收据"
+  },
+  "categories.unsortedPlaceholder": {
+    "en": "e.g. Unsorted",
+    "zh-CN": "例如：未分类"
+  },
+  "categories.whenMatches": {
+    "en": "When a message matches",
+    "zh-CN": "邮件匹配时"
+  },
+  "categories.folderName": {
+    "en": "Folder name",
+    "zh-CN": "文件夹名称"
+  },
+  "categories.folderPlaceholder": {
+    "en": "e.g. Receipts or Archive/2026",
+    "zh-CN": "例如：收据 或 Archive/2026"
+  },
+  "categories.command": {
+    "en": "Command",
+    "zh-CN": "命令"
+  },
+  "categories.commandPlaceholder": {
+    "en": "e.g. /usr/local/bin/notify {{subject}}",
+    "zh-CN": "例如：/usr/local/bin/notify {{subject}}"
+  },
+  "categories.instructions": {
+    "en": "Instructions",
+    "zh-CN": "指令"
+  },
+  "categories.instructionsPlaceholder": {
+    "en": "Describe which messages belong in this category. The AI reads this to decide.",
+    "zh-CN": "描述哪些邮件属于此分类。AI 会阅读这段描述来判断。"
+  },
+  "categories.badgeShows": {
+    "en": "Sidebar badge shows",
+    "zh-CN": "侧边栏徽章显示"
+  },
+  "categories.iconPick": {
+    "en": "Pick icon",
+    "zh-CN": "选择图标"
+  },
+  "categories.iconChange": {
+    "en": "Change icon",
+    "zh-CN": "更改图标"
+  },
+  "categories.iconSearch": {
+    "en": "Search icons…",
+    "zh-CN": "搜索图标…"
+  },
+  "categories.iconNone": {
+    "en": "No icons match.",
+    "zh-CN": "没有匹配的图标。"
+  },
+  "categories.iconLimit": {
+    "en": "Showing first 400 of {total}. Keep typing to narrow.",
+    "zh-CN": "仅显示 {total} 个中的前 400 个。继续输入以缩小范围。"
+  },
+  "categories.remove": {
+    "en": "Remove category",
+    "zh-CN": "移除分类"
+  },
+  "categories.fallbackTitle": {
+    "en": "When a message matches no category",
+    "zh-CN": "当邮件不匹配任何分类时"
+  },
+  "categories.fallbackDescription": {
+    "en": "Fallback action for incoming mail that doesn't fit any of the categories above.",
+    "zh-CN": "用于不符合以上任何分类的来信的回退操作。"
+  },
+  "categories.allowNone": {
+    "en": "Allow category none",
+    "zh-CN": "允许“无分类”"
+  },
+  "categories.allowNoneHint": {
+    "en": "Enabled by default. If you turn this off, the AI must always choose one of your categories and can’t leave the message as uncategorized.",
+    "zh-CN": "默认开启。如果关闭，AI 必须从你的分类中选择一个，不能将邮件留作未分类。"
+  },
+  "categories.actionLabel": {
+    "en": "Action",
+    "zh-CN": "操作"
+  },
+  "categories.actionNone": {
+    "en": "Do nothing",
+    "zh-CN": "不做任何操作"
+  },
+  "categories.actionNoneHint": {
+    "en": "Leave the message untouched in the inbox.",
+    "zh-CN": "在收件箱中保持邮件原样。"
+  },
+  "categories.actionMarkRead": {
+    "en": "Mark as read",
+    "zh-CN": "标记为已读"
+  },
+  "categories.actionMarkReadHint": {
+    "en": "Clear the unread flag.",
+    "zh-CN": "清除未读标记。"
+  },
+  "categories.actionComplete": {
+    "en": "Complete",
+    "zh-CN": "完成"
+  },
+  "categories.actionCompleteHint": {
+    "en": "Hide the message from OpenMail inboxes without touching the email server.",
+    "zh-CN": "在 OpenMail 收件箱中隐藏该邮件，不会触碰邮件服务器。"
+  },
+  "categories.actionArchive": {
+    "en": "Archive",
+    "zh-CN": "归档"
+  },
+  "categories.actionArchiveHint": {
+    "en": "Move the message out of INBOX on the email server.",
+    "zh-CN": "在邮件服务器上将邮件移出收件箱（INBOX）。"
+  },
+  "categories.actionDelete": {
+    "en": "Delete",
+    "zh-CN": "删除"
+  },
+  "categories.actionDeleteHint": {
+    "en": "Move the message to Trash on the email server.",
+    "zh-CN": "在邮件服务器上将邮件移动到废纸篓。"
+  },
+  "categories.actionMove": {
+    "en": "Move to folder…",
+    "zh-CN": "移动到文件夹…"
+  },
+  "categories.actionMoveHint": {
+    "en": "Move into an IMAP folder you name on the email server.",
+    "zh-CN": "移动到你在邮件服务器上指定的 IMAP 文件夹。"
+  },
+  "categories.actionRun": {
+    "en": "Run a command…",
+    "zh-CN": "运行命令…"
+  },
+  "categories.actionRunHint": {
+    "en": "Run a shell command on your machine. The message is also left as-is.",
+    "zh-CN": "在你的电脑上运行一条 shell 命令。邮件本身保持不变。"
+  },
+  "categories.moveSummary": {
+    "en": "Move to \"{folder}\"",
+    "zh-CN": "移动到“{folder}”"
+  },
+  "categories.runSummary": {
+    "en": "Run: {command}",
+    "zh-CN": "运行：{command}"
+  },
+  "categories.nameRequired": {
+    "en": "Each category needs a name.",
+    "zh-CN": "每个分类都需要一个名称。"
+  },
+  "categories.paramRequired": {
+    "en": "Fill in the folder or command for each action.",
+    "zh-CN": "请为每个操作填写文件夹或命令。"
+  },
+  "categories.countUnread": {
+    "en": "Unread messages",
+    "zh-CN": "未读邮件"
+  },
+  "categories.countUnreadHint": {
+    "en": "Only count messages you haven’t read yet.",
+    "zh-CN": "只统计你尚未读过的邮件。"
+  },
+  "categories.countTotal": {
+    "en": "Total messages",
+    "zh-CN": "全部邮件"
+  },
+  "categories.countTotalHint": {
+    "en": "Count every non-archived message in the category.",
+    "zh-CN": "统计该分类中所有未归档的邮件。"
+  },
+  "about.title": {
+    "en": "About",
+    "zh-CN": "关于"
+  },
+  "about.descriptionPrefix": {
+    "en": "OpenMail is an open-source email client built by",
+    "zh-CN": "OpenMail 是一款开源电子邮件客户端，作者是"
+  },
+  "about.descriptionSuffix": {
+    "en": ". Released under the MIT license.",
+    "zh-CN": "。基于 MIT 许可证发布。"
+  },
+  "about.sourceCode": {
+    "en": "Source code",
+    "zh-CN": "源代码"
+  },
+  "about.viewOnGitHub": {
+    "en": "View on GitHub",
+    "zh-CN": "在 GitHub 上查看"
+  },
+  "about.version": {
+    "en": "Version",
+    "zh-CN": "版本"
+  },
+  "about.checkAgain": {
+    "en": "Check again",
+    "zh-CN": "重新检查"
+  },
+  "about.checkForUpdates": {
+    "en": "Check for updates",
+    "zh-CN": "检查更新"
+  },
+  "about.troubleshooting": {
+    "en": "Troubleshooting",
+    "zh-CN": "疑难解答"
+  },
+  "about.troubleshootingDescription": {
+    "en": "Export a log bundle with version and device info to attach to a GitHub issue.",
+    "zh-CN": "导出包含版本和设备信息的日志包，以便附加到 GitHub 问题中。"
+  },
+  "about.exportLogs": {
+    "en": "Export logs",
+    "zh-CN": "导出日志"
+  },
+  "about.logsSaved": {
+    "en": "Logs saved. Attach the file to your GitHub issue.",
+    "zh-CN": "日志已保存。请将文件附加到你的 GitHub 问题中。"
+  },
+  "about.logsExportFailed": {
+    "en": "Couldn't export logs: {error}",
+    "zh-CN": "导出日志失败：{error}"
+  },
+  "about.updateDev": {
+    "en": "Updates are only available in packaged builds.",
+    "zh-CN": "更新仅在打包版本中可用。"
+  },
+  "about.updateChecking": {
+    "en": "Checking for updates…",
+    "zh-CN": "正在检查更新…"
+  },
+  "about.updateLatest": {
+    "en": "You're on the latest version.",
+    "zh-CN": "你已使用最新版本。"
+  },
+  "about.updateAvailableVersion": {
+    "en": "Update available: version {version}. Downloading…",
+    "zh-CN": "有可用更新：版本 {version}。正在下载…"
+  },
+  "about.updateAvailable": {
+    "en": "Update available. Downloading…",
+    "zh-CN": "有可用更新。正在下载…"
+  },
+  "about.updateDownloadingPercent": {
+    "en": "Downloading update… {percent}%",
+    "zh-CN": "正在下载更新… {percent}%"
+  },
+  "about.updateDownloading": {
+    "en": "Downloading update…",
+    "zh-CN": "正在下载更新…"
+  },
+  "about.updateDownloadedVersion": {
+    "en": "Version {version} downloaded — it will install when you quit OpenMail.",
+    "zh-CN": "版本 {version} 已下载 — 将在退出 OpenMail 时安装。"
+  },
+  "about.updateDownloaded": {
+    "en": "Update downloaded — it will install when you quit OpenMail.",
+    "zh-CN": "更新已下载 — 将在退出 OpenMail 时安装。"
+  },
+  "about.updateDownloadedManualVersion": {
+    "en": "Version {version} downloaded. This build is not code-signed, so macOS cannot install it automatically — replace OpenMail.app with the downloaded copy by hand (see the update file opened in Finder).",
+    "zh-CN": "版本 {version} 已下载。当前构建未经过代码签名，macOS 无法自动安装 — 请用下载的副本手动替换 OpenMail.app（已在访达中打开更新文件）。"
+  },
+  "about.updateDownloadedManual": {
+    "en": "Update downloaded. This build is not code-signed, so macOS cannot install it automatically — replace OpenMail.app with the downloaded copy by hand (see the update file opened in Finder).",
+    "zh-CN": "更新已下载。当前构建未经过代码签名，macOS 无法自动安装 — 请用下载的副本手动替换 OpenMail.app（已在访达中打开更新文件）。"
+  },
+  "about.openDownloadedUpdate": {
+    "en": "Show downloaded update",
+    "zh-CN": "显示已下载的更新"
+  },
+  "about.updateErrorWith": {
+    "en": "Update error: {message}",
+    "zh-CN": "更新出错：{message}"
+  },
+  "about.updateError": {
+    "en": "Update error.",
+    "zh-CN": "更新出错。"
+  },
+  "native.exportLogsDialog": {
+    "en": "Export OpenMail logs",
+    "zh-CN": "导出 OpenMail 日志"
+  },
+  "native.logFileFilter": {
+    "en": "Log file",
+    "zh-CN": "日志文件"
+  },
+  "errors.secureStorageStoreKey": {
+    "en": "OS secure storage is not available; cannot store API key safely.",
+    "zh-CN": "操作系统安全存储不可用，无法安全保存 API 密钥。"
+  },
+  "errors.secureStorageReadKey": {
+    "en": "OS secure storage is not available; cannot read stored API key.",
+    "zh-CN": "操作系统安全存储不可用，无法读取已保存的 API 密钥。"
+  },
+  "errors.secureStorageStorePassword": {
+    "en": "OS secure storage is not available; cannot store account password safely.",
+    "zh-CN": "操作系统安全存储不可用，无法安全保存账户密码。"
+  },
+  "errors.secureStorageReadPassword": {
+    "en": "OS secure storage is not available; cannot read stored password.",
+    "zh-CN": "操作系统安全存储不可用，无法读取已保存的密码。"
+  },
+  "errors.secureStorageStoreCloud": {
+    "en": "OS secure storage is not available; cannot store the cloud token safely.",
+    "zh-CN": "操作系统安全存储不可用，无法安全保存云端令牌。"
+  },
+  "errors.ai.notConfigured": {
+    "en": "Set up your AI API endpoint in Settings first.",
+    "zh-CN": "请先在设置中配置 AI API 接入。"
+  },
+  "errors.ai.noApiKey": {
+    "en": "This AI endpoint needs an API key — add one in Settings.",
+    "zh-CN": "此 AI 接入需要 API 密钥——请在设置中填写。"
+  },
+  "errors.ai.draftDisabled": {
+    "en": "AI reply drafting is turned off in Settings → AI → AI features.",
+    "zh-CN": "AI 草稿回复已在“设置 → AI → AI 功能开关”中关闭。"
+  },
+  "errors.ai.digestDisabled": {
+    "en": "AI digests are turned off in Settings → AI → AI features.",
+    "zh-CN": "AI 收件箱摘要已在“设置 → AI → AI 功能开关”中关闭。"
+  },
+  "errors.ai.threadDisabled": {
+    "en": "AI conversation summaries are turned off in Settings → AI → AI features.",
+    "zh-CN": "AI 会话摘要已在“设置 → AI → AI 功能开关”中关闭。"
+  },
+  "errors.ai.rewriteDisabled": {
+    "en": "AI proofread/rewrite is turned off in Settings → AI → AI features.",
+    "zh-CN": "AI 校对/改写已在“设置 → AI → AI 功能开关”中关闭。"
+  },
+  "errors.ai.noThread": {
+    "en": "This message has no Message-Id, so it cannot be grouped into a conversation.",
+    "zh-CN": "该邮件没有 Message-Id，无法归入会话。"
+  },
+  "errors.ai.testFailed": {
+    "en": "The endpoint did not answer ({status}): {message}",
+    "zh-CN": "接入未响应（{status}）：{message}"
+  },
+  "errors.message.notFound": {
+    "en": "Message not found locally.",
+    "zh-CN": "在本地找不到该邮件。"
+  },
+  "errors.account.notFound": {
+    "en": "Account not found.",
+    "zh-CN": "找不到该账户。"
+  },
+  "errors.account.exists": {
+    "en": "An account for {email} already exists.",
+    "zh-CN": "{email} 的账户已存在。"
+  },
+  "errors.account.noPassword": {
+    "en": "No stored password for account {email}.",
+    "zh-CN": "账户 {email} 没有已保存的密码。"
+  },
+  "errors.mail.hostRequired": {
+    "en": "{kind} server address is required.",
+    "zh-CN": "请填写 {kind} 服务器地址。"
+  },
+  "errors.mail.portInvalid": {
+    "en": "{kind} port must be a number between 1 and 65535.",
+    "zh-CN": "{kind} 端口必须是 1–65535 之间的数字。"
+  },
+  "errors.imap.gmailAuth": {
+    "en": "Gmail rejected the credentials. Make sure you used an app password (not your Google password) and that 2-Step Verification is enabled.",
+    "zh-CN": "Gmail 拒绝了这些凭据。请确认你使用的是专用密码（不是 Google 账户密码），并且已开启两步验证。"
+  },
+  "errors.imap.icloudAuth": {
+    "en": "iCloud rejected the credentials. Make sure you used an app-specific password and that two-factor authentication is enabled.",
+    "zh-CN": "iCloud 拒绝了这些凭据。请确认你使用的是专用密码，并且已开启双重认证。"
+  },
+  "errors.imap.outlookAuth": {
+    "en": "Microsoft rejected the credentials. Use an app password — if that is also rejected, this account requires OAuth sign-in, which OpenMail does not support.",
+    "zh-CN": "Microsoft 拒绝了这些凭据。请使用应用密码——如果应用密码也被拒绝，该账户需要 OAuth 登录，OpenMail 暂不支持。"
+  },
+  "errors.imap.yahooAuth": {
+    "en": "Yahoo rejected the credentials. Generate an app password in Account security and use that instead of your regular password.",
+    "zh-CN": "Yahoo 拒绝了这些凭据。请在账户安全中生成应用密码并使用它，而不是日常密码。"
+  },
+  "errors.imap.fastmailAuth": {
+    "en": "Fastmail rejected the credentials. Create an app password in Settings → Privacy & Security.",
+    "zh-CN": "Fastmail 拒绝了这些凭据。请在设置 → 隐私与安全中创建应用密码。"
+  },
+  "errors.imap.zohoAuth": {
+    "en": "Zoho rejected the credentials. Make sure IMAP access is enabled and, with two-factor authentication, that you used an app password.",
+    "zh-CN": "Zoho 拒绝了这些凭据。请确认已为邮箱开启 IMAP；开启两步验证时需使用应用专用密码。"
+  },
+  "errors.imap.yandexAuth": {
+    "en": "Yandex rejected the credentials. Enable IMAP in Mail settings and use an app password from Yandex ID → Security.",
+    "zh-CN": "Yandex 拒绝了这些凭据。请在邮箱设置中开启 IMAP，并使用 Yandex ID → 安全中的应用密码。"
+  },
+  "errors.imap.protonAuth": {
+    "en": "The Proton Bridge rejected the credentials. Start Proton Mail Bridge, use the host/port and password it shows, and keep the bridge running.",
+    "zh-CN": "Proton Bridge 拒绝了这些凭据。请启动 Proton Mail Bridge，使用它给出的主机、端口和密码，并保持桥接运行。"
+  },
+  "errors.imap.qqAuth": {
+    "en": "QQ Mail rejected the credentials. Enable IMAP/SMTP in Settings → Account and use the authorization code (授权码) instead of your QQ password.",
+    "zh-CN": "QQ 邮箱拒绝了这些凭据。请在设置 → 账户中开启 IMAP/SMTP，并使用授权码代替 QQ 登录密码。"
+  },
+  "errors.imap.exmailAuth": {
+    "en": "Tencent Exmail rejected the credentials. The admin console must enable IMAP/SMTP for the mailbox; the password is the one set in the admin console.",
+    "zh-CN": "腾讯企业邮箱拒绝了这些凭据。管理员需在管理端为邮箱开启 IMAP/SMTP；密码为管理端设置的密码。"
+  },
+  "errors.imap.neteaseAuth": {
+    "en": "163/126 rejected the credentials. Enable IMAP/SMTP in Settings → POP3/IMAP/SMTP and use the authorization code (授权码), not your password.",
+    "zh-CN": "163/126 邮箱拒绝了这些凭据。请在设置 → POP3/IMAP/SMTP 中开启 IMAP/SMTP，并使用授权码而不是日常密码。"
+  },
+  "errors.imap.aliyunAuth": {
+    "en": "Alibaba Mail rejected the credentials. Enable IMAP/SMTP in Mail settings and use the client-specific security password if one is set.",
+    "zh-CN": "阿里邮箱拒绝了这些凭据。请在邮箱设置中开启 IMAP/SMTP；设置了安全密码时需使用安全密码。"
+  },
+  "errors.imap.sinaAuth": {
+    "en": "Sina Mail rejected the credentials. Enable IMAP/SMTP in mailbox settings and use the authorization code shown there.",
+    "zh-CN": "新浪邮箱拒绝了这些凭据。请在邮箱设置中开启 IMAP/SMTP，并使用页面上显示的授权码。"
+  },
+  "errors.imap.authFailed": {
+    "en": "Authentication failed: {message}",
+    "zh-CN": "认证失败：{message}"
+  },
+  "errors.imap.tlsFailed": {
+    "en": "TLS handshake failed: {message}. Check the encryption mode — SSL/TLS and STARTTLS are not interchangeable.",
+    "zh-CN": "TLS 握手失败：{message}。请检查加密方式——SSL/TLS 与 STARTTLS 不能互换。"
+  },
+  "errors.imap.resolveHost": {
+    "en": "Could not resolve host: {message}",
+    "zh-CN": "无法解析主机：{message}"
+  },
+  "errors.imap.unreachable": {
+    "en": "Could not reach IMAP server: {message}",
+    "zh-CN": "无法连接到 IMAP 服务器：{message}"
+  },
+  "errors.smtp.authFailed": {
+    "en": "The outgoing server rejected the credentials: {message}",
+    "zh-CN": "发件服务器拒绝了这些凭据：{message}"
+  },
+  "errors.smtp.unreachable": {
+    "en": "Could not reach SMTP server: {message}",
+    "zh-CN": "无法连接到 SMTP 服务器：{message}"
+  },
+  "errors.imap.noArchiveFolder": {
+    "en": "No archive folder found for {email}.",
+    "zh-CN": "未找到 {email} 的归档文件夹。"
+  },
+  "errors.imap.noTrashFolder": {
+    "en": "No Trash folder found for {email}.",
+    "zh-CN": "未找到 {email} 的废纸篓文件夹。"
+  },
+  "errors.imap.notInArchive": {
+    "en": "Message not found in any archive folder for {email}.",
+    "zh-CN": "在任何归档文件夹中都找不到 {email} 的邮件。"
+  },
+  "errors.contacts.unsupported": {
+    "en": "macOS Contacts are not available on this platform.",
+    "zh-CN": "macOS 通讯录在此平台上不可用。"
+  },
+  "errors.contacts.denied": {
+    "en": "Contacts access was denied. Grant access in System Settings → Privacy & Security → Contacts.",
+    "zh-CN": "通讯录访问被拒绝。请在“系统设置 → 隐私与安全性 → 通讯录”中授予权限。"
+  },
+  "errors.contacts.notGranted": {
+    "en": "Contacts access not granted ({status}).",
+    "zh-CN": "尚未获得通讯录访问权限（{status}）。"
+  },
+  "errors.url.unsupported": {
+    "en": "Refusing to open non-http URL.",
+    "zh-CN": "拒绝打开非 http 链接。"
+  },
+  "errors.deviceSync.notConfigured": {
+    "en": "Cross-device sync is not configured.",
+    "zh-CN": "尚未配置跨设备同步。"
+  },
+  "errors.deviceSync.missingFields": {
+    "en": "Fill in all required fields.",
+    "zh-CN": "请填写所有必填项。"
+  },
+  "errors.deviceSync.passphraseTooShort": {
+    "en": "The sync passphrase must be at least 8 characters.",
+    "zh-CN": "同步口令至少需要 8 位。"
+  },
+  "errors.deviceSync.missingPassphrase": {
+    "en": "Set a sync passphrase in Settings first.",
+    "zh-CN": "请先在设置中填写同步口令。"
+  },
+  "errors.deviceSync.wrongPassphrase": {
+    "en": "The sync passphrase does not match the one used for the existing snapshots.",
+    "zh-CN": "同步口令与已有快照不一致。"
+  },
+  "errors.deviceSync.secureStorage": {
+    "en": "Secure storage is unavailable, so credentials cannot be saved.",
+    "zh-CN": "系统安全存储不可用，无法保存凭据。"
+  },
+  "errors.deviceSync.unsupportedTransport": {
+    "en": "This sync method is not available.",
+    "zh-CN": "暂不支持该同步方式。"
+  },
+  "errors.deviceSync.passphraseMismatch": {
+    "en": "Another device's encrypted snapshot could not be decrypted. The sync passphrase must match the one used on that device.",
+    "zh-CN": "无法解密另一台设备的加密快照。同步口令必须与那台设备使用的口令一致。"
+  },
+  "nav.newWindow": {
+    "en": "New Window",
+    "zh-CN": "新建窗口"
+  },
+  "accounts.credentials": {
+    "en": "Sign-in details",
+    "zh-CN": "登录信息"
+  },
+  "accounts.displayName": {
+    "en": "Account name",
+    "zh-CN": "账户名称"
+  },
+  "accounts.learnMore": {
+    "en": "Learn more",
+    "zh-CN": "了解更多"
+  },
+  "accounts.testOk": {
+    "en": "Connected — {count} messages in the inbox.",
+    "zh-CN": "连接成功 — 收件箱共 {count} 封邮件。"
+  },
+  "ai.protocolFamily": {
+    "en": "Family",
+    "zh-CN": "所属家族"
+  },
+  "ai.familyOpenAI": {
+    "en": "OpenAI compatible",
+    "zh-CN": "OpenAI 兼容"
+  },
+  "ai.familyAnthropic": {
+    "en": "Anthropic compatible",
+    "zh-CN": "Anthropic 兼容"
+  },
+  "ai.fetchModels": {
+    "en": "Fetch models",
+    "zh-CN": "获取模型"
+  },
+  "ai.modelFetchEmpty": {
+    "en": "The endpoint returned no models.",
+    "zh-CN": "接口没有返回任何模型。"
+  },
+  "ai.pickModelTitle": {
+    "en": "Choose a model",
+    "zh-CN": "选择模型"
+  },
+  "common.use": {
+    "en": "Use",
+    "zh-CN": "使用"
+  },
+  "ai.usagePrompt": {
+    "en": "Input tokens",
+    "zh-CN": "输入令牌"
+  },
+  "ai.usageCompletion": {
+    "en": "Output tokens",
+    "zh-CN": "输出令牌"
+  },
+  "ai.usageTotal": {
+    "en": "{tokens} tokens total",
+    "zh-CN": "共 {tokens} 个令牌"
+  },
+  "ai.usageSplit": {
+    "en": "Input {prompt}% · Output {completion}%",
+    "zh-CN": "输入 {prompt}% · 输出 {completion}%"
+  },
+  "ai.featureLabel": {
+    "en": "Features",
+    "zh-CN": "功能"
+  },
+  "sync.lastSyncLabel": {
+    "en": "Last sync",
+    "zh-CN": "上次同步"
+  },
+  "sync.fetchNowButton": {
+    "en": "Sync now",
+    "zh-CN": "立即同步"
+  },
+  "categories.promptField": {
+    "en": "What belongs here",
+    "zh-CN": "哪些邮件归入此分类"
+  },
+  "categories.colorField": {
+    "en": "Color (hex)",
+    "zh-CN": "颜色（十六进制）"
+  },
+  "accounts.testConnection": {
+    "en": "Test connection",
+    "zh-CN": "测试连接"
+  },
+  "inbox.categoryLabelValue": {
+    "en": "Category: {name}",
+    "zh-CN": "分类：{name}"
+  },
+  "mail.menu": {
+    "en": "Mail",
+    "zh-CN": "邮件"
+  },
+  "mail.aiMenu": {
+    "en": "AI",
+    "zh-CN": "AI"
+  },
+  "inbox.noSelection": {
+    "en": "No message selected",
+    "zh-CN": "未选择邮件"
+  },
+  "compose.message": {
+    "en": "Message",
+    "zh-CN": "正文"
+  },
+  "compose.draftReply": {
+    "en": "Draft reply",
+    "zh-CN": "AI 草稿"
+  },
+  "compose.sendHint": {
+    "en": "⌘↩ to send",
+    "zh-CN": "⌘↩ 发送"
+  },
+  "inbox.noContent": {
+    "en": "This message has no readable content.",
+    "zh-CN": "这封邮件没有可读内容。"
+  },
+  "common.search": {
+    "en": "Search",
+    "zh-CN": "搜索"
+  },
+  "common.searchHint": {
+    "en": "Search subject, sender or snippet.",
+    "zh-CN": "搜索主题、发件人或摘要。"
+  },
+  "inbox.messageCount": {
+    "en": {
+      "one": "{count} messages",
+      "other": "{count} messages"
+    },
+    "zh-CN": {
+      "one": "{count}封邮件",
+      "other": "{count}封邮件"
+    }
+  },
+  "nav.smartMailboxes": {
+    "en": "Smart Mailboxes",
+    "zh-CN": "智能邮箱"
+  },
+  "inbox.moreActions": {
+    "en": "More actions",
+    "zh-CN": "更多操作"
+  },
+  "ai.protocolHintEndpoint": {
+    "en": "The protocol is chosen by endpoint, not by vendor: Chat Completions (chat/completions) and Responses (responses) speak the OpenAI wire format, Messages (messages) speaks Anthropic’s. Any gateway that implements one of them works.",
+    "zh-CN": "协议按接口路径区分，与厂商无关：Chat Completions（chat/completions）与 Responses（responses）走 OpenAI 的线路格式，Messages（messages）走 Anthropic 格式。任何实现了其中一种的网关都可接入。"
+  },
+  "ai.usageCallsLabel": {
+    "en": "Calls",
+    "zh-CN": "调用次数"
+  },
+  "nav.unread": {
+    "en": "Unread",
+    "zh-CN": "未读"
+  },
+  "nav.flagged": {
+    "en": "Flagged",
+    "zh-CN": "红旗邮件"
+  },
+  "nav.drafts": {
+    "en": "Drafts",
+    "zh-CN": "草稿箱"
+  },
+  "nav.sent": {
+    "en": "Sent",
+    "zh-CN": "已发送"
+  },
+  "nav.allUnread": {
+    "en": "All Unread",
+    "zh-CN": "所有未读"
+  },
+  "nav.allFlagged": {
+    "en": "All Flagged",
+    "zh-CN": "所有红旗"
+  },
+  "nav.allDrafts": {
+    "en": "All Drafts",
+    "zh-CN": "所有草稿"
+  },
+  "nav.allSent": {
+    "en": "All Sent",
+    "zh-CN": "所有已发送"
+  },
+  "inbox.titleUnread": {
+    "en": "{account} · Unread",
+    "zh-CN": "{account} · 未读"
+  },
+  "inbox.titleFlagged": {
+    "en": "{account} · Flagged",
+    "zh-CN": "{account} · 红旗"
+  },
+  "inbox.titleDrafts": {
+    "en": "{account} · Drafts",
+    "zh-CN": "{account} · 草稿箱"
+  },
+  "inbox.titleSent": {
+    "en": "{account} · Sent",
+    "zh-CN": "{account} · 已发送"
+  },
+  "inbox.emptyFlagged": {
+    "en": "No flagged messages.",
+    "zh-CN": "没有红旗邮件。"
+  },
+  "inbox.emptyDrafts": {
+    "en": "No drafts.",
+    "zh-CN": "没有草稿。"
+  },
+  "inbox.emptySent": {
+    "en": "No sent messages.",
+    "zh-CN": "没有已发送邮件。"
+  },
+  "inbox.unknownRecipient": {
+    "en": "No recipient",
+    "zh-CN": "无收件人"
+  },
+  "inbox.draftBadge": {
+    "en": "Draft",
+    "zh-CN": "草稿"
+  },
+  "inbox.flag": {
+    "en": "Flag",
+    "zh-CN": "标红旗"
+  },
+  "inbox.unflag": {
+    "en": "Unflag",
+    "zh-CN": "取消红旗"
+  },
+  "inbox.flagged": {
+    "en": "Flagged",
+    "zh-CN": "红旗邮件"
+  },
+  "inbox.verification": {
+    "en": "Verification codes",
+    "zh-CN": "验证码"
+  },
+  "inbox.titleVerification": {
+    "en": "Verification codes",
+    "zh-CN": "验证码"
+  },
+  "inbox.emptyVerification": {
+    "en": "No verification emails.",
+    "zh-CN": "没有验证码邮件。"
+  },
+  "accounts.analyzeOnAdd": {
+    "en": "Analyze existing mail with AI",
+    "zh-CN": "立即用 AI 分析已有邮件"
+  },
+  "accounts.analyzeOnAddHint": {
+    "en": "Off by default. Large imports are analyzed gradually in the background.",
+    "zh-CN": "默认关闭。大量邮件会在后台分批分析。"
+  },
+  "accounts.analyzeOnAddUnavailable": {
+    "en": "Set up AI in Settings first.",
+    "zh-CN": "请先在设置中配置 AI。"
+  },
+  "inbox.copyCode": {
+    "en": "Copy verification code",
+    "zh-CN": "复制验证码"
+  },
+  "inbox.codeCopied": {
+    "en": "Verification code copied",
+    "zh-CN": "验证码已复制"
+  }
+}

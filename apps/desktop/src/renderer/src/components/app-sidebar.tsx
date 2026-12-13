@@ -4,20 +4,24 @@ import {
   CATEGORY_COUNT_MODE_DEFAULT,
   type Category,
   type CategoryCountMode,
+  MAIL_VIEWS,
+  type MailView,
   type MessageCounts,
   type UpdateState
 } from '@shared/settings'
 import {
-  ArchiveIcon,
-  CheckIcon,
   DownloadIcon,
+  FileTextIcon,
+  FlagIcon,
   FlameIcon,
   InboxIcon,
+  KeyRoundIcon,
   Loader2Icon,
-  MailsIcon,
+  MailOpenIcon,
   PenSquareIcon,
   RefreshCwIcon,
   ReplyIcon,
+  SendIcon,
   SettingsIcon,
   TagIcon
 } from 'lucide-react'
@@ -56,7 +60,38 @@ const EMPTY_COUNTS: MessageCounts = {
   completedRecent: {},
   completedRecentTotal: 0,
   importantUnread: 0,
-  needsReplyTotal: 0
+  needsReplyTotal: 0,
+  needsReplyUnread: 0,
+  verificationUnread: 0,
+  flagged: {},
+  flaggedTotal: 0,
+  drafts: {},
+  draftsTotal: 0,
+  sent: {},
+  sentTotal: 0
+}
+
+const MAIL_VIEW_ICONS = {
+  inbox: InboxIcon,
+  unread: MailOpenIcon,
+  flagged: FlagIcon,
+  drafts: FileTextIcon,
+  sent: SendIcon
+}
+
+function mailViewCount(view: MailView, accountId: string | null, counts: MessageCounts): number {
+  if (view === 'inbox' || view === 'unread') {
+    return accountId ? (counts.inboxUnread[accountId] ?? 0) : counts.inboxUnreadTotal
+  }
+  if (view === 'flagged') {
+    return accountId ? (counts.flagged[accountId] ?? 0) : counts.flaggedTotal
+  }
+  if (view === 'drafts') {
+    return accountId ? (counts.drafts[accountId] ?? 0) : counts.draftsTotal
+  }
+  // Sent is usually a large historical list; a badge adds noise instead of
+  // information, so keep it count-free.
+  return 0
 }
 
 function CountBadge({ count }: { count: number }): React.JSX.Element | null {
@@ -250,7 +285,20 @@ export function AppSidebar(): React.JSX.Element {
                     <span>{t('inbox.needsReply')}</span>
                   </Link>
                 </SidebarMenuButton>
-                <CountBadge count={counts.needsReplyTotal} />
+                <CountBadge count={counts.needsReplyUnread} />
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  className="no-drag"
+                  isActive={location.pathname === '/verification'}
+                >
+                  <Link to="/verification">
+                    <KeyRoundIcon />
+                    <span>{t('inbox.verification')}</span>
+                  </Link>
+                </SidebarMenuButton>
+                <CountBadge count={counts.verificationUnread} />
               </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
@@ -347,33 +395,29 @@ export function AppSidebar(): React.JSX.Element {
         )}
 
         <SidebarGroup>
-          <SidebarGroupLabel>{t('nav.mailboxes')}</SidebarGroupLabel>
+          <SidebarGroupLabel>
+            {accounts.length === 1 && accounts[0]
+              ? accountDisplayName(accounts[0])
+              : t('nav.mailboxes')}
+          </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild className="no-drag" isActive={location.pathname === '/'}>
-                  <Link to="/">
-                    <MailsIcon />
-                    <span>{t('nav.allInboxes')}</span>
-                  </Link>
-                </SidebarMenuButton>
-                <CountBadge count={counts.inboxUnreadTotal} />
-              </SidebarMenuItem>
-              {accounts.map((account) => {
-                const path = `/inbox/${account.id}`
+              {MAIL_VIEWS.map((view) => {
+                const path = `/mail/${view.id}`
+                const Icon = MAIL_VIEW_ICONS[view.id]
                 return (
-                  <SidebarMenuItem key={account.id}>
+                  <SidebarMenuItem key={view.id}>
                     <SidebarMenuButton
                       asChild
                       className="no-drag"
                       isActive={location.pathname === path}
                     >
                       <Link to={path}>
-                        <InboxIcon />
-                        <span>{accountDisplayName(account)}</span>
+                        <Icon />
+                        <span>{t(accounts.length > 1 ? view.allLabelKey : view.labelKey)}</span>
                       </Link>
                     </SidebarMenuButton>
-                    <CountBadge count={counts.inboxUnread[account.id] ?? 0} />
+                    <CountBadge count={mailViewCount(view.id, null, counts)} />
                   </SidebarMenuItem>
                 )
               })}
@@ -381,81 +425,35 @@ export function AppSidebar(): React.JSX.Element {
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SidebarGroup>
-          <SidebarGroupLabel>{t('nav.completed')}</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  className="no-drag"
-                  isActive={location.pathname === '/completed'}
-                >
-                  <Link to="/completed">
-                    <CheckIcon />
-                    <span>{t('nav.recentlyCompleted')}</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              {accounts.map((account) => {
-                const path = `/completed/${account.id}`
-                return (
-                  <SidebarMenuItem key={account.id}>
-                    <SidebarMenuButton
-                      asChild
-                      className="no-drag"
-                      isActive={location.pathname === path}
-                    >
-                      <Link to={path}>
-                        <CheckIcon />
-                        <span>{accountDisplayName(account)}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                )
-              })}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
-        <SidebarGroup>
-          <SidebarGroupLabel>{t('nav.archived')}</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  className="no-drag"
-                  isActive={location.pathname === '/archive'}
-                >
-                  <Link to="/archive">
-                    <ArchiveIcon />
-                    <span>{t('nav.allArchived')}</span>
-                  </Link>
-                </SidebarMenuButton>
-                <CountBadge count={counts.archiveUnreadTotal} />
-              </SidebarMenuItem>
-              {accounts.map((account) => {
-                const path = `/archive/${account.id}`
-                return (
-                  <SidebarMenuItem key={account.id}>
-                    <SidebarMenuButton
-                      asChild
-                      className="no-drag"
-                      isActive={location.pathname === path}
-                    >
-                      <Link to={path}>
-                        <ArchiveIcon />
-                        <span>{accountDisplayName(account)}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                    <CountBadge count={counts.archiveUnread[account.id] ?? 0} />
-                  </SidebarMenuItem>
-                )
-              })}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {accounts.length > 1 &&
+          accounts.map((account) => (
+            <SidebarGroup key={account.id}>
+              <SidebarGroupLabel>{accountDisplayName(account)}</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {MAIL_VIEWS.map((view) => {
+                    const path = `/mail/${account.id}/${view.id}`
+                    const Icon = MAIL_VIEW_ICONS[view.id]
+                    return (
+                      <SidebarMenuItem key={view.id}>
+                        <SidebarMenuButton
+                          asChild
+                          className="no-drag"
+                          isActive={location.pathname === path}
+                        >
+                          <Link to={path}>
+                            <Icon />
+                            <span>{t(view.labelKey)}</span>
+                          </Link>
+                        </SidebarMenuButton>
+                        <CountBadge count={mailViewCount(view.id, account.id, counts)} />
+                      </SidebarMenuItem>
+                    )
+                  })}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          ))}
       </SidebarContent>
       <SidebarFooter>
         {updateState.status === 'downloaded' && (

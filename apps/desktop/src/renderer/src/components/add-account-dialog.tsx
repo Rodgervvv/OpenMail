@@ -1,6 +1,7 @@
 import {
   type Account,
   type AccountDraft,
+  aiConfigRequiresKey,
   detectProviderByEmail,
   FETCH_WINDOW_DEFAULT,
   FETCH_WINDOWS,
@@ -70,6 +71,10 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
   }))
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** Whether an AI endpoint is ready, so the opt-in is meaningful. */
+  const [aiReady, setAiReady] = useState(false)
+  /** One-shot choice: analyze the initial import immediately after adding. */
+  const [analyzeOnAdd, setAnalyzeOnAdd] = useState(false)
   /** The user picked a provider by hand — stop overriding it from the address. */
   const [providerChosen, setProviderChosen] = useState(false)
 
@@ -86,7 +91,27 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
     setSubmitting(false)
     setAdded(null)
     setError(null)
+    setAiReady(false)
+    setAnalyzeOnAdd(false)
     setProviderChosen(false)
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    window.api.settings
+      .get()
+      .then((s) => {
+        if (cancelled) return
+        const config = s.aiApi
+        setAiReady(Boolean(config?.model && (!aiConfigRequiresKey(config) || s.hasKey)))
+      })
+      .catch(() => {
+        if (!cancelled) setAiReady(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [open])
 
   const providerMeta = useMemo(() => providerEntry(provider), [provider])
@@ -165,7 +190,8 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
       password,
       imap: { ...imap, host: imap.host.trim() },
       smtp: { ...smtp, host: smtp.host.trim() },
-      fetchWindow
+      fetchWindow,
+      analyzeOnAdd
     }
     try {
       const account = await window.api.accounts.add(draft)
@@ -411,6 +437,22 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
                 {windowHint ? t(windowHint.hintKey) : null}
               </p>
             </div>
+
+            <label className="flex items-start gap-3 rounded-md border px-3 py-3">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 shrink-0 accent-primary"
+                checked={analyzeOnAdd && aiReady}
+                onChange={(event) => setAnalyzeOnAdd(event.target.checked)}
+                disabled={!aiReady || submitting}
+              />
+              <span className="space-y-0.5">
+                <span className="block text-sm font-medium">{t('accounts.analyzeOnAdd')}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {t(aiReady ? 'accounts.analyzeOnAddHint' : 'accounts.analyzeOnAddUnavailable')}
+                </span>
+              </span>
+            </label>
 
             <p className="text-xs text-muted-foreground">{t('accounts.testNote')}</p>
 

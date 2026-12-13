@@ -12,18 +12,59 @@ import {
   resetCategorization,
   setAiMeta,
   setAiSummary,
-  setCategory
+  setCategory,
+  setVerification
 } from './messages-store'
 import { getUiSettings, recordAiUsage } from './settings-store'
+import {
+  extractAnyVerificationCode,
+  extractVerificationCode,
+  normalizeVerificationCode
+} from './verification'
 
-const MAX_PER_PASS = 100
+const MAX_PER_PASS = 50
+/** Larger one-shot pass the user can opt into when adding an account. */
+export const INITIAL_ANALYZE_LIMIT = 100
 /** Upper bound for one manual "analyze everything in this view" click. */
 const MAX_MANUAL_DRAIN = 500
 const NOTIFY_EVERY = 3
 
 let running = false
-/** A manual trigger landed while a pass was running — run again when it ends. */
-let passRequested = false
+/** Options for a trigger that landed while a pass was running. */
+let queued: { accountId?: string; limit: number } | null = null
+
+type CategorizeOptions = { accountId?: string; limit?: number }
+
+function mergeOptions(
+  first: { accountId?: string; limit: number } | null,
+  next: { accountId?: string; limit: number }
+): { accountId?: string; limit: number } {
+  const accountId =
+    first?.accountId && next.accountId && first.accountId === next.accountId
+      ? first.accountId
+      : undefined
+  return {
+    accountId,
+    limit: Math.max(first?.limit ?? 0, next.limit)
+  }
+}
+
+/**
+ * Whether a background AI pass can actually call a model. Used by the sync
+ * scheduler so an unconfigured endpoint, a listen-only device or the
+ * categorize toggle turn into a no-op before any work is queued.
+ */
+export async function canRunAutoCategorization(): Promise<boolean> {
+  const settings = await getUiSettings()
+  if (!settings.aiFeatures.categorize) return false
+  if (settings.deviceSync.enabled && settings.deviceSync.listenOnly) return false
+  try {
+    await getConfiguredAiClient()
+    return true
+  } catch {
+    return false
+  }
+}
 
 function broadcast(): void {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -40,7 +81,7 @@ function broadcast(): void {
  * Returns how many messages were categorized. Never throws; per-message
  * failures are logged so one bad message doesn't stop the pass.
  */
-async function runCategorizePass(limit: number): Promise<number> {
+async function runCategorizePass(limit: number, accountId?: string): Promise<number> {
   const settings = await getUiSettings()
 
   // Listen-only devices still need to pull snapshots (otherwise they'd never
@@ -70,7 +111,7 @@ async function runCategorizePass(limit: number): Promise<number> {
     await syncDeviceNow()
   }
 
-  const refs = listUncategorizedRefs(limit)
+  const refs = listUncategorizedRefs(limit, accountId)
   if (refs.length === 0) return 0
 
   const accounts = await listAccounts()
@@ -96,6 +137,17 @@ async function runCategorizePass(limit: number): Promise<number> {
         priority: result.priority,
         needsReply: result.needsReply
       })
+      const localCode =
+        extractVerificationCode(
+          message.subject,
+          message.bodyText || message.bodyHtml || message.snippet
+        ) ?? extractAnyVerificationCode(message.bodyText || message.bodyHtml || message.snippet)
+      setVerification(
+        accountId,
+        uid,
+        result.isVerification,
+        normalizeVerificationCode(result.verificationCode) ?? localCode
+      )
       if (settings.aiFeatures.summarize) {
         setAiSummary(accountId, uid, result.summary)
       }
@@ -131,19 +183,20 @@ async function runCategorizePass(limit: number): Promise<number> {
  * running, the request is remembered and replayed as soon as it finishes —
  * so a manual re-analysis that lands mid-pass still sees its rows handled.
  */
-export async function categorizePendingMessages(): Promise<void> {
+export async function categorizePendingMessages(options: CategorizeOptions = {}): Promise<void> {
+  const requested = { accountId: options.accountId, limit: options.limit ?? MAX_PER_PASS }
   if (running) {
-    passRequested = true
+    queued = mergeOptions(queued, requested)
     return
   }
   running = true
+  let current: { accountId?: string; limit: number } = requested
   try {
-    await runCategorizePass(MAX_PER_PASS)
-    // A manual trigger arrived while the pass was running: keep going until
-    // nobody asks for another round (bounded by the manual drain's own cap).
-    while (passRequested) {
-      passRequested = false
-      await runCategorizePass(MAX_PER_PASS)
+    for (;;) {
+      await runCategorizePass(current.limit, current.accountId)
+      if (!queued) break
+      current = queued
+      queued = null
     }
   } catch (err) {
     console.error('[ai] auto-categorize pass failed:', err)
@@ -162,6 +215,9 @@ export async function categorizePendingMessages(): Promise<void> {
  *   list updates itself through `messages:changed` broadcasts.
  */
 export async function reanalyze(request: AiReanalyzeRequest): Promise<AiReanalyzeResult> {
+  // Check the endpoint before clearing cached verdicts: an unconfigured AI
+  // must fail loudly instead of wiping results and then doing nothing.
+  await getConfiguredAiClient()
   const refs =
     'query' in request
       ? listRefsForReanalysis(request.query)

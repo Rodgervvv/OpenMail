@@ -5,10 +5,19 @@ import type {
   InlineAttachment,
   Message,
   MessageCounts,
+  MessageFolder,
   MessagesQuery,
   MessageWithBody
 } from '../shared/settings'
 import { getDb } from './db'
+import {
+  deleteFolderMessages,
+  getFolderCounts,
+  getFolderMessage,
+  listFolderMessages,
+  pruneFolderMessages,
+  setFolderSeenLocal
+} from './folder-store'
 
 type MessageRow = {
   account_id: string
@@ -24,6 +33,8 @@ type MessageRow = {
   flags_json: string
   seen: number
   flagged: number
+  is_verification: number
+  verification_code: string | null
   snippet: string | null
   category_id: string | null
   ai_summary: string | null
@@ -72,6 +83,7 @@ function parseFlags(json: string): string[] {
 function rowToMessage(row: MessageRow): Message {
   return {
     accountId: row.account_id,
+    folder: 'inbox',
     uid: row.uid,
     uidValidity: row.uid_validity,
     messageId: row.message_id,
@@ -84,6 +96,8 @@ function rowToMessage(row: MessageRow): Message {
     seen: row.seen === 1,
     flagged: row.flagged === 1,
     snippet: row.snippet,
+    isVerification: row.is_verification === 1,
+    verificationCode: row.verification_code,
     categoryId: row.category_id,
     aiSummary: row.ai_summary,
     aiPriority: parsePriority(row.ai_priority),
@@ -170,6 +184,22 @@ export function getCounts(): MessageCounts {
     )
     .get() as { n: number }
   const needsReplyTotal = needsReplyRow.n
+  const needsReplyUnreadRow = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM messages_effective
+       WHERE ai_needs_reply = 1 AND seen = 0
+         AND effective_archived = 0 AND effective_completed = 0`
+    )
+    .get() as { n: number }
+  const needsReplyUnread = needsReplyUnreadRow.n
+  const verificationUnreadRow = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM messages_effective
+       WHERE is_verification = 1 AND seen = 0
+         AND effective_archived = 0 AND effective_completed = 0`
+    )
+    .get() as { n: number }
+  const verificationUnread = verificationUnreadRow.n
   const archiveUnread: Record<string, number> = {}
   let archiveUnreadTotal = 0
   const archiveRows = db
@@ -196,6 +226,20 @@ export function getCounts(): MessageCounts {
     completedRecent[r.account_id] = r.n
     completedRecentTotal += r.n
   }
+  const flaggedRows = db
+    .prepare(
+      `SELECT account_id, COUNT(*) AS n FROM messages_effective
+       WHERE flagged = 1 AND effective_archived = 0 AND effective_completed = 0
+       GROUP BY account_id`
+    )
+    .all() as { account_id: string; n: number }[]
+  const flagged: Record<string, number> = {}
+  let flaggedTotal = 0
+  for (const r of flaggedRows) {
+    flagged[r.account_id] = r.n
+    flaggedTotal += r.n
+  }
+  const folderCounts = getFolderCounts()
   return {
     inboxUnread,
     inboxUnreadTotal,
@@ -208,11 +252,22 @@ export function getCounts(): MessageCounts {
     completedRecent,
     completedRecentTotal,
     importantUnread,
-    needsReplyTotal
+    needsReplyTotal,
+    needsReplyUnread,
+    verificationUnread,
+    flagged,
+    flaggedTotal,
+    drafts: folderCounts.drafts,
+    draftsTotal: folderCounts.draftsTotal,
+    sent: folderCounts.sent,
+    sentTotal: folderCounts.sentTotal
   }
 }
 
 export function listMessages(query: MessagesQuery): Message[] {
+  if (query.folder === 'sent' || query.folder === 'drafts') {
+    return listFolderMessages(query)
+  }
   const db = getDb()
   const limit = Math.min(query.limit ?? 200, 1000)
   const where: string[] = []
@@ -220,6 +275,16 @@ export function listMessages(query: MessagesQuery): Message[] {
   if (query.accountId) {
     where.push('account_id = ?')
     params.push(query.accountId)
+  }
+  if (query.unread) {
+    where.push('seen = 0')
+  }
+  if (query.flagged) {
+    where.push('flagged = 1')
+  }
+  if (query.unread || query.flagged) {
+    where.push('effective_archived = 0')
+    where.push('effective_completed = 0')
   }
   if (query.categoryId) {
     where.push('category_id = ?')
@@ -246,6 +311,11 @@ export function listMessages(query: MessagesQuery): Message[] {
   }
   if (query.needsReply) {
     where.push('ai_needs_reply = 1')
+    where.push('effective_archived = 0')
+    where.push('effective_completed = 0')
+  }
+  if (query.verification) {
+    where.push('is_verification = 1')
     where.push('effective_archived = 0')
     where.push('effective_completed = 0')
   }
@@ -339,12 +409,20 @@ export function resetCategorization(entries: { accountId: string; uid: number }[
  * doesn't queue thousands of model calls from one click.
  */
 export function listRefsForReanalysis(query: MessagesQuery): { accountId: string; uid: number }[] {
+  if (query.folder === 'sent' || query.folder === 'drafts') return []
   return listMessages({ ...query, limit: 1000 })
     .filter((m) => m.completedAt === null)
     .map((m) => ({ accountId: m.accountId, uid: m.uid }))
 }
 
-export function getMessage(accountId: string, uid: number): MessageWithBody | null {
+export function getMessage(
+  accountId: string,
+  uid: number,
+  folder: MessageFolder = 'inbox'
+): MessageWithBody | null {
+  if (folder === 'sent' || folder === 'drafts') {
+    return getFolderMessage(accountId, uid, folder)
+  }
   const db = getDb()
   const row = db
     .prepare(
@@ -383,15 +461,22 @@ export function getMessage(accountId: string, uid: number): MessageWithBody | nu
  * `archived_at_ms`. Completed messages are local user intent, so we skip
  * spending AI work on them. Capped by `limit` to bound per-pass API usage.
  */
-export function listUncategorizedRefs(limit: number): { accountId: string; uid: number }[] {
+export function listUncategorizedRefs(
+  limit: number,
+  accountId?: string
+): { accountId: string; uid: number }[] {
   const db = getDb()
   const rows = db
     .prepare(
       `SELECT account_id, uid FROM messages_effective
        WHERE categorized_at IS NULL AND effective_completed = 0
+         ${accountId ? 'AND account_id = ?' : ''}
        ORDER BY date_ms DESC LIMIT ?`
     )
-    .all(limit) as { account_id: string; uid: number }[]
+    .all(...(accountId ? [accountId, limit] : [limit])) as {
+    account_id: string
+    uid: number
+  }[]
   return rows.map((r) => ({ accountId: r.account_id, uid: r.uid }))
 }
 
@@ -421,6 +506,10 @@ export type UpsertMessage = {
   dateMs: number
   flags: string[]
   snippet: string | null
+  /** Locally detected OTP / verification mail. */
+  isVerification?: boolean
+  /** The code to display/copy for verification mail. */
+  verificationCode?: string | null
   bodyText: string | null
   bodyHtml: string | null
   inlineAttachments: UpsertInlineAttachment[]
@@ -434,12 +523,12 @@ const INSERT_SQL = `
 INSERT INTO messages (
   account_id, uid_validity, uid, message_id, subject,
   from_name, from_address, to_json, cc_json,
-  date_ms, flags_json, seen, flagged, snippet,
+  date_ms, flags_json, seen, flagged, is_verification, verification_code, snippet,
   body_text, body_html, fetched_at_ms, in_reply_to, thread_key
 ) VALUES (
   @accountId, @uidValidity, @uid, @messageId, @subject,
   @fromName, @fromAddress, @toJson, @ccJson,
-  @dateMs, @flagsJson, @seen, @flagged, @snippet,
+  @dateMs, @flagsJson, @seen, @flagged, @isVerification, @verificationCode, @snippet,
   @bodyText, @bodyHtml, @fetchedAtMs, @inReplyTo, @threadKey
 )
 ON CONFLICT (account_id, uid_validity, uid) DO UPDATE SET
@@ -453,6 +542,8 @@ ON CONFLICT (account_id, uid_validity, uid) DO UPDATE SET
   flags_json = excluded.flags_json,
   seen = excluded.seen,
   flagged = excluded.flagged,
+  is_verification = excluded.is_verification,
+  verification_code = excluded.verification_code,
   snippet = excluded.snippet,
   body_text = excluded.body_text,
   body_html = excluded.body_html,
@@ -488,6 +579,8 @@ export function upsertMessages(messages: UpsertMessage[]): void {
         flagsJson: JSON.stringify(m.flags),
         seen: m.flags.includes('\\Seen') ? 1 : 0,
         flagged: m.flags.includes('\\Flagged') ? 1 : 0,
+        isVerification: m.isVerification ? 1 : 0,
+        verificationCode: m.verificationCode ?? null,
         snippet: m.snippet,
         bodyText: m.bodyText,
         bodyHtml: m.bodyHtml,
@@ -541,7 +634,15 @@ export function updateFlags(
  * row existed and the value actually changed. Used for optimistic UI updates
  * — the IMAP round-trip happens in parallel and is reconciled on next sync.
  */
-export function setSeenLocal(accountId: string, uid: number, seen: boolean): boolean {
+export function setSeenLocal(
+  accountId: string,
+  uid: number,
+  seen: boolean,
+  folder: MessageFolder = 'inbox'
+): boolean {
+  if (folder === 'sent' || folder === 'drafts') {
+    return setFolderSeenLocal(accountId, uid, folder, seen)
+  }
   const db = getDb()
   const row = db
     .prepare(
@@ -565,6 +666,59 @@ export function setSeenLocal(accountId: string, uid: number, seen: boolean): boo
      WHERE account_id = ? AND uid_validity = ? AND uid = ?`
   ).run(JSON.stringify(nextFlags), seen ? 1 : 0, accountId, row.uid_validity, uid)
   return true
+}
+
+/**
+ * Flip the `\Flagged` flag locally for a single message. Mirrors
+ * `setSeenLocal`; the IMAP round-trip runs in parallel.
+ */
+export function setFlaggedLocal(accountId: string, uid: number, flagged: boolean): boolean {
+  const db = getDb()
+  const row = db
+    .prepare(
+      `SELECT uid_validity, flags_json, flagged FROM messages
+       WHERE account_id = ? AND uid = ? ORDER BY uid_validity DESC LIMIT 1`
+    )
+    .get(accountId, uid) as
+    | { uid_validity: number; flags_json: string; flagged: number }
+    | undefined
+  if (!row) return false
+  if ((row.flagged === 1) === flagged) return false
+
+  const flags = parseFlags(row.flags_json)
+  const hasFlag = flags.includes('\\Flagged')
+  const nextFlags = flagged
+    ? hasFlag
+      ? flags
+      : [...flags, '\\Flagged']
+    : flags.filter((f) => f !== '\\Flagged')
+
+  db.prepare(
+    `UPDATE messages SET flags_json = ?, flagged = ?
+     WHERE account_id = ? AND uid_validity = ? AND uid = ?`
+  ).run(JSON.stringify(nextFlags), flagged ? 1 : 0, accountId, row.uid_validity, uid)
+  return true
+}
+
+/**
+ * Persist the AI verification verdict (and the code to show in the list).
+ * The model is authoritative once it has reviewed the message; the local
+ * detector only seeds the row before that.
+ */
+export function setVerification(
+  accountId: string,
+  uid: number,
+  isVerification: boolean,
+  verificationCode: string | null
+): boolean {
+  const db = getDb()
+  const result = db
+    .prepare(
+      `UPDATE messages SET is_verification = ?, verification_code = ?
+       WHERE account_id = ? AND uid = ?`
+    )
+    .run(isVerification ? 1 : 0, isVerification ? verificationCode : null, accountId, uid)
+  return result.changes > 0
 }
 
 /**
@@ -1069,12 +1223,14 @@ export function reconcileInbox(params: {
 
 export function deleteAllForAccount(
   accountId: string,
-  options: { includeCompleted?: boolean } = {}
+  options: { includeCompleted?: boolean; includeFolders?: boolean } = {}
 ): void {
   const includeCompleted = options.includeCompleted ?? true
+  const includeFolders = options.includeFolders ?? true
   const db = getDb()
   db.prepare(`DELETE FROM inline_attachments WHERE account_id = ?`).run(accountId)
   db.prepare(`DELETE FROM messages WHERE account_id = ?`).run(accountId)
+  if (includeFolders) deleteFolderMessages(accountId)
   if (includeCompleted) {
     db.prepare(`DELETE FROM completed_messages WHERE account_id = ?`).run(accountId)
   }
@@ -1137,6 +1293,7 @@ export function prunePermanent(
       changes += tombstones.run(accountId, floor, floor).changes
     }
   })()
+  changes += pruneFolderMessages(accountFloors)
   return changes
 }
 
@@ -1252,6 +1409,7 @@ export function describeBucket(
     other: string
     inbox: string
     account: string | null
+    verification: string
   }
 ): string {
   if (query.categoryId) return labels.category ?? 'Category'
@@ -1260,6 +1418,7 @@ export function describeBucket(
   if (query.completed) return 'Completed'
   if (query.important) return 'Important'
   if (query.needsReply) return 'Needs reply'
+  if (query.verification) return labels.verification
   return labels.account ?? labels.inbox
 }
 
@@ -1324,5 +1483,6 @@ export function digestBucketKey(query: MessagesQuery): string {
   if (query.completed) return 'completed'
   if (query.important) return 'important'
   if (query.needsReply) return 'needs-reply'
+  if (query.verification) return 'verification'
   return query.accountId ? `inbox:${query.accountId}` : 'inbox'
 }

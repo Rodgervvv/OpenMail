@@ -145,7 +145,7 @@ struct AISettings: View {
             } header: {
                 Text(t("ai.title"))
             } footer: {
-                Text(t("ai.protocolHint")).font(.caption).foregroundStyle(.secondary)
+                Text(t("ai.protocolHintEndpoint")).font(.caption).foregroundStyle(.secondary)
             }
 
             Section(t("ai.features")) {
@@ -275,7 +275,7 @@ struct AISettings: View {
         let total = prompt + completion
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 0) {
-                usageMetric(t("ai.usageCalls"), count)
+                usageMetric(t("ai.usageCallsLabel"), count)
                 Divider().frame(height: 34).padding(.horizontal, 14)
                 usageMetric(t("ai.usagePrompt"), prompt)
                 Divider().frame(height: 34).padding(.horizontal, 14)
