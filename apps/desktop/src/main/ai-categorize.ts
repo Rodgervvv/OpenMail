@@ -42,21 +42,13 @@ export async function categorizeMessage(input: CategorizeInput): Promise<Categor
     includeVerdict = true
   } = input
 
-  if (categories.length === 0) {
-    return {
-      categoryId: null,
-      reason: 'No categories are configured.',
-      summary: '',
-      priority: 'normal',
-      needsReply: false,
-      usage: { inputTokens: 0, outputTokens: 0 }
-    }
-  }
-
   const forcedLanguage =
     SUMMARY_LANGUAGES.find((l) => l.value === summaryLanguage)?.promptName ?? ''
 
   const NONE = '__none__'
+  // With no user categories we still analyze the mail: summary, priority,
+  // needs-reply and the verification-code tag are useful on their own.
+  const hasCategories = categories.length > 0
   const categoryIds = categories.map((c) => c.id)
   const allowedIds = allowUncategorized ? [NONE, ...categoryIds] : categoryIds
 
@@ -65,10 +57,15 @@ export async function categorizeMessage(input: CategorizeInput): Promise<Categor
   // language (without this field the model tends to drift to the user's locale).
   const schema = z.object({
     ...(includeSummary ? { language: z.string(), summary: z.string() } : {}),
-    categoryId: z.enum(allowedIds as [string, ...string[]]),
+    ...(hasCategories ? { categoryId: z.enum(allowedIds as [string, ...string[]]) } : {}),
     reason: z.string(),
     ...(includeVerdict
-      ? { priority: z.enum(['high', 'normal', 'low']), needsReply: z.boolean() }
+      ? {
+          priority: z.enum(['high', 'normal', 'low']),
+          needsReply: z.boolean(),
+          isVerification: z.boolean().default(false),
+          verificationCode: z.string().default('')
+        }
       : {})
   })
 
@@ -86,99 +83,99 @@ Subject: ${message.subject ?? '(no subject)'}
 
 ${bodyText}`
 
-  // Bias toward "no match": the default is uncategorized, and a category is
-  // picked only when the user's rule clearly fits. Without this framing models
-  // tend to pick the "closest" category even when none actually match, which
-  // pollutes the category views and empties the Inbox.
-  const languageRule = !includeSummary
-    ? ''
-    : forcedLanguage
-      ? `1. \`language\`: always output exactly "${forcedLanguage}" — the user
-   configured this as their preferred summary language.
+  const rules: string[] = []
+  if (includeSummary) {
+    if (forcedLanguage) {
+      rules.push(
+        `\`language\`: always output exactly "${forcedLanguage}" — the user configured this as their preferred summary language.`
+      )
+      rules.push(
+        `\`summary\`: write this ENTIRELY in ${forcedLanguage}, regardless of the email's original language. Translate if needed.
+   - Exactly ONE short sentence on a single line. No line breaks, no bullets, no headings, no markdown. Under 200 chars.
+   - Factual gist: what the email is about and what it asks for / announces. No marketing fluff, no greetings, no signatures.`
+      )
+    } else {
+      rules.push(
+        `\`language\`: detect the predominant language of the email body and output its English name (e.g. "English", "Spanish", "Portuguese", "French"). Use the body, not the user's locale, not your own default. If the body mixes languages, pick the dominant one.`
+      )
+      rules.push(
+        `\`summary\`: write this in the language you just declared in \`language\`. Do NOT translate into any other language under any circumstance.
+   - Exactly ONE short sentence on a single line. No line breaks, no bullets, no headings, no markdown. Under 200 chars.
+   - Factual gist: what the email is about and what it asks for / announces. No marketing fluff, no greetings, no signatures.`
+      )
+    }
+  }
 
-2. \`summary\`: write this ENTIRELY in ${forcedLanguage}, regardless of the
-   email's original language. Translate if needed.
-   - Exactly ONE short sentence on a single line. No line breaks, no bullets,
-     no headings, no markdown. Under 200 chars.
-   - Factual gist: what the email is about and what it asks for / announces.
-     No marketing fluff, no greetings, no signatures.`
-      : `1. \`language\`: detect the predominant language of the email body and output
-   its English name (e.g. "English", "Spanish", "Portuguese", "French"). Use
-   the body, not the user's locale, not your own default. If the body mixes
-   languages, pick the dominant one.
-
-2. \`summary\`: write this in the language you just declared in \`language\`.
-   Do NOT translate into any other language under any circumstance.
-   - Exactly ONE short sentence on a single line. No line breaks, no bullets,
-     no headings, no markdown. Under 200 chars.
-   - Factual gist: what the email is about and what it asks for / announces.
-     No marketing fluff, no greetings, no signatures.`
-
-  const categoryStep = includeSummary ? 3 : 1
-  const categoryRule = allowUncategorized
-    ? `${categoryStep}. \`categoryId\`:
+  if (hasCategories) {
+    rules.push(
+      allowUncategorized
+        ? `\`categoryId\`:
    - The DEFAULT outcome is "${NONE}" (no category). Most emails belong here.
-   - Only pick a category when the email clearly and specifically matches
-     that category's rule. Surface-level topical similarity is NOT enough.
-   - If you are unsure, or if more than one category could plausibly fit,
-     return "${NONE}".
-   - Never invent a category id. Pick from the provided list or use
-     "${NONE}".`
-    : `${categoryStep}. \`categoryId\`:
+   - Only pick a category when the email clearly and specifically matches that category's rule. Surface-level topical similarity is NOT enough.
+   - If you are unsure, or if more than one category could plausibly fit, return "${NONE}".
+   - Never invent a category id. Pick from the provided list or use "${NONE}".`
+        : `\`categoryId\`:
    - You MUST choose exactly one real category id from the provided list.
    - Never return "${NONE}" and never leave the field empty.
-   - Pick the single best match based on the user's rules, even when the fit
-     is weak or more than one category could plausibly apply.
+   - Pick the single best match based on the user's rules, even when the fit is weak or more than one category could plausibly apply.
    - Never invent a category id.`
+    )
+  }
 
-  const priorityStep = categoryStep + 1
-  const verdictRules = !includeVerdict
-    ? ''
-    : `${priorityStep}. \`priority\`:
-   - "high": needs the user's attention within a day — a direct question or
-     deadline, money/invoices/security alerts, scheduling changes, anything
-     from someone the user clearly must act on.
+  if (includeVerdict) {
+    rules.push(
+      `\`priority\`:
+   - "high": needs the user's attention within a day — a direct question or deadline, money/invoices/security alerts, scheduling changes, anything from someone the user clearly must act on.
    - "normal": ordinary personal or work mail.
-   - "low": newsletters, automated notifications, receipts/promotions, no
-     action expected.
+   - "low": newsletters, automated notifications, receipts/promotions, no action expected.`
+    )
+    rules.push(
+      `\`needsReply\`:
+   - true when the email asks the user for an answer, a decision, an action, or a commitment (even an implicit one, like "are you available?").
+   - false for automated mail, FYI/announcements, and anything already answered or that needs nothing from the user.`
+    )
+    rules.push(
+      `\`isVerification\`: true only when the email's primary purpose is delivering a one-time code the user must enter to verify identity, sign in, reset a password, or approve a sign-in. This includes "验证码", OTP, 2FA, security/login/authentication codes. False for newsletters, receipts, marketing, ordinary notifications, and password-change confirmations that contain no code.`
+    )
+    rules.push(
+      `\`verificationCode\`: when \`isVerification\` is true, copy the code exactly as it appears (usually 4–8 digits or letters), without labels or extra spaces. When \`isVerification\` is false, return an empty string.`
+    )
+  }
 
-${priorityStep + 1}. \`needsReply\`:
-   - true when the email asks the user for an answer, a decision, an action,
-     or a commitment (even an implicit one, like "are you available?").
-   - false for automated mail, FYI/announcements, and anything already
-     answered or that needs nothing from the user.`
+  rules.push(
+    `\`reason\`: one sentence (under 240 chars) stating which rule matched (and why), or why no rule matched. When categories are not configured, explain the verdict instead. This field may be in English.`
+  )
 
-  const reasonStep = priorityStep + (includeVerdict ? 2 : 1)
-  const intro = includeSummary
-    ? `You route incoming email into user-defined categories and
-write a short summary of each email.`
-    : `You route incoming email into user-defined categories.`
+  const intro = hasCategories
+    ? includeSummary
+      ? `You route incoming email into user-defined categories and write a short summary of each email.`
+      : `You route incoming email into user-defined categories.`
+    : `You review incoming email for urgency, reply need, and one-time verification codes.${includeSummary ? ' You also write a short summary of each email.' : ''}`
 
   const system = `${intro}
 
 Fill the fields in this order — each one depends on the previous.
 
-${[languageRule, categoryRule, verdictRules].filter(Boolean).join('\n\n')}
+${rules.map((rule, index) => `${index + 1}. ${rule}`).join('\n\n')}`
 
-${reasonStep}. \`reason\`: one sentence (under 240 chars) stating which rule matched
-   (and why), or why no rule matched. This field may be in English.`
-
-  const categoriesPrompt = allowUncategorized
-    ? `Categories (id "${NONE}" means "no category fits"):
+  const categoriesPrompt = !hasCategories
+    ? ''
+    : allowUncategorized
+      ? `Categories (id "${NONE}" means "no category fits"):
 - id: ${NONE}
   name: Uncategorized
   rule: Use this whenever no category below clearly matches.
 ${categoriesBlock}`
-    : `Categories:
+      : `Categories:
 ${categoriesBlock}`
 
-  const closingInstruction = allowUncategorized
-    ? `Think: does the email clearly satisfy any rule above? If not, return "${NONE}".`
-    : 'Think: which single category is the best match for this email?'
+  const closingInstruction = !hasCategories
+    ? 'Return the requested verdict for this email.'
+    : allowUncategorized
+      ? `Think: does the email clearly satisfy any rule above? If not, return "${NONE}".`
+      : 'Think: which single category is the best match for this email?'
 
-  const prompt = `${categoriesPrompt}
-
-Email to classify:
+  const prompt = `${categoriesPrompt ? `${categoriesPrompt}\n\n` : ''}Email to classify:
 """
 ${emailBlock}
 """
@@ -194,25 +191,30 @@ ${closingInstruction}`
     prompt,
     // Summaries are short; a cap keeps local/small-context servers from
     // over-generating and makes the JSON-mode fallback fast.
-    maxOutputTokens: 600
+    maxOutputTokens: 700
   })) as {
     object: {
       language?: string
       summary?: string
-      categoryId: string
+      categoryId?: string
       reason: string
       priority?: AiPriority
       needsReply?: boolean
+      isVerification?: boolean
+      verificationCode?: string
     }
     usage: { inputTokens?: number; outputTokens?: number }
   }
 
   return {
-    categoryId: object.categoryId === NONE ? null : object.categoryId,
+    categoryId:
+      hasCategories && object.categoryId && object.categoryId !== NONE ? object.categoryId : null,
     reason: object.reason,
     summary: includeSummary ? normalizeSummary(object.summary ?? '') : '',
     priority: object.priority ?? 'normal',
     needsReply: object.needsReply ?? false,
+    isVerification: object.isVerification ?? false,
+    verificationCode: object.verificationCode ?? '',
     usage: {
       inputTokens: usage?.inputTokens ?? 0,
       outputTokens: usage?.outputTokens ?? 0

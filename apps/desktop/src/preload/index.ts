@@ -43,6 +43,7 @@ import type {
   MacContactsStatus,
   Message,
   MessageCounts,
+  MessageFolder,
   MessagesApi,
   MessagesQuery,
   MessageWithBody,
@@ -116,10 +117,12 @@ const accounts: AccountsApi = {
 
 const messages: MessagesApi = {
   list: (query: MessagesQuery) => ipcRenderer.invoke('messages:list', query) as Promise<Message[]>,
-  get: (accountId: string, uid: number) =>
-    ipcRenderer.invoke('messages:get', accountId, uid) as Promise<MessageWithBody | null>,
-  setSeen: (accountId: string, uid: number, seen: boolean) =>
-    ipcRenderer.invoke('messages:setSeen', accountId, uid, seen) as Promise<void>,
+  get: (accountId: string, uid: number, folder: MessageFolder = 'inbox') =>
+    ipcRenderer.invoke('messages:get', accountId, uid, folder) as Promise<MessageWithBody | null>,
+  setSeen: (accountId: string, uid: number, seen: boolean, folder: MessageFolder = 'inbox') =>
+    ipcRenderer.invoke('messages:setSeen', accountId, uid, seen, folder) as Promise<void>,
+  setFlagged: (accountId: string, uid: number, flagged: boolean) =>
+    ipcRenderer.invoke('messages:setFlagged', accountId, uid, flagged) as Promise<void>,
   setCategory: (accountId: string, uid: number, categoryId: string | null) =>
     ipcRenderer.invoke('messages:setCategory', accountId, uid, categoryId) as Promise<void>,
   archive: (entries: { accountId: string; uid: number }[]) =>
@@ -227,6 +230,7 @@ const appApi: AppApi = {
   checkForUpdates: () => ipcRenderer.invoke('app:checkForUpdates') as Promise<UpdateState>,
   quitAndInstall: () => ipcRenderer.invoke('app:quitAndInstall') as Promise<void>,
   openExternal: (url: string) => ipcRenderer.invoke('app:openExternal', url) as Promise<void>,
+  copyText: (text: string) => ipcRenderer.invoke('app:copyText', text) as Promise<void>,
   exportLogs: () => ipcRenderer.invoke('app:exportLogs') as Promise<ExportLogsResult>,
   onUpdateState: (handler: (state: UpdateState) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, state: UpdateState): void => handler(state)

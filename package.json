@@ -16,7 +16,9 @@
     "site:dev": "npm --prefix apps/site run dev",
     "site:build": "npm --prefix apps/site run build",
     "apple:build": "swift build --package-path apps/apple",
-    "apple:test": "swift test --package-path apps/apple"
+    "apple:test": "swift test --package-path apps/apple",
+    "contracts:generate": "node packages/contracts/tools/generate.mjs",
+    "contracts:check": "node packages/contracts/tools/generate.mjs --check && node packages/contracts/tools/check-sync-vectors.mjs"
   },
   "engines": {
     "node": ">=20"

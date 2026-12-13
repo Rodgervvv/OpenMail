@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { app } from 'electron'
 import { PENDING_ARCHIVE_STALE_MS } from '../shared/settings'
+import { extractVerificationCode, isVerificationEmail } from './verification'
 
 let db: Database.Database | null = null
 
@@ -20,6 +21,8 @@ CREATE TABLE IF NOT EXISTS messages (
   flags_json    TEXT NOT NULL DEFAULT '[]',
   seen          INTEGER NOT NULL DEFAULT 0,
   flagged       INTEGER NOT NULL DEFAULT 0,
+  is_verification INTEGER NOT NULL DEFAULT 0,
+  verification_code TEXT,
   snippet       TEXT,
   body_text     TEXT,
   body_html     TEXT,
@@ -76,6 +79,58 @@ CREATE TABLE IF NOT EXISTS inline_attachments (
 
 CREATE INDEX IF NOT EXISTS idx_inline_attachments_msg
   ON inline_attachments(account_id, uid_validity, uid);
+
+-- Sent and drafts live in their own table so their UIDs (which are scoped to
+-- a folder on the server) cannot collide with INBOX UIDs. AI categories,
+-- archive and completion are inbox-only concepts and are not stored here.
+CREATE TABLE IF NOT EXISTS folder_messages (
+  account_id    TEXT NOT NULL,
+  folder        TEXT NOT NULL CHECK(folder IN ('sent','drafts')),
+  uid_validity  INTEGER NOT NULL,
+  uid           INTEGER NOT NULL,
+  message_id    TEXT,
+  subject       TEXT,
+  from_name     TEXT,
+  from_address  TEXT,
+  to_json       TEXT NOT NULL DEFAULT '[]',
+  cc_json       TEXT NOT NULL DEFAULT '[]',
+  date_ms       INTEGER NOT NULL,
+  flags_json    TEXT NOT NULL DEFAULT '[]',
+  seen          INTEGER NOT NULL DEFAULT 0,
+  flagged       INTEGER NOT NULL DEFAULT 0,
+  snippet       TEXT,
+  body_text     TEXT,
+  body_html     TEXT,
+  fetched_at_ms INTEGER NOT NULL,
+  in_reply_to   TEXT,
+  thread_key    TEXT,
+  PRIMARY KEY (account_id, folder, uid_validity, uid)
+);
+
+CREATE INDEX IF NOT EXISTS idx_folder_messages_account_folder_date
+  ON folder_messages(account_id, folder, date_ms DESC);
+
+CREATE TABLE IF NOT EXISTS folder_inline_attachments (
+  account_id   TEXT NOT NULL,
+  folder       TEXT NOT NULL,
+  uid_validity INTEGER NOT NULL,
+  uid          INTEGER NOT NULL,
+  content_id   TEXT NOT NULL,
+  mime         TEXT NOT NULL,
+  bytes        BLOB NOT NULL,
+  PRIMARY KEY (account_id, folder, uid_validity, uid, content_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_folder_attachments_msg
+  ON folder_inline_attachments(account_id, folder, uid_validity, uid);
+
+CREATE TABLE IF NOT EXISTS folder_sync_state (
+  account_id   TEXT NOT NULL,
+  folder       TEXT NOT NULL,
+  uid_validity INTEGER,
+  last_sync_ms INTEGER,
+  PRIMARY KEY (account_id, folder)
+);
 
 -- Per-account derived address book. Populated from every message we sync
 -- (from/to/cc) and every SMTP draft we send. One row per (account, address)
@@ -194,6 +249,70 @@ function migrate(instance: Database.Database): void {
   }
   if (!names.has('thread_key')) {
     instance.exec(`ALTER TABLE messages ADD COLUMN thread_key TEXT`)
+  }
+  if (!names.has('is_verification')) {
+    instance.exec(`ALTER TABLE messages ADD COLUMN is_verification INTEGER NOT NULL DEFAULT 0`)
+    // Backfill the local OTP flag for rows cached before this column existed.
+    // The detector only looks at text already stored locally, so no network
+    // work is involved and the scan runs once per schema upgrade.
+    const detectorRows = instance
+      .prepare(`SELECT account_id, uid_validity, uid, subject, snippet, body_text FROM messages`)
+      .all() as {
+      account_id: string
+      uid_validity: number
+      uid: number
+      subject: string | null
+      snippet: string | null
+      body_text: string | null
+    }[]
+    if (detectorRows.length > 0) {
+      const update = instance.prepare(
+        `UPDATE messages SET is_verification = ?
+         WHERE account_id = ? AND uid_validity = ? AND uid = ?`
+      )
+      instance.transaction((rows: typeof detectorRows) => {
+        for (const row of rows) {
+          const body = row.body_text || row.snippet
+          update.run(
+            isVerificationEmail(row.subject, body) ? 1 : 0,
+            row.account_id,
+            row.uid_validity,
+            row.uid
+          )
+        }
+      })(detectorRows)
+    }
+  }
+  instance.exec(`CREATE INDEX IF NOT EXISTS idx_messages_verification ON messages(is_verification)`)
+  if (!names.has('verification_code')) {
+    instance.exec(`ALTER TABLE messages ADD COLUMN verification_code TEXT`)
+    // Fill the display/copy code for messages tagged before this column
+    // existed. The text is already local; no network work is involved.
+    const codeRows = instance
+      .prepare(
+        `SELECT account_id, uid_validity, uid, subject, snippet, body_text
+         FROM messages WHERE is_verification = 1`
+      )
+      .all() as {
+      account_id: string
+      uid_validity: number
+      uid: number
+      subject: string | null
+      snippet: string | null
+      body_text: string | null
+    }[]
+    if (codeRows.length > 0) {
+      const update = instance.prepare(
+        `UPDATE messages SET verification_code = ?
+         WHERE account_id = ? AND uid_validity = ? AND uid = ?`
+      )
+      instance.transaction((rows: typeof codeRows) => {
+        for (const row of rows) {
+          const code = extractVerificationCode(row.subject, row.body_text || row.snippet)
+          if (code) update.run(code, row.account_id, row.uid_validity, row.uid)
+        }
+      })(codeRows)
+    }
   }
   instance.exec(`CREATE INDEX IF NOT EXISTS idx_messages_category ON messages(category_id)`)
   instance.exec(`CREATE INDEX IF NOT EXISTS idx_messages_archived ON messages(archived_at_ms)`)

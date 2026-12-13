@@ -3,9 +3,12 @@ import {
   type AiDigestResult,
   type AiThreadSummary,
   accountDisplayName,
+  aiConfigRequiresKey,
   type Category,
   type CompletedBatch,
+  type MailView,
   type Message,
+  type MessageFolder,
   type MessagesQuery,
   type MessageWithBody,
   type PendingArchiveBatch
@@ -14,10 +17,13 @@ import {
   ArchiveRestoreIcon,
   BookOpenIcon,
   CheckIcon,
+  CopyIcon,
   CornerUpLeftIcon,
   CornerUpRightIcon,
   FilterIcon,
+  FlagIcon,
   FlameIcon,
+  KeyRoundIcon,
   Loader2Icon,
   MailIcon,
   MailOpenIcon,
@@ -63,6 +69,36 @@ function isEditableTarget(target: EventTarget | null): boolean {
 type MessageAction = 'complete' | 'uncomplete' | 'unarchive'
 type ReaderShortcut = MessageAction | 'primaryAction' | 'replyAll' | 'forward' | 'replyAllWithAi'
 
+type MessageSelection = { accountId: string; folder: MessageFolder; uid: number }
+
+function isSameMessage(
+  selection: MessageSelection | null,
+  message: Pick<Message, 'accountId' | 'folder' | 'uid'>
+): boolean {
+  return (
+    selection !== null &&
+    selection.accountId === message.accountId &&
+    selection.folder === message.folder &&
+    selection.uid === message.uid
+  )
+}
+
+function messageKey(
+  message: Pick<Message, 'accountId' | 'folder' | 'uidValidity' | 'uid'>
+): string {
+  return `${message.accountId}:${message.folder}:${message.uidValidity}:${message.uid}`
+}
+
+function rowKey(message: Pick<Message, 'accountId' | 'folder' | 'uid'>): string {
+  return `${message.accountId}:${message.folder}:${message.uid}`
+}
+
+function messageElementId(
+  message: Pick<Message, 'accountId' | 'folder' | 'uidValidity' | 'uid'>
+): string {
+  return `message-${message.accountId}-${message.folder}-${message.uidValidity}-${message.uid}`
+}
+
 function formatDate(locale: string, ms: number): string {
   const d = new Date(ms)
   const now = new Date()
@@ -87,6 +123,54 @@ function senderLabel(t: TFunction, message: Message): string {
   return t('inbox.unknownSender')
 }
 
+function recipientLabel(t: TFunction, message: Message): string {
+  const names = message.to
+    .map((address) => address.name || address.address)
+    .filter((name): name is string => Boolean(name))
+  return names.length > 0 ? names.join(', ') : t('inbox.unknownRecipient')
+}
+
+function mailViewTitle(
+  t: TFunction,
+  view: MailView,
+  accountLabel: string,
+  accountScoped: boolean,
+  multiAccount: boolean
+): string {
+  switch (view) {
+    case 'inbox':
+      return accountScoped
+        ? t('inbox.titleInbox', { account: accountLabel })
+        : multiAccount
+          ? t('nav.allInboxes')
+          : t('nav.inbox')
+    case 'unread':
+      return accountScoped
+        ? t('inbox.titleUnread', { account: accountLabel })
+        : multiAccount
+          ? t('nav.allUnread')
+          : t('nav.unread')
+    case 'flagged':
+      return accountScoped
+        ? t('inbox.titleFlagged', { account: accountLabel })
+        : multiAccount
+          ? t('nav.allFlagged')
+          : t('nav.flagged')
+    case 'drafts':
+      return accountScoped
+        ? t('inbox.titleDrafts', { account: accountLabel })
+        : multiAccount
+          ? t('nav.allDrafts')
+          : t('nav.drafts')
+    case 'sent':
+      return accountScoped
+        ? t('inbox.titleSent', { account: accountLabel })
+        : multiAccount
+          ? t('nav.allSent')
+          : t('nav.sent')
+  }
+}
+
 function primaryActionForMessage(
   message: Pick<Message, 'archivedAt' | 'completedAt'>
 ): MessageAction {
@@ -97,6 +181,9 @@ function primaryActionForMessage(
 
 type Props = {
   accountScoped?: boolean
+  /** The five standard mailbox views (inbox/unread/flagged/drafts/sent). */
+  mailScoped?: boolean
+  mailView?: MailView
   /**
    * When set, the page reads `:id` from the URL, filters by that category id,
    * and shows the category name as the header. Without it, every non-archived
@@ -110,30 +197,23 @@ type Props = {
    * `categorizedAt !== null`).
    */
   otherScoped?: boolean
-  /**
-   * The "Archived" bucket — messages whose category has an `archive` action.
-   * Combines with `accountScoped` for a per-account archive view.
-   */
-  archiveScoped?: boolean
-  /**
-   * The "Completed" bucket — locally completed messages with cached content
-   * still inside the recent-retention window.
-   */
-  completedScoped?: boolean
   /** The "Important" bucket — messages the AI flagged as high priority. */
   importantScoped?: boolean
   /** The "Needs reply" bucket — messages the AI flagged as awaiting an answer. */
   needsReplyScoped?: boolean
+  /** The "Verification codes" bucket — locally detected OTP mail. */
+  verificationScoped?: boolean
 }
 
 export function InboxPage({
   accountScoped = false,
+  mailScoped = false,
+  mailView = 'inbox',
   categoryScoped = false,
   otherScoped = false,
-  archiveScoped = false,
-  completedScoped = false,
   importantScoped = false,
-  needsReplyScoped = false
+  needsReplyScoped = false,
+  verificationScoped = false
 }: Props): React.JSX.Element {
   const { t, language, errorMessage } = useI18n()
   const locale = language
@@ -144,7 +224,9 @@ export function InboxPage({
   const [accounts, setAccounts] = useState<Account[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [allowUncategorized, setAllowUncategorized] = useState(true)
-  const [selected, setSelected] = useState<{ accountId: string; uid: number } | null>(null)
+  /** Whether the AI endpoint is configured, so AI-only affordances stay hidden. */
+  const [aiReady, setAiReady] = useState(false)
+  const [selected, setSelected] = useState<MessageSelection | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [unreadOnly, setUnreadOnly] = useState(false)
   // Messages currently animating out of the list. We hold on to them with
@@ -153,7 +235,7 @@ export function InboxPage({
   const [exitingKeys, setExitingKeys] = useState<Set<string>>(() => new Set())
   const isMountedRef = useRef(true)
   const listRef = useRef<HTMLDivElement | null>(null)
-  const itemRefs = useRef(new Map<string, HTMLButtonElement>())
+  const itemRefs = useRef(new Map<string, HTMLDivElement>())
   const shouldFocusSelectedRef = useRef(false)
   const lastRevealedSelectedKeyRef = useRef<string | null>(null)
 
@@ -175,6 +257,12 @@ export function InboxPage({
       if (isMountedRef.current) {
         setCategories(s.categories)
         setAllowUncategorized(s.allowUncategorized)
+        const config = s.aiApi
+        setAiReady(
+          Boolean(
+            s.aiFeatures.categorize && config?.model && (!aiConfigRequiresKey(config) || s.hasKey)
+          )
+        )
       }
     })
   }, [])
@@ -185,14 +273,18 @@ export function InboxPage({
       query.categoryId = categoryId
     } else if (otherScoped) {
       query.other = true
-    } else if (archiveScoped) {
-      query.archived = true
-    } else if (completedScoped) {
-      query.completed = true
     } else if (importantScoped) {
       query.important = true
     } else if (needsReplyScoped) {
       query.needsReply = true
+    } else if (verificationScoped) {
+      query.verification = true
+    } else if (mailScoped && (mailView === 'sent' || mailView === 'drafts')) {
+      query.folder = mailView
+    } else if (mailScoped && mailView === 'unread') {
+      query.unread = true
+    } else if (mailScoped && mailView === 'flagged') {
+      query.flagged = true
     } else {
       query.inbox = true
     }
@@ -201,10 +293,11 @@ export function InboxPage({
     accountId,
     categoryId,
     otherScoped,
-    archiveScoped,
-    completedScoped,
     importantScoped,
-    needsReplyScoped
+    needsReplyScoped,
+    verificationScoped,
+    mailScoped,
+    mailView
   ])
 
   const loadMessages = useCallback(async () => {
@@ -217,6 +310,7 @@ export function InboxPage({
   useEffect(() => {
     setMessages(null)
     setSelected(null)
+    setUnreadOnly(false)
     loadMessages()
   }, [loadMessages])
 
@@ -242,52 +336,43 @@ export function InboxPage({
   const currentAccount = accountId ? accountById.get(accountId) : undefined
   const currentCategory = categoryId ? categories.find((c) => c.id === categoryId) : undefined
   const accountLabel = currentAccount ? accountDisplayName(currentAccount) : t('nav.inbox')
+  const multiAccount = accounts.length > 1
+  const readOnlyFolder = mailScoped && (mailView === 'drafts' || mailView === 'sent')
+  const showUnreadToggle = !readOnlyFolder && !(mailScoped && mailView === 'unread')
   const headerTitle = categoryId
     ? (currentCategory?.name ?? t('inbox.unknownCategory'))
     : otherScoped
       ? allowUncategorized
         ? t('nav.other')
         : t('nav.inbox')
-      : archiveScoped
-        ? accountId
-          ? t('inbox.titleArchive', { account: accountLabel })
-          : t('nav.allArchived')
-        : completedScoped
-          ? accountId
-            ? t('inbox.titleCompleted', { account: accountLabel })
-            : t('nav.completed')
-          : importantScoped
-            ? t('inbox.titleImportant')
-            : needsReplyScoped
-              ? t('inbox.titleNeedsReply')
-              : accountId
-                ? t('inbox.titleInbox', { account: accountLabel })
-                : t('nav.allInboxes')
+      : importantScoped
+        ? t('inbox.titleImportant')
+        : needsReplyScoped
+          ? t('inbox.titleNeedsReply')
+          : verificationScoped
+            ? t('inbox.titleVerification')
+            : mailScoped
+              ? mailViewTitle(t, mailView, accountLabel, Boolean(accountId), multiAccount)
+              : t('nav.inbox')
   // The renderer tracks the currently-undoable local/server action and its
   // toast so Cmd+Z and the Undo button have a concrete inverse to fire.
   const activeActionRef = useRef<{
     toastId: string | number
-    selectionBefore: { accountId: string; uid: number } | null
+    selectionBefore: MessageSelection | null
     undo: () => void
   } | null>(null)
 
   const visibleMessages = useMemo(() => {
     if (!messages) return null
-    if (!unreadOnly) return messages
+    if (!unreadOnly || readOnlyFolder) return messages
     // Pin the currently-selected message so it doesn't vanish the moment the
     // reader marks it as seen — it should stay visible until the user picks a
     // different message (at which point the filter can legitimately drop it).
-    return messages.filter(
-      (m) =>
-        !m.seen ||
-        (selected !== null && m.accountId === selected.accountId && m.uid === selected.uid)
-    )
-  }, [messages, unreadOnly, selected])
+    return messages.filter((m) => !m.seen || isSameMessage(selected, m))
+  }, [messages, unreadOnly, readOnlyFolder, selected])
   const selectedIndex = useMemo(() => {
     if (!visibleMessages || !selected) return -1
-    return visibleMessages.findIndex(
-      (m) => m.accountId === selected.accountId && m.uid === selected.uid
-    )
+    return visibleMessages.findIndex((m) => isSameMessage(selected, m))
   }, [visibleMessages, selected])
 
   async function handleRefresh(): Promise<void> {
@@ -350,13 +435,26 @@ export function InboxPage({
     }
   }
 
+  async function handleCopyVerificationCode(code: string): Promise<void> {
+    try {
+      await window.api.app.copyText(code)
+      toast.success(t('inbox.codeCopied'))
+    } catch (err) {
+      toast.error(errorMessage(err))
+    }
+  }
+
   const selectMessageAtIndex = useCallback(
     (index: number, options?: { focus?: boolean }) => {
       if (!visibleMessages || visibleMessages.length === 0) return
       const nextMessage = visibleMessages[index]
       if (!nextMessage) return
       shouldFocusSelectedRef.current = options?.focus ?? false
-      setSelected({ accountId: nextMessage.accountId, uid: nextMessage.uid })
+      setSelected({
+        accountId: nextMessage.accountId,
+        folder: nextMessage.folder,
+        uid: nextMessage.uid
+      })
     },
     [visibleMessages]
   )
@@ -377,7 +475,7 @@ export function InboxPage({
     async (
       mode: MessageAction,
       entries: { accountId: string; uid: number; subject: string | null }[],
-      selectionBefore: { accountId: string; uid: number } | null
+      selectionBefore: MessageSelection | null
     ): Promise<void> => {
       if (entries.length === 0) return
 
@@ -442,8 +540,12 @@ export function InboxPage({
   const handleMessageAction = useCallback(
     (
       action: MessageAction,
-      message: Pick<Message, 'accountId' | 'uid' | 'subject' | 'archivedAt' | 'completedAt'>
+      message: Pick<
+        Message,
+        'accountId' | 'folder' | 'uid' | 'subject' | 'archivedAt' | 'completedAt'
+      >
     ) => {
+      if (message.folder !== 'inbox') return
       if (action === 'complete' && (message.archivedAt !== null || message.completedAt !== null))
         return
       if (action === 'uncomplete' && message.completedAt === null) return
@@ -454,17 +556,21 @@ export function InboxPage({
       const selectionBefore = selected
       if (visibleMessages) {
         const idx = visibleMessages.findIndex(
-          (m) => m.accountId === message.accountId && m.uid === message.uid
+          (m) => m.accountId === message.accountId && m.folder === 'inbox' && m.uid === message.uid
         )
         if (idx >= 0) {
           const neighbor = visibleMessages[idx + 1] ?? visibleMessages[idx - 1] ?? null
-          setSelected(neighbor ? { accountId: neighbor.accountId, uid: neighbor.uid } : null)
+          setSelected(
+            neighbor
+              ? { accountId: neighbor.accountId, folder: neighbor.folder, uid: neighbor.uid }
+              : null
+          )
         }
       }
 
       // Mark the row as exiting so the <li>'s grid-rows + opacity transition
       // plays, then fire the IPC after the animation has had time to finish.
-      const key = `${message.accountId}:${message.uid}`
+      const key = rowKey(message)
       setExitingKeys((prev) => {
         const next = new Set(prev)
         next.add(key)
@@ -484,13 +590,15 @@ export function InboxPage({
 
   const handleCompleteAll = useCallback(() => {
     if (!visibleMessages || visibleMessages.length === 0) return
-    const targets = visibleMessages.filter((m) => m.archivedAt === null && m.completedAt === null)
+    const targets = visibleMessages.filter(
+      (m) => m.folder === 'inbox' && m.archivedAt === null && m.completedAt === null
+    )
     if (targets.length === 0) return
     const selectionBefore = selected
     setSelected(null)
     setExitingKeys((prev) => {
       const next = new Set(prev)
-      for (const t of targets) next.add(`${t.accountId}:${t.uid}`)
+      for (const target of targets) next.add(rowKey(target))
       return next
     })
     window.setTimeout(() => {
@@ -509,7 +617,7 @@ export function InboxPage({
     if (!messages) return
     setExitingKeys((prev) => {
       if (prev.size === 0) return prev
-      const alive = new Set(messages.map((m) => `${m.accountId}:${m.uid}`))
+      const alive = new Set(messages.map((m) => rowKey(m)))
       let changed = false
       const next = new Set<string>()
       for (const key of prev) {
@@ -577,7 +685,7 @@ export function InboxPage({
       if (isEditableTarget(event.target)) return
       if (!visibleMessages || selectedIndex < 0) return
       const current = visibleMessages[selectedIndex]
-      if (!current) return
+      if (!current || current.folder !== 'inbox') return
       event.preventDefault()
       handleMessageAction(primaryActionForMessage(current), current)
     }
@@ -594,7 +702,7 @@ export function InboxPage({
   useEffect(() => {
     if (!visibleMessages || visibleMessages.length === 0 || selectedIndex < 0) return
     const selectedMessage = visibleMessages[selectedIndex]
-    const selectedKey = `${selectedMessage.accountId}:${selectedMessage.uidValidity}:${selectedMessage.uid}`
+    const selectedKey = messageKey(selectedMessage)
     const selectionChanged = lastRevealedSelectedKeyRef.current !== selectedKey
     if (!selectionChanged && !shouldFocusSelectedRef.current) return
 
@@ -616,63 +724,72 @@ export function InboxPage({
           <div className="drag flex h-11 shrink-0 items-center justify-between gap-2 border-b px-4">
             <h2 className="truncate text-sm font-semibold">{headerTitle}</h2>
             <div className="flex items-center gap-1">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={() => setUnreadOnly((v) => !v)}
-                    className={cn(
-                      'no-drag rounded p-1 text-muted-foreground hover:bg-muted',
-                      unreadOnly && 'bg-muted text-foreground'
-                    )}
-                    aria-label={t('inbox.showUnreadOnly')}
-                    aria-pressed={unreadOnly}
-                  >
-                    <FilterIcon className="size-4" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>
-                  {unreadOnly ? t('inbox.showingUnreadOnly') : t('inbox.showUnreadOnly')}
-                </TooltipContent>
-              </Tooltip>
-              {(categoryScoped || otherScoped) && visibleMessages && visibleMessages.length > 0 && (
+              {showUnreadToggle && (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
                       type="button"
-                      onClick={handleCompleteAll}
-                      className="no-drag rounded p-1 text-muted-foreground hover:bg-muted"
-                      aria-label={t('inbox.completeAll')}
-                    >
-                      <CheckIcon className="size-4" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent>{t('inbox.completeAll')}</TooltipContent>
-                </Tooltip>
-              )}
-              {digestFeatureOn && visibleMessages && visibleMessages.length > 0 && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      onClick={handleDigest}
-                      disabled={digesting}
-                      className="no-drag rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-50"
-                      aria-label={t('inbox.digest')}
-                    >
-                      {digesting ? (
-                        <Loader2Icon className="size-4 animate-spin" />
-                      ) : (
-                        <BookOpenIcon className="size-4" />
+                      onClick={() => setUnreadOnly((v) => !v)}
+                      className={cn(
+                        'no-drag rounded p-1 text-muted-foreground hover:bg-muted',
+                        unreadOnly && 'bg-muted text-foreground'
                       )}
+                      aria-label={t('inbox.showUnreadOnly')}
+                      aria-pressed={unreadOnly}
+                    >
+                      <FilterIcon className="size-4" />
                     </button>
                   </TooltipTrigger>
                   <TooltipContent>
-                    {digesting ? t('inbox.digesting') : t('inbox.digest')}
+                    {unreadOnly ? t('inbox.showingUnreadOnly') : t('inbox.showUnreadOnly')}
                   </TooltipContent>
                 </Tooltip>
               )}
-              {visibleMessages && visibleMessages.length > 0 && (
+              {!readOnlyFolder &&
+                (categoryScoped || otherScoped) &&
+                visibleMessages &&
+                visibleMessages.length > 0 && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={handleCompleteAll}
+                        className="no-drag rounded p-1 text-muted-foreground hover:bg-muted"
+                        aria-label={t('inbox.completeAll')}
+                      >
+                        <CheckIcon className="size-4" />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>{t('inbox.completeAll')}</TooltipContent>
+                  </Tooltip>
+                )}
+              {!readOnlyFolder &&
+                aiReady &&
+                digestFeatureOn &&
+                visibleMessages &&
+                visibleMessages.length > 0 && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={handleDigest}
+                        disabled={digesting}
+                        className="no-drag rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-50"
+                        aria-label={t('inbox.digest')}
+                      >
+                        {digesting ? (
+                          <Loader2Icon className="size-4 animate-spin" />
+                        ) : (
+                          <BookOpenIcon className="size-4" />
+                        )}
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {digesting ? t('inbox.digesting') : t('inbox.digest')}
+                    </TooltipContent>
+                  </Tooltip>
+                )}
+              {!readOnlyFolder && aiReady && visibleMessages && visibleMessages.length > 0 && (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
@@ -722,7 +839,7 @@ export function InboxPage({
             aria-label={t('inbox.messagesAria')}
             aria-activedescendant={
               selectedIndex >= 0 && visibleMessages
-                ? `message-${visibleMessages[selectedIndex].accountId}-${visibleMessages[selectedIndex].uidValidity}-${visibleMessages[selectedIndex].uid}`
+                ? messageElementId(visibleMessages[selectedIndex])
                 : undefined
             }
             onKeyDown={handleListKeyDown}
@@ -776,25 +893,36 @@ export function InboxPage({
                     ? t('inbox.emptyCategory')
                     : otherScoped
                       ? t('inbox.emptyOther')
-                      : archiveScoped
-                        ? t('inbox.emptyArchive')
-                        : completedScoped
-                          ? t('inbox.emptyCompleted')
-                          : importantScoped
-                            ? t('inbox.emptyImportant')
-                            : needsReplyScoped
-                              ? t('inbox.emptyNeedsReply')
-                              : t('inbox.emptyInbox')}
+                      : importantScoped
+                        ? t('inbox.emptyImportant')
+                        : needsReplyScoped
+                          ? t('inbox.emptyNeedsReply')
+                          : verificationScoped
+                            ? t('inbox.emptyVerification')
+                            : mailScoped && mailView === 'unread'
+                              ? t('inbox.emptyUnread')
+                              : mailScoped && mailView === 'flagged'
+                                ? t('inbox.emptyFlagged')
+                                : mailScoped && mailView === 'drafts'
+                                  ? t('inbox.emptyDrafts')
+                                  : mailScoped && mailView === 'sent'
+                                    ? t('inbox.emptySent')
+                                    : t('inbox.emptyInbox')}
               </div>
             ) : (
               <ul>
                 {visibleMessages.map((m) => {
-                  const isSelected = selected?.accountId === m.accountId && selected.uid === m.uid
+                  const isSelected = isSameMessage(selected, m)
                   const account = accountById.get(m.accountId)
-                  const unread = !m.seen
-                  const itemKey = `${m.accountId}:${m.uidValidity}:${m.uid}`
-                  const exitKey = `${m.accountId}:${m.uid}`
+                  const unread = m.folder === 'inbox' && !m.seen
+                  const itemKey = messageKey(m)
+                  const exitKey = rowKey(m)
                   const isExiting = exitingKeys.has(exitKey)
+                  const displayName =
+                    m.folder === 'sent' || m.folder === 'drafts'
+                      ? recipientLabel(t, m)
+                      : senderLabel(t, m)
+                  const verificationCode = m.verificationCode
                   return (
                     <li
                       key={itemKey}
@@ -805,8 +933,8 @@ export function InboxPage({
                       aria-hidden={isExiting || undefined}
                     >
                       <div className="min-h-0 overflow-hidden border-b">
-                        <button
-                          id={`message-${m.accountId}-${m.uidValidity}-${m.uid}`}
+                        <div
+                          id={messageElementId(m)}
                           ref={(node) => {
                             if (node) {
                               itemRefs.current.set(itemKey, node)
@@ -814,20 +942,34 @@ export function InboxPage({
                             }
                             itemRefs.current.delete(itemKey)
                           }}
-                          type="button"
                           role="option"
                           aria-selected={isSelected}
                           tabIndex={isExiting ? -1 : isSelected || selected === null ? 0 : -1}
                           onClick={() => {
                             if (isExiting) return
-                            setSelected({ accountId: m.accountId, uid: m.uid })
+                            setSelected({
+                              accountId: m.accountId,
+                              folder: m.folder,
+                              uid: m.uid
+                            })
                             listRef.current?.focus()
                           }}
                           onKeyDown={(event) => {
+                            if (event.target !== event.currentTarget) return
                             handleListKeyDown(event)
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault()
+                              if (isExiting) return
+                              setSelected({
+                                accountId: m.accountId,
+                                folder: m.folder,
+                                uid: m.uid
+                              })
+                              listRef.current?.focus()
+                            }
                           }}
                           className={cn(
-                            'relative flex w-full flex-col items-start gap-1 py-3 pr-4 pl-6 text-left transition-colors hover:bg-muted/60 focus:outline-none',
+                            'relative flex w-full cursor-default flex-col items-start gap-1 py-3 pr-4 pl-6 text-left transition-colors hover:bg-muted/60 focus:outline-none',
                             isSelected && 'bg-muted'
                           )}
                         >
@@ -847,8 +989,23 @@ export function InboxPage({
                                 unread ? 'font-semibold' : 'font-medium'
                               )}
                             >
-                              {(m.aiPriority === 'high' || m.aiNeedsReply) && (
+                              {(m.isVerification ||
+                                m.flagged ||
+                                m.aiPriority === 'high' ||
+                                m.aiNeedsReply) && (
                                 <span className="flex shrink-0 items-center gap-1">
+                                  {m.isVerification && (
+                                    <KeyRoundIcon
+                                      aria-label={t('inbox.verification')}
+                                      className="size-3.5 text-emerald-600"
+                                    />
+                                  )}
+                                  {m.flagged && (
+                                    <FlagIcon
+                                      aria-label={t('inbox.flagged')}
+                                      className="size-3.5 text-amber-500"
+                                    />
+                                  )}
                                   {m.aiPriority === 'high' && (
                                     <FlameIcon
                                       aria-label={t('inbox.urgentFlag')}
@@ -863,7 +1020,7 @@ export function InboxPage({
                                   )}
                                 </span>
                               )}
-                              <span className="truncate">{senderLabel(t, m)}</span>
+                              <span className="truncate">{displayName}</span>
                             </span>
                             <span className="shrink-0 text-xs text-muted-foreground">
                               {formatDate(locale, m.date)}
@@ -872,8 +1029,32 @@ export function InboxPage({
                           <div
                             className={cn('line-clamp-1 w-full text-sm', unread && 'font-medium')}
                           >
+                            {m.folder === 'drafts' && (
+                              <span className="mr-1.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-amber-700 uppercase dark:text-amber-400">
+                                {t('inbox.draftBadge')}
+                              </span>
+                            )}
                             {m.subject || t('inbox.noSubject')}
                           </div>
+                          {m.isVerification && verificationCode && (
+                            <div className="mt-1 flex items-center gap-2">
+                              <span className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-sm font-semibold tracking-[0.12em] text-emerald-700 dark:text-emerald-300">
+                                {verificationCode}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  void handleCopyVerificationCode(verificationCode)
+                                }}
+                                className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                aria-label={t('inbox.copyCode')}
+                                title={t('inbox.copyCode')}
+                              >
+                                <CopyIcon className="size-3.5" />
+                              </button>
+                            </div>
+                          )}
                           {(m.aiSummary || m.snippet) && (
                             <div
                               className={cn(
@@ -890,9 +1071,10 @@ export function InboxPage({
                               m.categoryId ? (categoryById.get(m.categoryId) ?? null) : null
                             }
                             allowUncategorized={allowUncategorized}
+                            aiReady={aiReady}
                             account={!accountId ? (account ?? null) : null}
                           />
-                        </button>
+                        </div>
                       </div>
                     </li>
                   )
@@ -916,23 +1098,28 @@ function MessageMeta({
   message,
   category,
   allowUncategorized,
+  aiReady,
   account
 }: {
   message: Message
   category: Category | null
   allowUncategorized: boolean
+  aiReady: boolean
   account: Account | null
 }): React.JSX.Element | null {
   const t = useT()
-  const isAnalyzing = message.categorizedAt === null
+  const isAnalyzing = aiReady && message.folder === 'inbox' && message.categorizedAt === null
   const CategoryIcon = category ? categoryIconComponent(category.icon) : null
-  const categoryLabel = isAnalyzing
-    ? null
-    : category
-      ? category.name
-      : allowUncategorized && message.categoryId === null
-        ? t('nav.other')
-        : null
+  const categoryLabel =
+    message.folder !== 'inbox'
+      ? null
+      : isAnalyzing
+        ? null
+        : category
+          ? category.name
+          : allowUncategorized && message.categoryId === null
+            ? t('nav.other')
+            : null
   const accountLabel = account ? accountDisplayName(account) : null
 
   if (!isAnalyzing && !categoryLabel && !accountLabel) return null
@@ -1003,6 +1190,9 @@ function MessageToolbar({
   t,
   message,
   onToggleSeen,
+  onToggleFlagged,
+  readOnly,
+  aiReady,
   categories,
   allowUncategorized,
   onSetCategory,
@@ -1022,6 +1212,9 @@ function MessageToolbar({
   t: TFunction
   message: MessageWithBody
   onToggleSeen: () => void
+  onToggleFlagged: () => void
+  readOnly: boolean
+  aiReady: boolean
   categories: Category[]
   allowUncategorized: boolean
   onSetCategory: (categoryId: string | null) => void
@@ -1061,18 +1254,29 @@ function MessageToolbar({
       >
         {message.seen ? <MailIcon className="size-4" /> : <MailOpenIcon className="size-4" />}
       </ToolbarButton>
-      <ToolbarButton
-        label={returnToInbox ? t('inbox.moveBackToInbox') : t('inbox.complete')}
-        hotkey="E"
-        onClick={onPrimaryAction}
-      >
-        {returnToInbox ? (
-          <ArchiveRestoreIcon className="size-4" />
-        ) : (
-          <CheckIcon className="size-4" />
-        )}
-      </ToolbarButton>
-      <span className="mx-1 h-5 w-px bg-border" />
+      {!readOnly && (
+        <>
+          <ToolbarButton
+            label={message.flagged ? t('inbox.unflag') : t('inbox.flag')}
+            onClick={onToggleFlagged}
+            pressed={message.flagged}
+          >
+            <FlagIcon className="size-4" />
+          </ToolbarButton>
+          <ToolbarButton
+            label={returnToInbox ? t('inbox.moveBackToInbox') : t('inbox.complete')}
+            hotkey="E"
+            onClick={onPrimaryAction}
+          >
+            {returnToInbox ? (
+              <ArchiveRestoreIcon className="size-4" />
+            ) : (
+              <CheckIcon className="size-4" />
+            )}
+          </ToolbarButton>
+          <span className="mx-1 h-5 w-px bg-border" />
+        </>
+      )}
       <ToolbarButton label={t('inbox.reply')} onClick={onReply}>
         <CornerUpLeftIcon className="size-4" />
       </ToolbarButton>
@@ -1085,71 +1289,77 @@ function MessageToolbar({
       <ToolbarButton label={t('inbox.replyAllWithAi')} hotkey="I" onClick={onReplyAllWithAi}>
         <SparklesIcon className="size-4" />
       </ToolbarButton>
-      <span className="mx-1 h-5 w-px bg-border" />
-      <ToolbarButton
-        label={
-          message.aiPriority === 'high' ? t('inbox.unmarkImportant') : t('inbox.markImportant')
-        }
-        onClick={onToggleImportant}
-        pressed={message.aiPriority === 'high'}
-      >
-        <FlameIcon className="size-4" />
-      </ToolbarButton>
-      <ToolbarButton
-        label={message.aiNeedsReply ? t('inbox.unmarkNeedsReply') : t('inbox.markNeedsReply')}
-        onClick={onToggleNeedsReply}
-        pressed={message.aiNeedsReply === true}
-      >
-        <ReplyIcon className="size-4" />
-      </ToolbarButton>
-      <ToolbarButton
-        label={reanalyzing ? t('inbox.analyzingNow') : t('inbox.analyzeAgain')}
-        onClick={onReanalyze}
-        disabled={reanalyzing}
-      >
-        {reanalyzing ? (
-          <Loader2Icon className="size-4 animate-spin" />
-        ) : (
-          <WandSparklesIcon className="size-4" />
-        )}
-      </ToolbarButton>
-      {threadFeatureOn && (
-        <ToolbarButton
-          label={summarizingThread ? t('inbox.summarizingThread') : t('inbox.summarizeThread')}
-          onClick={onSummarizeThread}
-          disabled={summarizingThread}
-        >
-          {summarizingThread ? (
-            <Loader2Icon className="size-4 animate-spin" />
-          ) : (
-            <MessagesSquareIcon className="size-4" />
+      {!readOnly && (
+        <>
+          <span className="mx-1 h-5 w-px bg-border" />
+          <ToolbarButton
+            label={
+              message.aiPriority === 'high' ? t('inbox.unmarkImportant') : t('inbox.markImportant')
+            }
+            onClick={onToggleImportant}
+            pressed={message.aiPriority === 'high'}
+          >
+            <FlameIcon className="size-4" />
+          </ToolbarButton>
+          <ToolbarButton
+            label={message.aiNeedsReply ? t('inbox.unmarkNeedsReply') : t('inbox.markNeedsReply')}
+            onClick={onToggleNeedsReply}
+            pressed={message.aiNeedsReply === true}
+          >
+            <ReplyIcon className="size-4" />
+          </ToolbarButton>
+          {aiReady && (
+            <ToolbarButton
+              label={reanalyzing ? t('inbox.analyzingNow') : t('inbox.analyzeAgain')}
+              onClick={onReanalyze}
+              disabled={reanalyzing}
+            >
+              {reanalyzing ? (
+                <Loader2Icon className="size-4 animate-spin" />
+              ) : (
+                <WandSparklesIcon className="size-4" />
+              )}
+            </ToolbarButton>
           )}
-        </ToolbarButton>
+          {aiReady && threadFeatureOn && (
+            <ToolbarButton
+              label={summarizingThread ? t('inbox.summarizingThread') : t('inbox.summarizeThread')}
+              onClick={onSummarizeThread}
+              disabled={summarizingThread}
+            >
+              {summarizingThread ? (
+                <Loader2Icon className="size-4 animate-spin" />
+              ) : (
+                <MessagesSquareIcon className="size-4" />
+              )}
+            </ToolbarButton>
+          )}
+          <Select
+            value={selectValue}
+            onValueChange={(value) => {
+              onSetCategory(value === OTHER_CATEGORY_VALUE ? null : value)
+            }}
+          >
+            <SelectTrigger
+              size="sm"
+              className="no-drag ml-1 h-7 border-0 bg-transparent px-2 text-xs shadow-none hover:bg-muted data-[state=open]:bg-muted"
+              aria-label={t('inbox.categoryAria')}
+            >
+              <SelectValue placeholder={t('inbox.uncategorized')} />
+            </SelectTrigger>
+            <SelectContent>
+              {allowUncategorized && (
+                <SelectItem value={OTHER_CATEGORY_VALUE}>{t('nav.other')}</SelectItem>
+              )}
+              {categories.map((c) => (
+                <SelectItem key={c.id} value={c.id}>
+                  {c.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </>
       )}
-      <Select
-        value={selectValue}
-        onValueChange={(value) => {
-          onSetCategory(value === OTHER_CATEGORY_VALUE ? null : value)
-        }}
-      >
-        <SelectTrigger
-          size="sm"
-          className="no-drag ml-1 h-7 border-0 bg-transparent px-2 text-xs shadow-none hover:bg-muted data-[state=open]:bg-muted"
-          aria-label={t('inbox.categoryAria')}
-        >
-          <SelectValue placeholder={t('inbox.uncategorized')} />
-        </SelectTrigger>
-        <SelectContent>
-          {allowUncategorized && (
-            <SelectItem value={OTHER_CATEGORY_VALUE}>{t('nav.other')}</SelectItem>
-          )}
-          {categories.map((c) => (
-            <SelectItem key={c.id} value={c.id}>
-              {c.name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
     </div>
   )
 }
@@ -1158,10 +1368,13 @@ function MessageReader({
   selected,
   onMessageAction
 }: {
-  selected: { accountId: string; uid: number } | null
+  selected: MessageSelection | null
   onMessageAction: (
     action: MessageAction,
-    message: Pick<MessageWithBody, 'accountId' | 'uid' | 'subject' | 'archivedAt' | 'completedAt'>
+    message: Pick<
+      MessageWithBody,
+      'accountId' | 'folder' | 'uid' | 'subject' | 'archivedAt' | 'completedAt'
+    >
   ) => void
 }): React.JSX.Element {
   const { t, language, errorMessage } = useI18n()
@@ -1170,6 +1383,7 @@ function MessageReader({
   const [loadRemoteImages, setLoadRemoteImages] = useState(false)
   const [categories, setCategories] = useState<Category[]>([])
   const [allowUncategorized, setAllowUncategorized] = useState(true)
+  const [aiReady, setAiReady] = useState(false)
   const [accounts, setAccounts] = useState<Account[]>([])
   const [compose, setCompose] = useState<{
     mode: ComposeMode
@@ -1212,6 +1426,12 @@ function MessageReader({
       setLoadRemoteImages(s.loadRemoteImages)
       setCategories(s.categories)
       setAllowUncategorized(s.allowUncategorized)
+      const config = s.aiApi
+      setAiReady(
+        Boolean(
+          s.aiFeatures.categorize && config?.model && (!aiConfigRequiresKey(config) || s.hasKey)
+        )
+      )
     })
     return () => {
       cancelled = true
@@ -1226,7 +1446,7 @@ function MessageReader({
     let cancelled = false
     setLoading(true)
     window.api.messages
-      .get(selected.accountId, selected.uid)
+      .get(selected.accountId, selected.uid, selected.folder)
       .then((m) => {
         if (cancelled) return
         setMessage(m)
@@ -1234,7 +1454,7 @@ function MessageReader({
         if (m && !m.seen) {
           setMessage({ ...m, seen: true })
           window.api.messages
-            .setSeen(m.accountId, m.uid, true)
+            .setSeen(m.accountId, m.uid, true, m.folder)
             .catch((err) => console.error('setSeen failed:', err))
         }
       })
@@ -1249,7 +1469,7 @@ function MessageReader({
   }, [selected])
 
   const handlePrimaryAction = useCallback((): void => {
-    if (!message) return
+    if (!message || message.folder !== 'inbox') return
     onMessageAction(primaryActionForMessage(message), message)
   }, [message, onMessageAction])
 
@@ -1269,6 +1489,7 @@ function MessageReader({
       }
       if (!message) return
       if (shortcut === 'primaryAction') {
+        if (message.folder !== 'inbox') return
         onMessageAction(primaryActionForMessage(message), message)
         return
       }
@@ -1322,10 +1543,22 @@ function MessageReader({
     const next = !message.seen
     setMessage({ ...message, seen: next })
     try {
-      await window.api.messages.setSeen(message.accountId, message.uid, next)
+      await window.api.messages.setSeen(message.accountId, message.uid, next, message.folder)
     } catch (err) {
       console.error('setSeen failed:', err)
       setMessage((prev) => (prev ? { ...prev, seen: !next } : prev))
+    }
+  }
+
+  async function handleToggleFlagged(): Promise<void> {
+    if (!message || message.folder !== 'inbox') return
+    const next = !message.flagged
+    setMessage({ ...message, flagged: next })
+    try {
+      await window.api.messages.setFlagged(message.accountId, message.uid, next)
+    } catch (err) {
+      console.error('setFlagged failed:', err)
+      setMessage((prev) => (prev ? { ...prev, flagged: message.flagged } : prev))
     }
   }
 
@@ -1362,7 +1595,7 @@ function MessageReader({
     setMessage({ ...message, categorizedAt: null })
     try {
       await window.api.ai.reanalyze({ accountId: message.accountId, uid: message.uid })
-      const fresh = await window.api.messages.get(message.accountId, message.uid)
+      const fresh = await window.api.messages.get(message.accountId, message.uid, message.folder)
       if (fresh) setMessage(fresh)
     } catch (err) {
       toast.error(errorMessage(err))
@@ -1419,6 +1652,9 @@ function MessageReader({
         t={t}
         message={message}
         onToggleSeen={handleToggleSeen}
+        onToggleFlagged={handleToggleFlagged}
+        readOnly={message.folder !== 'inbox'}
+        aiReady={aiReady}
         categories={categories}
         allowUncategorized={allowUncategorized}
         onSetCategory={handleSetCategory}

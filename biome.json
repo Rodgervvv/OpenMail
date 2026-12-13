@@ -10,7 +10,10 @@
       "apps/desktop/src/**/*.{ts,tsx,js,jsx,json}",
       "apps/desktop/agent/**/*.{mjs,cjs}",
       "apps/desktop/scripts/**/*.{js,mjs,cjs}",
-      "*.{ts,tsx,js,json,mjs,cjs}"
+      "*.{ts,tsx,js,json,mjs,cjs}",
+      "!apps/desktop/src/shared/i18n/en.ts",
+      "!apps/desktop/src/shared/i18n/zh-CN.ts",
+      "!apps/desktop/src/shared/providers.generated.ts"
     ],
     "ignoreUnknown": true
   },

@@ -19,7 +19,6 @@ import {
 import {
   AlertCircleIcon,
   CheckIcon,
-  ChevronDownIcon,
   EyeIcon,
   EyeOffIcon,
   Loader2Icon,
@@ -131,13 +130,15 @@ export function SettingsAiPage(): React.JSX.Element {
   }
 
   function changeProtocol(protocol: AiApiProtocol): void {
+    if (protocol === form.protocol) return
     const next = AI_API_PROTOCOLS.find((p) => p.value === protocol) ?? AI_API_PROTOCOLS[0]
-    // Always land on the new protocol's default URL: the path shapes differ
-    // per protocol, so carrying a hand-typed gateway URL across a switch
-    // would silently fail instead of helping.
-    patchForm({ protocol, baseUrl: next.defaultBaseUrl })
-    setModels([])
-    setModelsHint(null)
+    // Switching the wire format must not overwrite what the user already
+    // typed: Base URL, auth mode, key, headers and model all stay untouched.
+    // Only an empty URL is seeded with the new protocol's default.
+    patchForm({
+      protocol,
+      baseUrl: form.baseUrl.trim() ? form.baseUrl : next.defaultBaseUrl
+    })
   }
 
   /** Everything main needs to talk to the endpoint (key optional). */
@@ -277,17 +278,18 @@ export function SettingsAiPage(): React.JSX.Element {
         <p className="text-sm text-muted-foreground">{t('ai.description')}</p>
       </div>
 
-      {/* Protocol — the wire format, not a vendor. */}
+      {/* Protocol — the wire format, not a vendor. Equal columns keep the
+          group's right edge on the same line as every control below it. */}
       <div className="space-y-2">
         <Label>{t('ai.protocol')}</Label>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-3 gap-2">
           {AI_API_PROTOCOLS.map((p) => (
             <button
               key={p.value}
               type="button"
               onClick={() => changeProtocol(p.value)}
               className={cn(
-                'rounded-md border px-3 py-1.5 text-sm transition-colors',
+                'truncate rounded-md border px-3 py-1.5 text-sm transition-colors',
                 form.protocol === p.value
                   ? 'border-primary bg-primary/10 font-medium text-foreground'
                   : 'text-muted-foreground hover:bg-accent hover:text-foreground'
@@ -349,12 +351,13 @@ export function SettingsAiPage(): React.JSX.Element {
       {needsKey && (
         <div className="space-y-2">
           <Label htmlFor="ai-api-key">{t('ai.apiKey')}</Label>
-          <div className="flex gap-2">
+          <div className="relative">
             <Input
               id="ai-api-key"
               type={showKey ? 'text' : 'password'}
               autoComplete="off"
               spellCheck={false}
+              className={cn('pr-11', (settings?.hasKey || removeKey) && 'pr-20')}
               placeholder={
                 settings?.hasKey && !removeKey ? t('ai.storedKeyPlaceholder') : t('ai.pasteKey')
               }
@@ -366,8 +369,9 @@ export function SettingsAiPage(): React.JSX.Element {
             />
             <Button
               type="button"
-              variant="outline"
-              size="icon"
+              variant="ghost"
+              size="icon-sm"
+              className="absolute top-1/2 right-1.5 -translate-y-1/2"
               aria-label={showKey ? t('ai.hideKey') : t('ai.showKey')}
               onClick={() => setShowKey((v) => !v)}
             >
@@ -376,8 +380,9 @@ export function SettingsAiPage(): React.JSX.Element {
             {(settings?.hasKey || removeKey) && (
               <Button
                 type="button"
-                variant="outline"
-                size="icon"
+                variant="ghost"
+                size="icon-sm"
+                className="absolute top-1/2 right-10 -translate-y-1/2"
                 aria-label={t('ai.clearKey')}
                 onClick={() => {
                   setRemoveKey(true)
@@ -410,22 +415,13 @@ export function SettingsAiPage(): React.JSX.Element {
       </div>
 
       <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <Label htmlFor="ai-model">{t('ai.model')}</Label>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleLoadModels}
-            disabled={modelsState === 'loading' || !baseUrlValid}
-          >
-            {modelsState === 'loading' && <Loader2Icon className="animate-spin" />}
-            {models.length > 0 ? t('ai.refreshModels') : t('ai.loadModels')}
-          </Button>
-        </div>
-        <Popover open={modelsOpen} onOpenChange={setModelsOpen}>
+        <Label htmlFor="ai-model">{t('ai.model')}</Label>
+        <Popover
+          open={modelsOpen}
+          onOpenChange={(open) => setModelsOpen(open && models.length > 0)}
+        >
           <PopoverTrigger asChild>
-            <div className="relative">
+            <div>
               <Input
                 id="ai-model"
                 autoComplete="off"
@@ -438,15 +434,12 @@ export function SettingsAiPage(): React.JSX.Element {
                 }}
                 disabled={modelsState === 'loading'}
               />
-              {models.length > 0 && (
-                <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              )}
             </div>
           </PopoverTrigger>
           <PopoverContent
             align="start"
             sideOffset={4}
-            className="w-[min(34rem,90vw)] p-0"
+            className="w-(--radix-popover-trigger-width) p-0"
             onOpenAutoFocus={(e) => e.preventDefault()}
           >
             <Command shouldFilter={false}>
@@ -497,6 +490,15 @@ export function SettingsAiPage(): React.JSX.Element {
         >
           {testState === 'loading' && <Loader2Icon className="animate-spin" />}
           {testState === 'loading' ? t('ai.testing') : t('ai.testConnection')}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={handleLoadModels}
+          disabled={modelsState === 'loading' || !baseUrlValid}
+        >
+          {modelsState === 'loading' && <Loader2Icon className="animate-spin" />}
+          {models.length > 0 ? t('ai.refreshModels') : t('ai.loadModels')}
         </Button>
         {savedFlash && (
           <span className="flex items-center gap-1 text-xs text-muted-foreground">

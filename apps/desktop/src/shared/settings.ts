@@ -1,4 +1,16 @@
 import type { MessageKey, UiLanguage } from './i18n'
+import {
+  IMAP_PROVIDERS,
+  type ImapProvider,
+  MAIL_PROVIDER_GROUPS,
+  type MailEncryption,
+  type MailProviderEntry,
+  type MailProviderGroup,
+  type MailServerConfig
+} from './providers.generated'
+
+export type { ImapProvider, MailEncryption, MailProviderEntry, MailProviderGroup, MailServerConfig }
+export { IMAP_PROVIDERS, MAIL_PROVIDER_GROUPS }
 
 // ---------------------------------------------------------------------------
 // AI API — a user-defined endpoint, not a vendor enum
@@ -655,8 +667,10 @@ export type SettingsApi = {
  *  - `ssl`      implicit TLS from the first byte (IMAP 993 / SMTP 465)
  *  - `starttls` plain connection upgraded to TLS via STARTTLS (IMAP 143 / SMTP 587)
  *  - `none`     cleartext — only sensible for a local bridge or trusted LAN
+ *
+ * The union itself is generated from the shared provider contract; the
+ * picker labels below stay in this app.
  */
-export type MailEncryption = 'ssl' | 'starttls' | 'none'
 
 export const MAIL_ENCRYPTIONS: {
   value: MailEncryption
@@ -676,309 +690,13 @@ export const MAIL_SERVER_PORTS: Record<MailServerKind, Record<MailEncryption, nu
   smtp: { ssl: 465, starttls: 587, none: 25 }
 }
 
-/** One mail server — incoming or outgoing — as the user configured it. */
-export type MailServerConfig = {
-  host: string
-  port: number
-  encryption: MailEncryption
-}
-
 export const MAIL_SERVER_DEFAULT: Record<MailServerKind, MailServerConfig> = {
   imap: { host: '', port: 993, encryption: 'ssl' },
   smtp: { host: '', port: 465, encryption: 'ssl' }
 }
 
-/**
- * Provider presets, grouped for the picker. Hosts, ports and encryption
- * follow each provider's official third-party-client instructions; the
- * help links point at the page where the user enables IMAP and generates
- * an app password / authorization code.
- *
- * `domains` powers the email-address autodetection in the add-account form.
- * `authHintKey` is the message shown when the provider rejects a login —
- * almost always because a regular password was used instead of an app
- * password or 授权码.
- */
-export type ImapProvider =
-  | 'gmail'
-  | 'icloud'
-  | 'outlook'
-  | 'office365'
-  | 'yahoo'
-  | 'fastmail'
-  | 'zoho'
-  | 'gmx'
-  | 'yandex'
-  | 'proton'
-  | 'qq'
-  | 'exmail'
-  | 'netease163'
-  | 'netease126'
-  | 'yeah'
-  | 'aliyun'
-  | 'aliyun-ent'
-  | 'sina'
-  | 'mail139'
-  | 'mail189'
-  | 'sohu'
-  | 'custom'
-
-export type MailProviderGroup = 'international' | 'china'
-
-export const MAIL_PROVIDER_GROUPS: { value: MailProviderGroup; labelKey: MessageKey }[] = [
-  { value: 'international', labelKey: 'accounts.groupInternational' },
-  { value: 'china', labelKey: 'accounts.groupChina' }
-]
-
-export type MailProviderEntry = {
-  value: ImapProvider
-  labelKey: MessageKey
-  /** Picker group; `custom` sits outside the groups. */
-  group: MailProviderGroup | null
-  domains: string[]
-  /** Preset servers; null for `custom`. */
-  imap: MailServerConfig | null
-  smtp: MailServerConfig | null
-  /** Short "how to enable IMAP / get a password" text with an optional link. */
-  helpKey?: MessageKey
-  helpUrl?: string
-  /** Error shown when this provider rejects the credentials. */
-  authHintKey?: MessageKey
-}
-
-export const IMAP_PROVIDERS: MailProviderEntry[] = [
-  {
-    value: 'gmail',
-    labelKey: 'accounts.providerGmail',
-    group: 'international',
-    domains: ['gmail.com', 'googlemail.com'],
-    imap: { host: 'imap.gmail.com', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.gmail.com', port: 465, encryption: 'ssl' },
-    helpKey: 'accounts.helpGmail',
-    helpUrl: 'https://myaccount.google.com/apppasswords',
-    authHintKey: 'errors.imap.gmailAuth'
-  },
-  {
-    value: 'icloud',
-    labelKey: 'accounts.providerIcloud',
-    group: 'international',
-    domains: ['icloud.com', 'me.com', 'mac.com'],
-    imap: { host: 'imap.mail.me.com', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.mail.me.com', port: 587, encryption: 'starttls' },
-    helpKey: 'accounts.helpIcloud',
-    helpUrl: 'https://support.apple.com/en-us/102342',
-    authHintKey: 'errors.imap.icloudAuth'
-  },
-  {
-    value: 'outlook',
-    labelKey: 'accounts.providerOutlook',
-    group: 'international',
-    domains: ['outlook.com', 'hotmail.com', 'live.com', 'msn.com'],
-    imap: { host: 'outlook.office365.com', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp-mail.outlook.com', port: 587, encryption: 'starttls' },
-    helpKey: 'accounts.helpOutlook',
-    authHintKey: 'errors.imap.outlookAuth'
-  },
-  {
-    value: 'office365',
-    labelKey: 'accounts.providerOffice365',
-    group: 'international',
-    domains: [],
-    imap: { host: 'outlook.office365.com', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.office365.com', port: 587, encryption: 'starttls' },
-    helpKey: 'accounts.helpOffice365',
-    authHintKey: 'errors.imap.outlookAuth'
-  },
-  {
-    value: 'yahoo',
-    labelKey: 'accounts.providerYahoo',
-    group: 'international',
-    domains: ['yahoo.com', 'ymail.com', 'rocketmail.com'],
-    imap: { host: 'imap.mail.yahoo.com', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.mail.yahoo.com', port: 465, encryption: 'ssl' },
-    helpKey: 'accounts.helpYahoo',
-    helpUrl: 'https://help.yahoo.com/kb/generate-third-party-passwords-sln15241.html',
-    authHintKey: 'errors.imap.yahooAuth'
-  },
-  {
-    value: 'fastmail',
-    labelKey: 'accounts.providerFastmail',
-    group: 'international',
-    domains: ['fastmail.com', 'fastmail.fm'],
-    imap: { host: 'imap.fastmail.com', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.fastmail.com', port: 465, encryption: 'ssl' },
-    helpKey: 'accounts.helpFastmail',
-    helpUrl: 'https://www.fastmail.help/hc/en-us/articles/1500000278342',
-    authHintKey: 'errors.imap.fastmailAuth'
-  },
-  {
-    value: 'zoho',
-    labelKey: 'accounts.providerZoho',
-    group: 'international',
-    domains: ['zoho.com', 'zohomail.com'],
-    imap: { host: 'imap.zoho.com', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.zoho.com', port: 465, encryption: 'ssl' },
-    helpKey: 'accounts.helpZoho',
-    helpUrl: 'https://www.zoho.com/mail/help/imap-access.html',
-    authHintKey: 'errors.imap.zohoAuth'
-  },
-  {
-    value: 'gmx',
-    labelKey: 'accounts.providerGmx',
-    group: 'international',
-    domains: ['gmx.net', 'gmx.de', 'gmx.at', 'gmx.ch', 'gmx.us'],
-    imap: { host: 'imap.gmx.net', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.gmx.net', port: 465, encryption: 'ssl' }
-  },
-  {
-    value: 'yandex',
-    labelKey: 'accounts.providerYandex',
-    group: 'international',
-    domains: ['yandex.com', 'yandex.ru', 'ya.ru'],
-    imap: { host: 'imap.yandex.com', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.yandex.com', port: 465, encryption: 'ssl' },
-    helpKey: 'accounts.helpYandex',
-    helpUrl: 'https://yandex.com/support/mail/mail-clients.html',
-    authHintKey: 'errors.imap.yandexAuth'
-  },
-  {
-    value: 'proton',
-    labelKey: 'accounts.providerProton',
-    group: 'international',
-    domains: ['proton.me', 'protonmail.com', 'pm.me'],
-    imap: { host: '127.0.0.1', port: 1143, encryption: 'starttls' },
-    smtp: { host: '127.0.0.1', port: 1025, encryption: 'starttls' },
-    helpKey: 'accounts.helpProton',
-    helpUrl: 'https://proton.me/mail/bridge',
-    authHintKey: 'errors.imap.protonAuth'
-  },
-  {
-    value: 'qq',
-    labelKey: 'accounts.providerQq',
-    group: 'china',
-    domains: ['qq.com', 'vip.qq.com', 'foxmail.com'],
-    imap: { host: 'imap.qq.com', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.qq.com', port: 465, encryption: 'ssl' },
-    helpKey: 'accounts.helpQq',
-    helpUrl: 'https://service.mail.qq.com/detail/0/75',
-    authHintKey: 'errors.imap.qqAuth'
-  },
-  {
-    value: 'exmail',
-    labelKey: 'accounts.providerExmail',
-    group: 'china',
-    domains: [],
-    imap: { host: 'imap.exmail.qq.com', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.exmail.qq.com', port: 465, encryption: 'ssl' },
-    helpKey: 'accounts.helpExmail',
-    helpUrl: 'https://service.exmail.qq.com/',
-    authHintKey: 'errors.imap.exmailAuth'
-  },
-  {
-    value: 'netease163',
-    labelKey: 'accounts.providerNetease163',
-    group: 'china',
-    domains: ['163.com'],
-    imap: { host: 'imap.163.com', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.163.com', port: 465, encryption: 'ssl' },
-    helpKey: 'accounts.helpNetease',
-    helpUrl: 'https://help.mail.163.com/faq.do',
-    authHintKey: 'errors.imap.neteaseAuth'
-  },
-  {
-    value: 'netease126',
-    labelKey: 'accounts.providerNetease126',
-    group: 'china',
-    domains: ['126.com'],
-    imap: { host: 'imap.126.com', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.126.com', port: 465, encryption: 'ssl' },
-    helpKey: 'accounts.helpNetease',
-    helpUrl: 'https://help.mail.163.com/faq.do',
-    authHintKey: 'errors.imap.neteaseAuth'
-  },
-  {
-    value: 'yeah',
-    labelKey: 'accounts.providerYeah',
-    group: 'china',
-    domains: ['yeah.net'],
-    imap: { host: 'imap.yeah.net', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.yeah.net', port: 465, encryption: 'ssl' },
-    helpKey: 'accounts.helpNetease',
-    helpUrl: 'https://help.mail.163.com/faq.do',
-    authHintKey: 'errors.imap.neteaseAuth'
-  },
-  {
-    value: 'aliyun',
-    labelKey: 'accounts.providerAliyun',
-    group: 'china',
-    domains: ['aliyun.com'],
-    imap: { host: 'imap.aliyun.com', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.aliyun.com', port: 465, encryption: 'ssl' },
-    helpKey: 'accounts.helpAliyun',
-    helpUrl: 'https://help.aliyun.com/zh/mail/',
-    authHintKey: 'errors.imap.aliyunAuth'
-  },
-  {
-    value: 'aliyun-ent',
-    labelKey: 'accounts.providerAliyunEnt',
-    group: 'china',
-    domains: [],
-    imap: { host: 'imap.qiye.aliyun.com', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.qiye.aliyun.com', port: 465, encryption: 'ssl' },
-    helpKey: 'accounts.helpAliyunEnt',
-    helpUrl: 'https://help.aliyun.com/zh/mail/',
-    authHintKey: 'errors.imap.aliyunAuth'
-  },
-  {
-    value: 'sina',
-    labelKey: 'accounts.providerSina',
-    group: 'china',
-    domains: ['sina.com', 'sina.cn'],
-    imap: { host: 'imap.sina.com', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.sina.com', port: 465, encryption: 'ssl' },
-    helpKey: 'accounts.helpSina',
-    helpUrl: 'https://mail.sina.com.cn/',
-    authHintKey: 'errors.imap.sinaAuth'
-  },
-  {
-    value: 'mail139',
-    labelKey: 'accounts.provider139',
-    group: 'china',
-    domains: ['139.com'],
-    imap: { host: 'imap.139.com', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.139.com', port: 465, encryption: 'ssl' },
-    helpKey: 'accounts.help139',
-    helpUrl: 'https://mail.139.com/'
-  },
-  {
-    value: 'mail189',
-    labelKey: 'accounts.provider189',
-    group: 'china',
-    domains: ['189.cn'],
-    imap: { host: 'imap.189.cn', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.189.cn', port: 465, encryption: 'ssl' },
-    helpKey: 'accounts.help189',
-    helpUrl: 'https://mail.189.cn/'
-  },
-  {
-    value: 'sohu',
-    labelKey: 'accounts.providerSohu',
-    group: 'china',
-    domains: ['sohu.com'],
-    imap: { host: 'imap.sohu.com', port: 993, encryption: 'ssl' },
-    smtp: { host: 'smtp.sohu.com', port: 465, encryption: 'ssl' },
-    helpKey: 'accounts.helpSohu',
-    helpUrl: 'https://mail.sohu.com/'
-  },
-  {
-    value: 'custom',
-    labelKey: 'accounts.providerCustom',
-    group: null,
-    domains: [],
-    imap: null,
-    smtp: null
-  }
-]
+// Provider presets are generated from packages/contracts/providers.json.
+// Edit the contract and run `npm run contracts:generate` instead.
 
 /** Look up a provider entry by value. */
 export function providerEntry(value: ImapProvider): MailProviderEntry {
@@ -1013,7 +731,16 @@ export type AccountDraft = {
   smtp: MailServerConfig
   /** How much history the first sync pulls; older mail is never cached. */
   fetchWindow?: FetchWindow
+  /**
+   * Whether to start an AI categorization pass as soon as the first import
+   * finishes. The add-account form asks the user; absent/false means skip the
+   * first automatic pass.
+   */
+  analyzeOnAdd?: boolean
 }
+
+/** What to do with AI after a new account's first import. */
+export type AiImportChoice = 'analyze' | 'skip'
 
 /** What the renderer sees — never includes the password. */
 export type Account = {
@@ -1026,6 +753,13 @@ export type Account = {
   username: string
   imap: MailServerConfig
   smtp: MailServerConfig
+  /**
+   * One-shot instruction for the first sync after the account is added:
+   * `analyze` starts a bounded AI pass, `skip` suppresses that pass. Cleared
+   * after the first successful sync. `null` for accounts created before this
+   * choice existed.
+   */
+  aiImportChoice: AiImportChoice | null
   /**
    * The fetch window chosen when the account was added. Null for accounts
    * created before this existed — they follow the global Settings sync date.
@@ -1084,9 +818,32 @@ export type EmailAddress = {
   address: string
 }
 
-/** A single cached message in INBOX. */
+/** A cached server folder. AI categories and archive/completed apply to inbox only. */
+export type MessageFolder = 'inbox' | 'sent' | 'drafts'
+
+/** Sidebar mail views. Unread and flagged are filters over the inbox folder. */
+export type MailView = 'inbox' | 'unread' | 'flagged' | 'drafts' | 'sent'
+
+export const MAIL_VIEWS: {
+  id: MailView
+  labelKey: MessageKey
+  allLabelKey: MessageKey
+}[] = [
+  { id: 'inbox', labelKey: 'nav.inbox', allLabelKey: 'nav.allInboxes' },
+  { id: 'unread', labelKey: 'nav.unread', allLabelKey: 'nav.allUnread' },
+  { id: 'flagged', labelKey: 'nav.flagged', allLabelKey: 'nav.allFlagged' },
+  { id: 'drafts', labelKey: 'nav.drafts', allLabelKey: 'nav.allDrafts' },
+  { id: 'sent', labelKey: 'nav.sent', allLabelKey: 'nav.allSent' }
+]
+
+export function isMailView(value: unknown): value is MailView {
+  return MAIL_VIEWS.some((view) => view.id === value)
+}
+
+/** A message the cache knows about, in one of the synced server folders. */
 export type Message = {
   accountId: string
+  folder: MessageFolder
   uid: number
   uidValidity: number
   messageId: string | null
@@ -1101,6 +858,10 @@ export type Message = {
   flagged: boolean
   /** Short plain-text preview (~200 chars). */
   snippet: string | null
+  /** Locally detected one-time-code mail (verification / login / 2FA). */
+  isVerification: boolean
+  /** The code to show/copy for a verification email, when one was found. */
+  verificationCode: string | null
   /** User category id assigned by the AI, or null for uncategorized. */
   categoryId: string | null
   /**
@@ -1172,6 +933,18 @@ export type MessagesQuery = {
   accountId?: string
   limit?: number
   /**
+   * Cached folder to list. Defaults to the inbox. Sent and drafts are listed
+   * from their own cache table; categories, archive and completion do not
+   * apply there.
+   */
+  folder?: MessageFolder
+  /** Inbox only: return unread messages (`\Seen` not set). */
+  unread?: boolean
+  /** Inbox only: return messages with `\Flagged` set. */
+  flagged?: boolean
+  /** Inbox only: return locally detected verification-code messages. */
+  verification?: boolean
+  /**
    * The Inbox bucket: every non-archived, non-completed message, regardless of
    * whether the AI has categorized it.
    */
@@ -1219,6 +992,22 @@ export type MessageCounts = {
   importantUnread: number
   /** active (non-archived, non-completed) messages needing a reply. */
   needsReplyTotal: number
+  /** unread active messages needing a reply. */
+  needsReplyUnread: number
+  /** unread active verification-code messages. */
+  verificationUnread: number
+  /** flagged active inbox messages, keyed by account id. */
+  flagged: Record<string, number>
+  /** flagged active inbox messages across all accounts. */
+  flaggedTotal: number
+  /** cached drafts, keyed by account id. */
+  drafts: Record<string, number>
+  /** cached drafts across all accounts. */
+  draftsTotal: number
+  /** cached sent messages, keyed by account id. */
+  sent: Record<string, number>
+  /** cached sent messages across all accounts. */
+  sentTotal: number
 }
 
 /**
@@ -1264,9 +1053,11 @@ export type CompletedBatch = {
 
 export type MessagesApi = {
   list: (query: MessagesQuery) => Promise<Message[]>
-  get: (accountId: string, uid: number) => Promise<MessageWithBody | null>
+  get: (accountId: string, uid: number, folder?: MessageFolder) => Promise<MessageWithBody | null>
   /** Flip the \Seen flag; updates local cache optimistically and pushes to IMAP. */
-  setSeen: (accountId: string, uid: number, seen: boolean) => Promise<void>
+  setSeen: (accountId: string, uid: number, seen: boolean, folder?: MessageFolder) => Promise<void>
+  /** Flip the IMAP \Flagged flag (the "flagged" mailbox). */
+  setFlagged: (accountId: string, uid: number, flagged: boolean) => Promise<void>
   /** Manually assign (or clear, when `categoryId` is null) the category for a message. */
   setCategory: (accountId: string, uid: number, categoryId: string | null) => Promise<void>
   /**
@@ -1410,6 +1201,10 @@ export type CategorizationResult = {
   priority: AiPriority
   /** Whether the email asks the user for an answer/action. */
   needsReply: boolean
+  /** AI verdict: a one-time code / verification / login mail. */
+  isVerification: boolean
+  /** The code extracted by the model; empty unless `isVerification` is true. */
+  verificationCode: string
   /** Tokens the call consumed, when the endpoint reported them. */
   usage?: AiTokenUsage
 }
@@ -1572,6 +1367,8 @@ export type AppApi = {
   quitAndInstall: () => Promise<void>
   /** Open an external URL in the user's default browser. */
   openExternal: (url: string) => Promise<void>
+  /** Copy plain text (e.g. a verification code) to the clipboard. */
+  copyText: (text: string) => Promise<void>
   /**
    * Bundle the app's log files with version + device info and prompt the user
    * to save it. Reveals the saved file in Finder on success.

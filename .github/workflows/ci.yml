@@ -10,6 +10,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Generated files are up to date
+        run: node packages/contracts/tools/generate.mjs --check
+      - name: OMSYNC1 vectors
+        run: node packages/contracts/tools/check-sync-vectors.mjs
+
   desktop:
     runs-on: ubuntu-latest
     defaults:

@@ -6,6 +6,7 @@ import { i18nError } from '../shared/i18n'
 import {
   type Account,
   type AccountDraft,
+  type AiImportChoice,
   FETCH_WINDOW_DEFAULT,
   FETCH_WINDOWS,
   type FetchWindow,
@@ -37,6 +38,8 @@ type PersistedAccount = {
   fetchWindow?: FetchWindow | null
   /** Fixed epoch-ms floor for this account; null means the global date. */
   fetchHistoryFromMs?: number | null
+  /** One-shot AI choice for the first sync; cleared once handled. */
+  aiImportChoice?: AiImportChoice | null
   /** App password, encrypted via safeStorage, base64-encoded. */
   encryptedPassword: string
   createdAt: string
@@ -116,6 +119,10 @@ function normalizePersisted(
         row.fetchWindow && FETCH_WINDOW_VALUES.has(row.fetchWindow) ? row.fetchWindow : null,
       fetchHistoryFromMs:
         typeof row.fetchHistoryFromMs === 'number' ? row.fetchHistoryFromMs : null,
+      aiImportChoice:
+        row.aiImportChoice === 'analyze' || row.aiImportChoice === 'skip'
+          ? row.aiImportChoice
+          : null,
       encryptedPassword: String(row.encryptedPassword),
       createdAt: String(row.createdAt)
     }
@@ -152,6 +159,7 @@ async function write(file: PersistedFile): Promise<void> {
       smtp: a.smtp,
       fetchWindow: a.fetchWindow ?? null,
       fetchHistoryFromMs: a.fetchHistoryFromMs ?? null,
+      aiImportChoice: a.aiImportChoice ?? null,
       encryptedPassword: a.encryptedPassword,
       createdAt: a.createdAt
     }))
@@ -170,6 +178,7 @@ function toUi(account: PersistedAccount): Account {
     smtp: account.smtp,
     fetchWindow: account.fetchWindow ?? null,
     fetchHistoryFromMs: account.fetchHistoryFromMs ?? null,
+    aiImportChoice: account.aiImportChoice ?? null,
     createdAt: account.createdAt
   }
 }
@@ -208,6 +217,7 @@ export async function add(draft: AccountDraft): Promise<Account> {
     smtp,
     fetchWindow,
     fetchHistoryFromMs: resolveFetchWindowMs(fetchWindow, Date.now()),
+    aiImportChoice: draft.analyzeOnAdd ? 'analyze' : 'skip',
     encryptedPassword: safeStorage.encryptString(draft.password).toString('base64'),
     createdAt: new Date().toISOString()
   }
@@ -249,6 +259,16 @@ export async function setLabel(id: string, label: string | null): Promise<Accoun
   account.label = trimmed.length > 0 ? trimmed : null
   await write(file)
   return toUi(account)
+}
+
+/** Consume or clear the one-shot AI choice after the first sync. */
+export async function setAiImportChoice(id: string, choice: AiImportChoice | null): Promise<void> {
+  const file = await read()
+  const account = file.accounts.find((a) => a.id === id)
+  if (!account) return
+  if ((account.aiImportChoice ?? null) === choice) return
+  account.aiImportChoice = choice
+  await write(file)
 }
 
 /**

@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "kdf": {
+    "algorithm": "scrypt",
+    "n": 16384,
+    "r": 8,
+    "p": 1,
+    "keyLength": 32
+  },
+  "cipher": "aes-256-gcm",
+  "vectors": [
+    {
+      "name": "encrypted-gzip",
+      "passphrase": "openmail-contract-vector",
+      "envelope": "T01TWU5DMQMAAQIDBAUGBwgJCgsMDQ4PoKGio6SlpqeoqaqrnzXIOETdWuBQX5mWAtWcyXIj1i2Uxc+4szYc9RBA3YdkwljVGjxc4Z0XOPzHIwTFEliSqkulAO/0X12UzA4prMsCuQw68Zg3VH6QELSbhphf7MT8DbS6PstSxdNeSG9B94mC5EA5Vu6IQIp9EWL++9rpTbuG1Jzd2Q==",
+      "plaintext": "{\"schema\":\"openmail.sync\",\"version\":1,\"accountIds\":[\"a1\",\"a2\"],\"categories\":[\"Work\",\"Personal\"]}"
+    },
+    {
+      "name": "unencrypted-gzip",
+      "passphrase": null,
+      "envelope": "T01TWU5DMQIfiwgAAAAAAAATHcsxCoAwDAXQu/y5CHXsDdzcHMQhxKBFTaRVQcS7W5wf70HmWTZCgO2iG8W1yrcyHC5JOZoieAditlOPZswIPcgXphqDA9Mhk6UoP3SWlkJtmaa0Yng/VI69N2AAAAA=",
+      "plaintext": "{\"schema\":\"openmail.sync\",\"version\":1,\"accountIds\":[\"a1\",\"a2\"],\"categories\":[\"Work\",\"Personal\"]}"
+    },
+    {
+      "name": "unencrypted-raw",
+      "passphrase": null,
+      "envelope": "T01TWU5DMQB7InNjaGVtYSI6Im9wZW5tYWlsLnN5bmMiLCJ2ZXJzaW9uIjoxLCJhY2NvdW50SWRzIjpbImExIiwiYTIiXSwiY2F0ZWdvcmllcyI6WyJXb3JrIiwiUGVyc29uYWwiXX0=",
+      "plaintext": "{\"schema\":\"openmail.sync\",\"version\":1,\"accountIds\":[\"a1\",\"a2\"],\"categories\":[\"Work\",\"Personal\"]}"
+    },
+    {
+      "name": "wrong-passphrase",
+      "passphrase": "not-the-vector-passphrase",
+      "envelope": "T01TWU5DMQMAAQIDBAUGBwgJCgsMDQ4PoKGio6SlpqeoqaqrnzXIOETdWuBQX5mWAtWcyXIj1i2Uxc+4szYc9RBA3YdkwljVGjxc4Z0XOPzHIwTFEliSqkulAO/0X12UzA4prMsCuQw68Zg3VH6QELSbhphf7MT8DbS6PstSxdNeSG9B94mC5EA5Vu6IQIp9EWL++9rpTbuG1Jzd2Q==",
+      "expect": "auth-failure"
+    },
+    {
+      "name": "truncated-encrypted",
+      "passphrase": "openmail-contract-vector",
+      "envelope": "T01TWU5DMQMAAQIDBAUGBwgJCgsMDQ4PoKGio6SlpqeoqaqrnzXIOETdWuBQX5mWAtWcyQ==",
+      "expect": "format-error"
+    },
+    {
+      "name": "bad-magic",
+      "passphrase": null,
+      "envelope": "Tk9UU1lOQwMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+      "expect": "format-error"
+    }
+  ]
+}

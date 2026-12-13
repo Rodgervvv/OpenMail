@@ -1,11 +1,11 @@
 /**
- * Simplified Chinese language pack. Must mirror every key in `en.ts` — the
- * type checker enforces it. Placeholders (`{name}`) stay verbatim.
+ * Generated from packages/contracts/i18n/messages.json by
+ * packages/contracts/tools/generate.mjs. Do not edit by hand — run
+ * `npm run contracts:generate` after changing the contract.
  */
 import type { EnDictionary } from './en'
 
 export const zhCN: EnDictionary = {
-  // Common -------------------------------------------------------------------
   'common.save': '保存',
   'common.saved': '已保存',
   'common.cancel': '取消',
@@ -19,8 +19,6 @@ export const zhCN: EnDictionary = {
   'sidebar.toggle': '切换侧边栏',
   'common.back': '返回',
   'common.unsavedChanges': '有未保存的更改——保存后生效。',
-
-  // Navigation / sidebar ------------------------------------------------------
   'nav.newMessage': '写新邮件',
   'nav.categories': '分类',
   'nav.mailboxes': '邮箱',
@@ -38,11 +36,12 @@ export const zhCN: EnDictionary = {
   'nav.fetchAll': '收取新邮件',
   'nav.fetchingAll': '正在收取…',
   'nav.fetchAllHint': '立即从所有账户拉取新邮件。',
-  'nav.fetchDone': { one: '收到 {count} 封新邮件。', other: '收到 {count} 封新邮件。' },
+  'nav.fetchDone': {
+    one: '收到 {count} 封新邮件。',
+    other: '收到 {count} 封新邮件。'
+  },
   'nav.fetchNothing': '没有新邮件。',
   'nav.fetchFailed': '收取失败，请检查网络连接后重试。',
-
-  // Inbox / message list / reader ---------------------------------------------
   'inbox.titleArchive': '{account} · 归档',
   'inbox.titleCompleted': '{account} · 已完成',
   'inbox.titleInbox': '{account} · 收件箱',
@@ -76,7 +75,10 @@ export const zhCN: EnDictionary = {
   'inbox.uncategorized': '未分类',
   'inbox.toastCompleted': '已完成',
   'inbox.toastMovedToInbox': '已移回收件箱',
-  'inbox.toastMessageCount': { one: '{count} 封邮件', other: '{count} 封邮件' },
+  'inbox.toastMessageCount': {
+    one: '{count} 封邮件',
+    other: '{count} 封邮件'
+  },
   'inbox.toastCompleteFailed': '标记完成失败',
   'inbox.toastMoveFailed': '移动失败',
   'inbox.emptyBody': '（空邮件）',
@@ -107,8 +109,6 @@ export const zhCN: EnDictionary = {
   'inbox.summarizeThread': '总结会话',
   'inbox.summarizingThread': '正在总结会话…',
   'inbox.threadSummaryTitle': '会话摘要 · {count} 封邮件',
-
-  // Compose --------------------------------------------------------------------
   'compose.titleNew': '写新邮件',
   'compose.titleReply': '回复',
   'compose.titleReplyAll': '全部回复',
@@ -149,14 +149,11 @@ export const zhCN: EnDictionary = {
   'compose.forwardDate': '日期',
   'compose.forwardSubject': '主题',
   'compose.attribution': '在 {date}，{who} 写道：',
-
-  // Accounts -------------------------------------------------------------------
   'accounts.title': '电子邮件账户',
   'accounts.subtitle': '连接任意 IMAP 邮箱。大多数服务商需要使用专用密码或授权码。',
   'accounts.add': '添加账户',
   'accounts.addTitle': '添加电子邮件账户',
-  'accounts.addDescription':
-    '选择服务商后会自动填入服务器地址。密码请使用服务商官网生成的专用密码或授权码，而不是日常登录密码。',
+  'accounts.addDescription': '选择服务商后会自动填入服务器地址。密码请使用服务商官网生成的专用密码或授权码，而不是日常登录密码。',
   'accounts.provider': '服务商',
   'accounts.groupInternational': '国际',
   'accounts.groupChina': '国内',
@@ -191,12 +188,9 @@ export const zhCN: EnDictionary = {
   'accounts.helpFastmail': '设置 → 隐私与安全 → App passwords。',
   'accounts.helpZoho': '需要为邮箱开启 IMAP；开启两步验证后请使用应用专用密码。',
   'accounts.helpYandex': '在邮箱设置中开启 IMAP，然后在 Yandex ID → 安全中创建应用密码。',
-  'accounts.helpProton':
-    'Proton 不直接提供 IMAP。请安装 Proton Mail Bridge，使用它给出的主机、端口和生成的密码。',
-  'accounts.helpQq':
-    '设置 → 账户 → 开启 IMAP/SMTP，然后使用生成的授权码作为密码——不是 QQ 登录密码。',
-  'accounts.helpExmail':
-    '管理员需在管理端为邮箱开启 IMAP/SMTP；密码为管理端设置的登录密码或客户端专用密码。',
+  'accounts.helpProton': 'Proton 不直接提供 IMAP。请安装 Proton Mail Bridge，使用它给出的主机、端口和生成的密码。',
+  'accounts.helpQq': '设置 → 账户 → 开启 IMAP/SMTP，然后使用生成的授权码作为密码——不是 QQ 登录密码。',
+  'accounts.helpExmail': '管理员需在管理端为邮箱开启 IMAP/SMTP；密码为管理端设置的登录密码或客户端专用密码。',
   'accounts.helpNetease': '设置 → POP3/IMAP/SMTP：开启 IMAP/SMTP，并使用授权码代替日常密码。',
   'accounts.helpAliyun': '在邮箱设置中开启 IMAP/SMTP；部分账户需要使用安全密码进行客户端登录。',
   'accounts.helpAliyunEnt': '在管理端开启 IMAP/SMTP，或使用客户端专用密码。',
@@ -226,8 +220,8 @@ export const zhCN: EnDictionary = {
   'accounts.encNone': '无加密',
   'accounts.encNoneHint': '不加密。仅用于本地桥接或可信网络。',
   'accounts.detected': '已识别 {provider}，服务器已自动填入。',
-  'accounts.testNote': '保存账户前会同时测试收件和发件服务器。',
   'accounts.testing': '正在测试连接…',
+  'accounts.testNote': '保存账户前会同时测试收件和发件服务器。',
   'accounts.addButton': '添加账户',
   'accounts.emptyTitle': '还没有账户',
   'accounts.emptyBody': '添加第一个账户，开始收取邮件。',
@@ -245,14 +239,9 @@ export const zhCN: EnDictionary = {
   'accounts.fetchWindowLabel': '{window}起',
   'accounts.addedTitle': '账户已添加',
   'accounts.addedDescription': '正在后台为 {email} 拉取{window}的邮件。',
-  'accounts.addedHint':
-    '邮件会边下载边出现——选择“所有邮件”时可能需要几分钟。可在收件箱查看进度，之后也可以随时点击侧栏的“收取新邮件”按钮。',
+  'accounts.addedHint': '邮件会边下载边出现——选择“所有邮件”时可能需要几分钟。可在收件箱查看进度，之后也可以随时点击侧栏的“收取新邮件”按钮。',
   'accounts.fetchNow': '立即拉取',
-
-  // Address autocomplete -------------------------------------------------------
   'addressInput.noMatches': '没有匹配项。',
-
-  // Settings layout -----------------------------------------------------------
   'settings.title': '设置',
   'settings.sectionsAria': '设置分区',
   'settings.navAi': 'AI 接入',
@@ -262,8 +251,6 @@ export const zhCN: EnDictionary = {
   'settings.navSync': '同步',
   'settings.navAppearance': '外观',
   'settings.navAbout': '关于',
-
-  // Settings — appearance ------------------------------------------------------
   'appearance.title': '外观',
   'appearance.description': '选择配色方案。自动模式跟随 macOS 外观——当前为{mode}模式。',
   'appearance.modeDark': '深色',
@@ -286,8 +273,7 @@ export const zhCN: EnDictionary = {
   'appearance.accent': '强调色',
   'appearance.accentDescription': '使用 macOS 所设置的颜色为选中项和焦点环着色。',
   'appearance.useSystemAccent': '使用系统强调色',
-  'appearance.useSystemAccentHint':
-    '与“系统设置 → 外观”中的颜色一致。关闭后将保持中性的灰色选中效果。',
+  'appearance.useSystemAccentHint': '与“系统设置 → 外观”中的颜色一致。关闭后将保持中性的灰色选中效果。',
   'appearance.language': '语言',
   'appearance.languageDescription': 'OpenMail 界面使用的语言。',
   'appearance.languageSystem': '跟随系统',
@@ -296,11 +282,8 @@ export const zhCN: EnDictionary = {
   'appearance.languageEnglishHint': '整个界面使用英文。',
   'appearance.languageChinese': '简体中文',
   'appearance.languageChineseHint': '整个界面使用简体中文。',
-
-  // Settings — AI --------------------------------------------------------------
   'ai.title': 'AI API 接入',
-  'ai.description':
-    'OpenMail 可以接入任意 AI 接口——在线 API、中转网关，或本机运行的模型。只有真实调用测试通过后才能保存。',
+  'ai.description': 'OpenMail 可以接入任意 AI 接口——在线 API、中转网关，或本机运行的模型。只有真实调用测试通过后才能保存。',
   'ai.protocol': 'API 协议',
   'ai.protocolHint':
     'OpenAI、DeepSeek、Moonshot、OpenRouter、Groq、Ollama、LM Studio 及大多数网关都选 “OpenAI-compatible”。Anthropic 与 Gemini 保留各自的原生协议。',
@@ -315,8 +298,7 @@ export const zhCN: EnDictionary = {
   'ai.authNone': '无需认证',
   'ai.authNoneHint': '适用于接受任意请求的本机服务。',
   'ai.extraHeaders': '附加请求头',
-  'ai.extraHeadersHint':
-    '可选。每行一个 “名称: 值”，用于需要路由或标识请求头的网关。其中的占位令牌会替换为密钥。',
+  'ai.extraHeadersHint': '可选。每行一个 “名称: 值”，用于需要路由或标识请求头的网关。其中的占位令牌会替换为密钥。',
   'ai.testConnection': '测试连接',
   'ai.testing': '正在调用接口…',
   'ai.testOk': '连接成功，耗时 {ms} 毫秒',
@@ -338,15 +320,12 @@ export const zhCN: EnDictionary = {
   'ai.clearKey': '删除已存密钥',
   'ai.keepKeyHint': '留空则保留已保存的密钥。',
   'ai.replyInstructions': '回复指令',
-  'ai.replyInstructionsDescription':
-    '每次在撰写窗口使用“用 AI 撰写”时，AI 都会遵循这些自定义指令。语气、签名、语言、长度——都可以写。',
+  'ai.replyInstructionsDescription': '每次在撰写窗口使用“用 AI 撰写”时，AI 都会遵循这些自定义指令。语气、签名、语言、长度——都可以写。',
   'ai.customInstructions': '自定义指令',
-  'ai.replyInstructionsPlaceholder':
-    '例如：“用简体中文回复，语气专业友好。不要使用表情符号。回复不超过四句话。署名 Nicolás。”',
+  'ai.replyInstructionsPlaceholder': '例如：“用简体中文回复，语气专业友好。不要使用表情符号。回复不超过四句话。署名 Nicolás。”',
   'ai.saveInstructions': '保存指令',
   'ai.summaryLanguage': '摘要语言',
-  'ai.summaryLanguageDescription':
-    '邮件列表中一句话摘要所使用的语言。选择一种语言可强制所有摘要使用该语言，或保持自动以匹配邮件原文的语言。',
+  'ai.summaryLanguageDescription': '邮件列表中一句话摘要所使用的语言。选择一种语言可强制所有摘要使用该语言，或保持自动以匹配邮件原文的语言。',
   'ai.summaryAuto': '自动（从邮件检测）',
   'ai.summaryEnglish': 'English',
   'ai.summarySpanish': 'Español',
@@ -371,8 +350,7 @@ export const zhCN: EnDictionary = {
   'ai.featureRewrite': '校对与改写',
   'ai.featureRewriteHint': '对撰写窗口中选中的文字做校对和改写。',
   'ai.usage': '用量',
-  'ai.usageDescription':
-    '本机 OpenMail 所有 AI 调用的累计统计。token 数由接入点返回，部分本地服务不提供。',
+  'ai.usageDescription': '本机 OpenMail 所有 AI 调用的累计统计。token 数由接入点返回，部分本地服务不提供。',
   'ai.usageCalls': '共 {count} 次调用',
   'ai.usageTokens': '输入 {input} / 输出 {output} token',
   'ai.usageByKind':
@@ -381,8 +359,6 @@ export const zhCN: EnDictionary = {
   'ai.usageEmpty': '尚未记录任何 AI 调用。',
   'ai.resetUsage': '重置统计',
   'ai.usageReset': '统计已重置。',
-
-  // Settings — sync ------------------------------------------------------------
   'sync.title': '同步',
   'sync.pageDescription': '管理邮件拉取与跨设备同步。',
   'sync.mailTitle': '邮件同步',
@@ -394,31 +370,28 @@ export const zhCN: EnDictionary = {
   'sync.pollInterval': '备用同步间隔（分钟）',
   'sync.pollIntervalHint': '用于 {min} 到 {max} 分钟之间的定期补充同步。',
   'sync.loadRemoteImages': '加载远程图片',
-  'sync.loadRemoteImagesHint':
-    '开启后，邮件阅读器会从发送方的服务器获取图片。这能让邮件按设计的样式显示，但也会让发送方知道你何时打开了邮件（追踪像素）。',
+  'sync.loadRemoteImagesHint': '开启后，邮件阅读器会从发送方的服务器获取图片。这能让邮件按设计的样式显示，但也会让发送方知道你何时打开了邮件（追踪像素）。',
   'sync.presetMinutes': '{count} 分钟',
   'sync.presetOneHour': '1 小时',
-
-  // Settings — cross-device sync ----------------------------------------------
   'deviceSync.title': '跨设备同步',
-  'deviceSync.description':
-    '在多台电脑之间同步分类、AI 判定和少量偏好。邮件正文、账户密码和 AI Key 不会离开这台电脑。',
+  'deviceSync.description': '在多台电脑之间同步分类、AI 判定和少量偏好。邮件正文、账户密码和 AI Key 不会离开这台电脑。',
   'deviceSync.scopeTitle': '同步范围',
-  'deviceSync.scopeSynced':
-    '分类与排序、AI 判定（分类、摘要、优先级、是否需要回复）以及少量共享偏好。',
+  'deviceSync.scopeSynced': '分类与排序、AI 判定（分类、摘要、优先级、是否需要回复）以及少量共享偏好。',
   'deviceSync.scopeLocal': '邮件正文、通讯录、账户密码和 AI API Key 只保留在本机。',
   'deviceSync.scopeEncrypted': '文件方式使用同步口令进行端到端加密。',
   'deviceSync.setupAction': '选择同步方式',
   'deviceSync.connected': '已连接',
   'deviceSync.lastSynced': '上次同步 {when}',
   'deviceSync.neverSynced': '尚未同步',
-  'deviceSync.deviceCount': { one: '{count} 台设备', other: '{count} 台设备' },
+  'deviceSync.deviceCount': {
+    one: '{count} 台设备',
+    other: '{count} 台设备'
+  },
   'deviceSync.syncNow': '立即同步',
   'deviceSync.manage': '管理',
   'deviceSync.disconnect': '断开连接',
   'deviceSync.listenOnly': '本机仅接收分类结果',
-  'deviceSync.listenOnlyHint':
-    '本机跳过后台 AI 分类。邮件会保持未分类，直到另一台设备完成分类并同步下来。适用于不想让这台机器消耗 API 令牌的情况。',
+  'deviceSync.listenOnlyHint': '本机跳过后台 AI 分类。邮件会保持未分类，直到另一台设备完成分类并同步下来。适用于不想让这台机器消耗 API 令牌的情况。',
   'deviceSync.deviceName': '设备名称',
   'deviceSync.deviceNameHint': '用于在多设备列表中识别这台电脑。',
   'deviceSync.encryptionOn': '已启用端到端加密',
@@ -437,12 +410,10 @@ export const zhCN: EnDictionary = {
   'deviceSync.methodWebdav': 'WebDAV / NAS',
   'deviceSync.methodWebdavHint': '群晖、威联通、Nextcloud 或任何自建 WebDAV 服务器。',
   'deviceSync.methodFolder': '本地文件夹',
-  'deviceSync.methodFolderHint':
-    '选择网盘客户端（OneDrive、阿里云盘、iCloud Drive、局域网共享）正在同步的文件夹。',
+  'deviceSync.methodFolderHint': '选择网盘客户端（OneDrive、阿里云盘、iCloud Drive、局域网共享）正在同步的文件夹。',
   'deviceSync.methodLibsql': 'Turso（高级）',
   'deviceSync.methodLibsqlHint': '沿用已有的 Turso 数据库。新用户建议选择上面的方式。',
-  'deviceSync.jianguoyunGuide':
-    '登录坚果云网页版，进入「账户设置 → 安全选项 → 第三方应用管理」，添加应用并生成应用密码后填入。',
+  'deviceSync.jianguoyunGuide': '登录坚果云网页版，进入「账户设置 → 安全选项 → 第三方应用管理」，添加应用并生成应用密码后填入。',
   'deviceSync.serverUrl': '服务器地址',
   'deviceSync.username': '账号',
   'deviceSync.password': '密码',
@@ -453,15 +424,13 @@ export const zhCN: EnDictionary = {
   'deviceSync.directoryHint': '将在服务器根目录下创建，默认 OpenMail。',
   'deviceSync.allowSelfSigned': '接受自签名证书',
   'deviceSync.folderPath': '文件夹',
-  'deviceSync.folderHint':
-    '快照保存在所选文件夹下的 OpenMail 子目录中。请选择网盘客户端正在同步的文件夹。',
+  'deviceSync.folderHint': '快照保存在所选文件夹下的 OpenMail 子目录中。请选择网盘客户端正在同步的文件夹。',
   'deviceSync.chooseFolder': '选择…',
   'deviceSync.databaseUrl': '数据库 URL',
   'deviceSync.authToken': '认证令牌',
   'deviceSync.libsqlHint': '沿用已有的 Turso 数据库，首次同步会自动导入旧数据。',
   'deviceSync.passphrase': '同步口令',
-  'deviceSync.passphraseHint':
-    '至少 8 位，所有设备需使用同一口令。分类和 AI 摘要会以此口令端到端加密。',
+  'deviceSync.passphraseHint': '至少 8 位，所有设备需使用同一口令。分类和 AI 摘要会以此口令端到端加密。',
   'deviceSync.passphraseKeep': '留空则保持当前口令',
   'deviceSync.passphraseRequired': '文件同步需要设置同步口令。',
   'deviceSync.testConnection': '测试连接',
@@ -471,8 +440,6 @@ export const zhCN: EnDictionary = {
   'deviceSync.wrongPassphrase': '同步口令与已有快照不一致。',
   'deviceSync.syncedNow': '已同步',
   'deviceSync.mergedSummary': '已从其他设备合并 {pulled} 条记录，本轮上传 {pushed} 条记录。',
-
-  // Settings — contacts --------------------------------------------------------
   'contactsSettings.title': '通讯录',
   'contactsSettings.description': '自动补全收件人时使用 macOS 通讯录中的姓名。',
   'contactsSettings.macosOnly': 'macOS 通讯录集成仅在 macOS 上可用。',
@@ -484,8 +451,7 @@ export const zhCN: EnDictionary = {
     one: '已导入 {count} 个地址 · 上次刷新 {when}',
     other: '已导入 {count} 个地址 · 上次刷新 {when}'
   },
-  'contactsSettings.connectHint':
-    'OpenMail 将请求 macOS 授权。授权后，通讯录中的姓名将覆盖邮件头中显示的名称。',
+  'contactsSettings.connectHint': 'OpenMail 将请求 macOS 授权。授权后，通讯录中的姓名将覆盖邮件头中显示的名称。',
   'contactsSettings.connect': '连接 Mac 通讯录',
   'contactsSettings.deniedHintPrefix': '访问权限被拒绝。请在',
   'contactsSettings.deniedHintSuffix': '中授予权限，然后返回此处导入。',
@@ -499,11 +465,8 @@ export const zhCN: EnDictionary = {
   'contactsSettings.denied': '已拒绝',
   'contactsSettings.restricted': '受限',
   'contactsSettings.notConnected': '未连接',
-
-  // Settings — categories ------------------------------------------------------
   'categories.title': '分类',
-  'categories.description':
-    'OpenMail 用这些分类来整理收到的邮件。每个分类都有一个名称和一段自由描述的指令，AI 根据它判断一封邮件是否属于该分类。',
+  'categories.description': 'OpenMail 用这些分类来整理收到的邮件。每个分类都有一个名称和一段自由描述的指令，AI 根据它判断一封邮件是否属于该分类。',
   'categories.empty': '还没有分类。添加一个以开始使用。',
   'categories.untitled': '未命名分类',
   'categories.add': '添加分类',
@@ -527,8 +490,7 @@ export const zhCN: EnDictionary = {
   'categories.fallbackTitle': '当邮件不匹配任何分类时',
   'categories.fallbackDescription': '用于不符合以上任何分类的来信的回退操作。',
   'categories.allowNone': '允许“无分类”',
-  'categories.allowNoneHint':
-    '默认开启。如果关闭，AI 必须从你的分类中选择一个，不能将邮件留作未分类。',
+  'categories.allowNoneHint': '默认开启。如果关闭，AI 必须从你的分类中选择一个，不能将邮件留作未分类。',
   'categories.actionLabel': '操作',
   'categories.actionNone': '不做任何操作',
   'categories.actionNoneHint': '在收件箱中保持邮件原样。',
@@ -552,8 +514,6 @@ export const zhCN: EnDictionary = {
   'categories.countUnreadHint': '只统计你尚未读过的邮件。',
   'categories.countTotal': '全部邮件',
   'categories.countTotalHint': '统计该分类中所有未归档的邮件。',
-
-  // Settings — about -----------------------------------------------------------
   'about.title': '关于',
   'about.descriptionPrefix': 'OpenMail 是一款开源电子邮件客户端，作者是',
   'about.descriptionSuffix': '。基于 MIT 许可证发布。',
@@ -583,12 +543,8 @@ export const zhCN: EnDictionary = {
   'about.openDownloadedUpdate': '显示已下载的更新',
   'about.updateErrorWith': '更新出错：{message}',
   'about.updateError': '更新出错。',
-
-  // Native (main process) -------------------------------------------------------
   'native.exportLogsDialog': '导出 OpenMail 日志',
   'native.logFileFilter': '日志文件',
-
-  // Errors shown to the user over IPC ------------------------------------------
   'errors.secureStorageStoreKey': '操作系统安全存储不可用，无法安全保存 API 密钥。',
   'errors.secureStorageReadKey': '操作系统安全存储不可用，无法读取已保存的 API 密钥。',
   'errors.secureStorageStorePassword': '操作系统安全存储不可用，无法安全保存账户密码。',
@@ -608,33 +564,21 @@ export const zhCN: EnDictionary = {
   'errors.account.noPassword': '账户 {email} 没有已保存的密码。',
   'errors.mail.hostRequired': '请填写 {kind} 服务器地址。',
   'errors.mail.portInvalid': '{kind} 端口必须是 1–65535 之间的数字。',
-  'errors.imap.gmailAuth':
-    'Gmail 拒绝了这些凭据。请确认你使用的是专用密码（不是 Google 账户密码），并且已开启两步验证。',
+  'errors.imap.gmailAuth': 'Gmail 拒绝了这些凭据。请确认你使用的是专用密码（不是 Google 账户密码），并且已开启两步验证。',
   'errors.imap.icloudAuth': 'iCloud 拒绝了这些凭据。请确认你使用的是专用密码，并且已开启双重认证。',
-  'errors.imap.outlookAuth':
-    'Microsoft 拒绝了这些凭据。请使用应用密码——如果应用密码也被拒绝，该账户需要 OAuth 登录，OpenMail 暂不支持。',
-  'errors.imap.yahooAuth':
-    'Yahoo 拒绝了这些凭据。请在账户安全中生成应用密码并使用它，而不是日常密码。',
+  'errors.imap.outlookAuth': 'Microsoft 拒绝了这些凭据。请使用应用密码——如果应用密码也被拒绝，该账户需要 OAuth 登录，OpenMail 暂不支持。',
+  'errors.imap.yahooAuth': 'Yahoo 拒绝了这些凭据。请在账户安全中生成应用密码并使用它，而不是日常密码。',
   'errors.imap.fastmailAuth': 'Fastmail 拒绝了这些凭据。请在设置 → 隐私与安全中创建应用密码。',
-  'errors.imap.zohoAuth':
-    'Zoho 拒绝了这些凭据。请确认已为邮箱开启 IMAP；开启两步验证时需使用应用专用密码。',
-  'errors.imap.yandexAuth':
-    'Yandex 拒绝了这些凭据。请在邮箱设置中开启 IMAP，并使用 Yandex ID → 安全中的应用密码。',
-  'errors.imap.protonAuth':
-    'Proton Bridge 拒绝了这些凭据。请启动 Proton Mail Bridge，使用它给出的主机、端口和密码，并保持桥接运行。',
-  'errors.imap.qqAuth':
-    'QQ 邮箱拒绝了这些凭据。请在设置 → 账户中开启 IMAP/SMTP，并使用授权码代替 QQ 登录密码。',
-  'errors.imap.exmailAuth':
-    '腾讯企业邮箱拒绝了这些凭据。管理员需在管理端为邮箱开启 IMAP/SMTP；密码为管理端设置的密码。',
-  'errors.imap.neteaseAuth':
-    '163/126 邮箱拒绝了这些凭据。请在设置 → POP3/IMAP/SMTP 中开启 IMAP/SMTP，并使用授权码而不是日常密码。',
-  'errors.imap.aliyunAuth':
-    '阿里邮箱拒绝了这些凭据。请在邮箱设置中开启 IMAP/SMTP；设置了安全密码时需使用安全密码。',
-  'errors.imap.sinaAuth':
-    '新浪邮箱拒绝了这些凭据。请在邮箱设置中开启 IMAP/SMTP，并使用页面上显示的授权码。',
+  'errors.imap.zohoAuth': 'Zoho 拒绝了这些凭据。请确认已为邮箱开启 IMAP；开启两步验证时需使用应用专用密码。',
+  'errors.imap.yandexAuth': 'Yandex 拒绝了这些凭据。请在邮箱设置中开启 IMAP，并使用 Yandex ID → 安全中的应用密码。',
+  'errors.imap.protonAuth': 'Proton Bridge 拒绝了这些凭据。请启动 Proton Mail Bridge，使用它给出的主机、端口和密码，并保持桥接运行。',
+  'errors.imap.qqAuth': 'QQ 邮箱拒绝了这些凭据。请在设置 → 账户中开启 IMAP/SMTP，并使用授权码代替 QQ 登录密码。',
+  'errors.imap.exmailAuth': '腾讯企业邮箱拒绝了这些凭据。管理员需在管理端为邮箱开启 IMAP/SMTP；密码为管理端设置的密码。',
+  'errors.imap.neteaseAuth': '163/126 邮箱拒绝了这些凭据。请在设置 → POP3/IMAP/SMTP 中开启 IMAP/SMTP，并使用授权码而不是日常密码。',
+  'errors.imap.aliyunAuth': '阿里邮箱拒绝了这些凭据。请在邮箱设置中开启 IMAP/SMTP；设置了安全密码时需使用安全密码。',
+  'errors.imap.sinaAuth': '新浪邮箱拒绝了这些凭据。请在邮箱设置中开启 IMAP/SMTP，并使用页面上显示的授权码。',
   'errors.imap.authFailed': '认证失败：{message}',
-  'errors.imap.tlsFailed':
-    'TLS 握手失败：{message}。请检查加密方式——SSL/TLS 与 STARTTLS 不能互换。',
+  'errors.imap.tlsFailed': 'TLS 握手失败：{message}。请检查加密方式——SSL/TLS 与 STARTTLS 不能互换。',
   'errors.imap.resolveHost': '无法解析主机：{message}',
   'errors.imap.unreachable': '无法连接到 IMAP 服务器：{message}',
   'errors.smtp.authFailed': '发件服务器拒绝了这些凭据：{message}',
@@ -653,6 +597,74 @@ export const zhCN: EnDictionary = {
   'errors.deviceSync.wrongPassphrase': '同步口令与已有快照不一致。',
   'errors.deviceSync.secureStorage': '系统安全存储不可用，无法保存凭据。',
   'errors.deviceSync.unsupportedTransport': '暂不支持该同步方式。',
-  'errors.deviceSync.passphraseMismatch':
-    '无法解密另一台设备的加密快照。同步口令必须与那台设备使用的口令一致。'
+  'errors.deviceSync.passphraseMismatch': '无法解密另一台设备的加密快照。同步口令必须与那台设备使用的口令一致。',
+  'nav.newWindow': '新建窗口',
+  'accounts.credentials': '登录信息',
+  'accounts.displayName': '账户名称',
+  'accounts.learnMore': '了解更多',
+  'accounts.testOk': '连接成功 — 收件箱共 {count} 封邮件。',
+  'ai.protocolFamily': '所属家族',
+  'ai.familyOpenAI': 'OpenAI 兼容',
+  'ai.familyAnthropic': 'Anthropic 兼容',
+  'ai.fetchModels': '获取模型',
+  'ai.modelFetchEmpty': '接口没有返回任何模型。',
+  'ai.pickModelTitle': '选择模型',
+  'common.use': '使用',
+  'ai.usagePrompt': '输入令牌',
+  'ai.usageCompletion': '输出令牌',
+  'ai.usageTotal': '共 {tokens} 个令牌',
+  'ai.usageSplit': '输入 {prompt}% · 输出 {completion}%',
+  'ai.featureLabel': '功能',
+  'sync.lastSyncLabel': '上次同步',
+  'sync.fetchNowButton': '立即同步',
+  'categories.promptField': '哪些邮件归入此分类',
+  'categories.colorField': '颜色（十六进制）',
+  'accounts.testConnection': '测试连接',
+  'inbox.categoryLabelValue': '分类：{name}',
+  'mail.menu': '邮件',
+  'mail.aiMenu': 'AI',
+  'inbox.noSelection': '未选择邮件',
+  'compose.message': '正文',
+  'compose.draftReply': 'AI 草稿',
+  'compose.sendHint': '⌘↩ 发送',
+  'inbox.noContent': '这封邮件没有可读内容。',
+  'common.search': '搜索',
+  'common.searchHint': '搜索主题、发件人或摘要。',
+  'inbox.messageCount': {
+    one: '{count}封邮件',
+    other: '{count}封邮件'
+  },
+  'nav.smartMailboxes': '智能邮箱',
+  'inbox.moreActions': '更多操作',
+  'ai.protocolHintEndpoint':
+    '协议按接口路径区分，与厂商无关：Chat Completions（chat/completions）与 Responses（responses）走 OpenAI 的线路格式，Messages（messages）走 Anthropic 格式。任何实现了其中一种的网关都可接入。',
+  'ai.usageCallsLabel': '调用次数',
+  'nav.unread': '未读',
+  'nav.flagged': '红旗邮件',
+  'nav.drafts': '草稿箱',
+  'nav.sent': '已发送',
+  'nav.allUnread': '所有未读',
+  'nav.allFlagged': '所有红旗',
+  'nav.allDrafts': '所有草稿',
+  'nav.allSent': '所有已发送',
+  'inbox.titleUnread': '{account} · 未读',
+  'inbox.titleFlagged': '{account} · 红旗',
+  'inbox.titleDrafts': '{account} · 草稿箱',
+  'inbox.titleSent': '{account} · 已发送',
+  'inbox.emptyFlagged': '没有红旗邮件。',
+  'inbox.emptyDrafts': '没有草稿。',
+  'inbox.emptySent': '没有已发送邮件。',
+  'inbox.unknownRecipient': '无收件人',
+  'inbox.draftBadge': '草稿',
+  'inbox.flag': '标红旗',
+  'inbox.unflag': '取消红旗',
+  'inbox.flagged': '红旗邮件',
+  'inbox.verification': '验证码',
+  'inbox.titleVerification': '验证码',
+  'inbox.emptyVerification': '没有验证码邮件。',
+  'accounts.analyzeOnAdd': '立即用 AI 分析已有邮件',
+  'accounts.analyzeOnAddHint': '默认关闭。大量邮件会在后台分批分析。',
+  'accounts.analyzeOnAddUnavailable': '请先在设置中配置 AI。',
+  'inbox.copyCode': '复制验证码',
+  'inbox.codeCopied': '验证码已复制'
 }

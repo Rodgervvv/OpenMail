@@ -1,6 +1,14 @@
-import type { Account } from '@shared/settings'
+import { type Account, isMailView } from '@shared/settings'
 import { useEffect, useRef, useState } from 'react'
-import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import {
+  HashRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams
+} from 'react-router-dom'
 
 import { ComposeDialog } from '@/components/compose-dialog'
 import { MainLayout } from '@/components/main-layout'
@@ -29,7 +37,12 @@ function GlobalShortcuts({ onNewMail }: { onNewMail: () => void }): null {
     let cancelled = false
     window.api.settings.get().then((s) => {
       if (cancelled) return
-      const paths = ['/important', '/needs-reply', ...s.categories.map((c) => `/category/${c.id}`)]
+      const paths = [
+        '/important',
+        '/needs-reply',
+        '/verification',
+        ...s.categories.map((c) => `/category/${c.id}`)
+      ]
       if (s.allowUncategorized) paths.push('/others')
       targetsRef.current = paths
     })
@@ -55,7 +68,7 @@ function GlobalShortcuts({ onNewMail }: { onNewMail: () => void }): null {
       if (!event.shiftKey && /^[0-9]$/.test(event.key)) {
         if (event.key === '0') {
           event.preventDefault()
-          navigate('/')
+          navigate('/mail/inbox')
           return
         }
         const index = Number(event.key) - 1
@@ -105,6 +118,12 @@ function NewMailDialog({
   )
 }
 
+function MailPage({ accountScoped = false }: { accountScoped?: boolean }): React.JSX.Element {
+  const { folder } = useParams<{ folder?: string }>()
+  if (!isMailView(folder)) return <Navigate to="/mail/inbox" replace />
+  return <InboxPage mailScoped accountScoped={accountScoped} mailView={folder} />
+}
+
 function AppShell(): React.JSX.Element {
   const [newMailOpen, setNewMailOpen] = useState(false)
   const { t } = useI18n()
@@ -124,18 +143,18 @@ function AppShell(): React.JSX.Element {
           <Route path="about" element={<SettingsAboutPage />} />
         </Route>
         <Route element={<MainLayout />}>
-          <Route path="/" element={<InboxPage />} />
-          <Route path="/inbox/:accountId" element={<InboxPage accountScoped />} />
+          <Route path="/" element={<Navigate to="/mail/inbox" replace />} />
+          <Route path="/mail/:folder" element={<MailPage />} />
+          <Route path="/mail/:accountId/:folder" element={<MailPage accountScoped />} />
           <Route path="/important" element={<InboxPage importantScoped />} />
           <Route path="/needs-reply" element={<InboxPage needsReplyScoped />} />
+          <Route path="/verification" element={<InboxPage verificationScoped />} />
           <Route path="/others" element={<InboxPage otherScoped />} />
-          <Route path="/completed" element={<InboxPage completedScoped />} />
-          <Route
-            path="/completed/:accountId"
-            element={<InboxPage completedScoped accountScoped />}
-          />
-          <Route path="/archive" element={<InboxPage archiveScoped />} />
-          <Route path="/archive/:accountId" element={<InboxPage archiveScoped accountScoped />} />
+          <Route path="/completed" element={<Navigate to="/mail/inbox" replace />} />
+          <Route path="/completed/:accountId" element={<Navigate to="/mail/inbox" replace />} />
+          <Route path="/archive" element={<Navigate to="/mail/inbox" replace />} />
+          <Route path="/archive/:accountId" element={<Navigate to="/mail/inbox" replace />} />
+          <Route path="/inbox/:accountId" element={<Navigate to="/mail/inbox" replace />} />
           <Route path="/category/:id" element={<InboxPage categoryScoped />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
