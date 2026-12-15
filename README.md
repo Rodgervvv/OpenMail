@@ -1,6 +1,8 @@
+<div id="openmail"></div>
+
 <div align="right">
 
-<strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+<strong>English</strong> · <a href="docs/readme/README.zh-CN.md">简体中文</a>
 
 </div>
 
@@ -28,8 +30,8 @@ cache on your computer.</p>
 
 <div align="center">
 
-<img src="docs/assets/readme/hero-en.png" width="860" alt="OpenMail interface preview with sample mail">
-<p><sub>Interface preview with sample mail. Nothing shown here is from a real account.</sub></p>
+<img src="docs/assets/readme/hero-en.png" width="860" alt="OpenMail light-theme interface captured from the desktop app with sample mail">
+<p><sub>Actual desktop interface in light mode, captured with sample mail. Nothing shown here is from a real account.</sub></p>
 
 </div>
 
@@ -128,15 +130,38 @@ the release you download.
   bodies, account passwords and AI keys are not part of the sync payload.
 - Remote images can make network requests when you allow them to load.
 
-Read the [security policy](SECURITY.md) for the reporting process and the full
-data-flow summary. This README does not claim a zero-network or zero-telemetry
+### Security
+
+Only the latest shipping Electron release for macOS and Windows receives
+security fixes. This README does not claim a zero-network or zero-telemetry
 build.
+
+**Please do not open a public issue for a security problem.** Report it privately
+through GitHub's
+[Security Advisories](https://github.com/Rodgervvv/OpenMail/security/advisories/new)
+form, or by email to the maintainer address in
+[`apps/desktop/package.json`](apps/desktop/package.json) if that form is
+unavailable. Include the app version and OS, the impact, and reproduction steps
+or a proof of concept. You can expect an acknowledgement within a few days and
+an assessment with a fix timeline after that. Please allow a reasonable window
+to ship a fix before public disclosure.
+
+Reports that matter most include credential or API-key exposure, IMAP/SMTP
+handling bugs that leak messages or allow injection, arbitrary code execution
+through crafted message content, and update-channel weaknesses. Issues that
+require an already-compromised machine are out of scope.
 
 ## Build and contribute
 
-OpenMail uses Node.js 20.19+ on the 20.x line, or Node.js 22.12+. Local macOS builds
-and the Contacts add-on need Xcode Command Line Tools. The root `package.json`
-delegates to the two apps; there is no root install step.
+OpenMail uses Node.js 20.19+ on the 20.x line, or Node.js 22.12+. Local macOS
+builds and the Contacts add-on need Xcode Command Line Tools. The root
+`package.json` delegates to the two apps; there is no root install step.
+
+Open an issue before changes larger than a typo or a one-file fix. Keep one
+logical change per pull request and describe the change, reason and verification.
+Never include credentials, `.signing/` contents, private mail content or debug
+leftovers. By contributing, you agree to release your changes under the MIT
+license.
 
 **Desktop development**
 
@@ -145,24 +170,55 @@ npm --prefix apps/desktop ci
 npm run dev
 ```
 
-**Common checks**
+Desktop `postinstall` rebuilds native dependencies for Electron. Follow Biome
+for TypeScript and JavaScript; do not add ESLint or Prettier. Use IMAP with
+app-specific passwords, never OAuth. AI provider, model and key are user
+settings, and stored credentials must use Electron `safeStorage`.
+
+**Full checks**
 
 ```bash
 npm run contracts:check
 npm --prefix apps/desktop run lint
 npm run typecheck
+npm --prefix apps/desktop run check:sync
+npm --prefix apps/desktop run check:device-sync
+npm --prefix apps/desktop run check:mail-protocol
+npm --prefix apps/desktop run check:mail-ai
+npm --prefix apps/desktop run check:updater
+npm --prefix apps/desktop run check:release
+npm run build
 ```
 
-The full setup, test, packaging and release runbook lives in
-[CONTRIBUTING.md](CONTRIBUTING.md#setup-and-checks). `npm run dist` builds local
-installers; it does not publish a release.
+On macOS with a full Electron dependency install,
+`npm --prefix apps/desktop run agent:smoke` verifies an isolated profile, SQLite,
+the preload bridge and shutdown. The desktop app is not exercised by the regular
+CI job, and installers need separate platform testing.
+
+The root layout is not an npm workspace. Install each app from its own lockfile.
+Shared UI strings live in
+[`packages/contracts/i18n/messages.json`](packages/contracts/i18n/messages.json),
+provider presets in [`packages/contracts/providers.json`](packages/contracts/providers.json),
+and the device-sync format in
+[`packages/contracts/sync/omsync1.md`](packages/contracts/sync/omsync1.md).
+After editing a contract, run `npm run contracts:generate` and
+`npm run contracts:check`; commit the regenerated Electron files with the source
+change. Keep the `OMSYNC1` version-1 envelope byte-compatible.
+
+`npm run dist` builds local macOS and Windows artifacts; it does not publish or
+inspect them. `dist:mac` and `dist:win` select one platform. Packaging changes
+should be checked with the release artifacts on their target systems.
 
 **Website**
 
 ```bash
 npm --prefix apps/site ci
 npm run site:dev
+GITHUB_PAGES=true NEXT_TELEMETRY_DISABLED=1 npm run site:build
 ```
+
+The Pages build exports static files to `apps/site/out` and prefixes asset URLs
+with `/OpenMail/`.
 
 **Repository map**
 
@@ -174,13 +230,19 @@ npm run site:dev
 
 ## Community
 
-- [Contributing](CONTRIBUTING.md) — setup, checks, packaging and releases.
 - [Issues](https://github.com/Rodgervvv/OpenMail/issues) — bug reports and focused
   feature requests.
 - [Discussions](https://github.com/Rodgervvv/OpenMail/discussions) — questions
   and open-ended ideas.
-- [Security policy](SECURITY.md) — private vulnerability reporting.
-- [Code of conduct](CODE_OF_CONDUCT.md) — how we work together.
+
+Participants are expected to treat each other with respect regardless of
+experience, background, identity or language. Critique code and ideas rather
+than people, keep discussion on topic, and do not publish anyone's private
+information or credentials. Harassment, personal attacks and sustained
+disruption are not acceptable. Maintainers may edit or remove comments, close
+threads and block accounts; reports can go to the maintainer address in
+[`apps/desktop/package.json`](apps/desktop/package.json) or through GitHub's
+private reporting tools.
 
 If OpenMail helps, a star makes it easier for others to find it.
 

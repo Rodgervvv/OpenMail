@@ -1,0 +1,5 @@
+export { validateAndAddAccount } from '../src/main/account-add'
+export { normalizeImapError } from '../src/main/imap-errors'
+export { imapTransport, normalizeServer, smtpTransport } from '../src/main/mail-server'
+export { normalizeSmtpError } from '../src/main/smtp-error'
+export { computeReconnectDelay } from '../src/main/sync-scheduler'

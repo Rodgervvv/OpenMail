@@ -107,6 +107,34 @@ export const en = {
   'inbox.summarizeThread': 'Summarize conversation',
   'inbox.summarizingThread': 'Summarizing conversation…',
   'inbox.threadSummaryTitle': 'Conversation summary · {count} messages',
+  'inbox.senderGrouping': 'Group by sender',
+  'inbox.senderGroupingShort': 'Group',
+  'inbox.senderGroupingOn': 'Grouped by sender',
+  'inbox.senderGroupingOff': 'Show individually',
+  'inbox.senderGroupingToggle': 'Switch sender grouping for {email}',
+  'inbox.senderGroupingGlobal': 'Switch sender grouping for this list',
+  'inbox.senderGroupingSenderCount': {
+    one: '{count} sender',
+    other: '{count} senders'
+  },
+  'inbox.senderGroupingMessageCount': {
+    one: '{count} message',
+    other: '{count} messages'
+  },
+  'inbox.senderGroupingSummary': 'Grouping {messages}; {senders}',
+  'inbox.senderGroupingFlatSummary': 'Showing {messages} individually',
+  'inbox.senderGroupingBack': 'Back to inbox',
+  'inbox.senderGroupingUnreadCount': '{count} unread',
+  'inbox.senderGroupingAllMessages': 'All messages from this sender',
+  'inbox.senderGroupingRead': 'Read',
+  'inbox.senderGroupingBackHint': 'Return to the sender list',
+  'inbox.senderGroupingEnter': 'View all',
+  'inbox.senderGroupingRestore': 'Group sender',
+  'inbox.senderGroupingMemberCount': {
+    one: '{sender} · {count} message',
+    other: '{sender} · {count} messages'
+  },
+  'inbox.senderGroupingLatest': 'Latest {date}',
   'compose.titleNew': 'New Message',
   'compose.titleReply': 'Reply',
   'compose.titleReplyAll': 'Reply All',
@@ -311,6 +339,11 @@ export const en = {
   'ai.title': 'AI API',
   'ai.description':
     'OpenMail talks to any AI endpoint you point it at — a hosted API, a gateway, or a model running on your own machine. Save only works after a real test call succeeds.',
+  'ai.masterTitle': 'AI features',
+  'ai.masterSwitch': 'Enable or disable all AI features',
+  'ai.masterOnHint': 'Configure your model below and choose which features are available.',
+  'ai.masterOffHint':
+    'While off, settings below are locked and AI features are unavailable; saved configuration and existing results are kept.',
   'ai.protocol': 'API protocol',
   'ai.protocolHint':
     'Use OpenAI-compatible for OpenAI, DeepSeek, Moonshot, OpenRouter, Groq, Ollama, LM Studio and most gateways. Anthropic and Gemini keep their native protocols.',
@@ -586,6 +619,7 @@ export const en = {
   'about.viewOnGitHub': 'View on GitHub',
   'about.version': 'Version',
   'about.checkAgain': 'Check again',
+  'about.installOnQuit': 'Install on quit',
   'about.checkForUpdates': 'Check for updates',
   'about.troubleshooting': 'Troubleshooting',
   'about.troubleshootingDescription':
@@ -604,9 +638,9 @@ export const en = {
     'Version {version} downloaded — it will install when you quit OpenMail.',
   'about.updateDownloaded': 'Update downloaded — it will install when you quit OpenMail.',
   'about.updateDownloadedManualVersion':
-    'Version {version} downloaded. This build is not code-signed, so macOS cannot install it automatically — replace OpenMail.app with the downloaded copy by hand (see the update file opened in Finder).',
+    'Version {version} downloaded. This build lacks a Developer ID signature, so macOS cannot install it automatically — replace OpenMail.app with the downloaded copy by hand (see the update file opened in Finder).',
   'about.updateDownloadedManual':
-    'Update downloaded. This build is not code-signed, so macOS cannot install it automatically — replace OpenMail.app with the downloaded copy by hand (see the update file opened in Finder).',
+    'Update downloaded. This build lacks a Developer ID signature, so macOS cannot install it automatically — replace OpenMail.app with the downloaded copy by hand (see the update file opened in Finder).',
   'about.openDownloadedUpdate': 'Show downloaded update',
   'about.updateErrorWith': 'Update error: {message}',
   'about.updateError': 'Update error.',
@@ -622,6 +656,8 @@ export const en = {
   'errors.secureStorageStoreCloud':
     'OS secure storage is not available; cannot store the cloud token safely.',
   'errors.ai.notConfigured': 'Set up your AI API endpoint in Settings first.',
+  'errors.ai.masterDisabled':
+    'AI features are turned off. Turn on the AI master switch in Settings → AI first.',
   'errors.ai.noApiKey': 'This AI endpoint needs an API key — add one in Settings.',
   'errors.ai.draftDisabled': 'AI reply drafting is turned off in Settings → AI → AI features.',
   'errors.ai.digestDisabled': 'AI digests are turned off in Settings → AI → AI features.',
@@ -756,7 +792,7 @@ export const en = {
   'accounts.analyzeOnAdd': 'Analyze existing mail with AI',
   'accounts.analyzeOnAddHint':
     'Off by default. Large imports are analyzed gradually in the background.',
-  'accounts.analyzeOnAddUnavailable': 'Set up AI in Settings first.',
+  'accounts.analyzeOnAddUnavailable': 'Turn on AI and configure an endpoint in Settings first.',
   'inbox.copyCode': 'Copy verification code',
   'inbox.codeCopied': 'Verification code copied'
 }

@@ -13,13 +13,13 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "OpenMail — AI-powered inbox for macOS",
+  title: "OpenMail — AI-powered IMAP inbox for macOS and Windows",
   description:
     "A desktop email client that connects to any IMAP account and uses AI to categorize every message. Open source, privacy-first, no Gmail API required.",
   openGraph: {
     title: "OpenMail",
     description:
-      "AI-powered IMAP email client for macOS. Open source, MIT licensed.",
+      "AI-powered IMAP email client for macOS and Windows. Open source, MIT licensed.",
     type: "website",
   },
 };

@@ -9,7 +9,7 @@ import {
   type AiApiProtocol,
   aiConfigRequiresKey
 } from '../shared/settings'
-import { getAiApiConfig, getApiKey, recordAiUsage } from './settings-store'
+import { assertAiEnabled, getAiApiConfig, getApiKey, recordAiUsage } from './settings-store'
 
 /**
  * Authentication quirks per protocol. `authMode` is meaningful only for
@@ -128,6 +128,7 @@ export function buildAiModel(
  * callers don't have to repeat that check.
  */
 export async function getConfiguredAiClient(): Promise<ResolvedAiClient> {
+  await assertAiEnabled()
   const config = await getAiApiConfig()
   if (!config?.model) throw i18nError('errors.ai.notConfigured')
   const apiKey = await getApiKey()

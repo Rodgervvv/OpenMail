@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Generates the desktop and Apple copies of the shared contracts.
+ * Generates the Electron client's strings and provider presets.
  *
  *   node packages/contracts/tools/generate.mjs           # write files
  *   node packages/contracts/tools/generate.mjs --check   # fail if stale
  *
  * The sources are packages/contracts/i18n/messages.json and
- * packages/contracts/providers.json. Generated files are committed so both
- * apps build without running this script; CI runs --check to catch drift.
+ * packages/contracts/providers.json. Committed outputs let the client build
+ * without running this script. CI runs --check to catch drift.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -177,15 +177,6 @@ function tsString(value) {
     .replace(/\t/g, '\\t')}'`
 }
 
-function swiftString(value) {
-  return `"${value
-    .replace(/\\/g, '\\\\')
-    .replace(/"/g, '\\"')
-    .replace(/\n/g, '\\n')
-    .replace(/\r/g, '\\r')
-    .replace(/\t/g, '\\t')}"`
-}
-
 function tsEntry(key, value, indent = '  ', comma = true) {
   const suffix = comma ? ',' : ''
   if (typeof value === 'string') {
@@ -220,33 +211,6 @@ function renderDesktopI18n(messages, language) {
     return `${header}\nexport const en = {\n${body}\n}\n\nexport type EnDictionary = typeof en\n`
   }
   return `${header}\nimport type { EnDictionary } from './en'\n\nexport const zhCN: EnDictionary = {\n${body}\n}\n`
-}
-
-function renderAppleStrings(messages, language) {
-  const flattened = []
-  for (const [key, entry] of Object.entries(messages)) {
-    const value = entry[language]
-    if (typeof value === 'string') {
-      flattened.push([key, value])
-    } else {
-      flattened.push([key, value.one])
-      flattened.push([`${key}|other`, value.other])
-    }
-  }
-  const body = flattened
-    .map(([key, value], index) => {
-      const suffix = index < flattened.length - 1 ? ',' : ''
-      return `  ${swiftString(key)}: ${swiftString(value)}${suffix}`
-    })
-    .join('\n')
-  const name = language === 'en' ? 'enStrings' : 'zhCNStrings'
-  return `// Generated from packages/contracts/i18n/messages.json by
-// packages/contracts/tools/generate.mjs. Do not edit by hand.
-
-public let ${name}: [String: String] = [
-${body}
-]
-`
 }
 
 function tsEndpoint(endpoint) {
@@ -320,78 +284,13 @@ ${presets}
 `
 }
 
-function appleEncryption(value) {
-  return value === 'none' ? 'plain' : value
-}
-
-function appleGroup(value) {
-  return value === null ? 'nil' : `.${value}`
-}
-
-function renderAppleProviders(providers) {
-  const supported = providers.presets.filter(
-    (preset) =>
-      preset.id === 'custom' ||
-      (preset.imap !== null &&
-        preset.smtp !== null &&
-        preset.imap.encryption !== 'starttls' &&
-        preset.smtp.encryption !== 'starttls')
-  )
-  const blocks = supported.map((preset) => {
-    const imap =
-      preset.imap === null
-        ? '.init(host: "", port: 993, encryption: .ssl)'
-        : `.init(host: ${swiftString(preset.imap.host)}, port: ${preset.imap.port}, encryption: .${appleEncryption(preset.imap.encryption)})`
-    const smtp =
-      preset.smtp === null
-        ? '.init(host: "", port: 465, encryption: .ssl)'
-        : `.init(host: ${swiftString(preset.smtp.host)}, port: ${preset.smtp.port}, encryption: .${appleEncryption(preset.smtp.encryption)})`
-    const lines = [
-      '        .init(',
-      `            id: ${swiftString(preset.id)},`,
-      `            nameKey: ${swiftString(preset.labelKey)},`,
-      `            group: ${appleGroup(preset.group)},`,
-      `            domains: [${preset.domains.map(swiftString).join(', ')}],`,
-      `            imap: ${imap},`,
-      `            smtp: ${smtp}${preset.helpKey || preset.helpUrl ? ',' : ''}`
-    ]
-    if (preset.helpKey) {
-      lines.push(
-        `            helpKey: ${swiftString(preset.helpKey)}${preset.helpUrl ? ',' : ''}`
-      )
-    }
-    if (preset.helpUrl) lines.push(`            helpURL: ${swiftString(preset.helpUrl)}`)
-    lines.push('        )')
-    return lines.join('\n')
-  })
-  return `// Generated from packages/contracts/providers.json by
-// packages/contracts/tools/generate.mjs. Do not edit by hand.
-//
-// Presets whose IMAP or SMTP endpoint needs STARTTLS are omitted: this
-// client speaks implicit TLS only. Add templates for those providers to the
-// desktop line instead, or extend the Apple transport first.
-
-public extension ProviderPreset {
-    static let all: [ProviderPreset] = [
-${blocks.join(',\n')}
-    ]
-}
-`
-}
-
 function build() {
   const messages = validateMessages(readJson(join(CONTRACTS, 'i18n/messages.json')))
   const providers = validateProviders(readJson(join(CONTRACTS, 'providers.json')), messages)
   return [
     ['apps/desktop/src/shared/i18n/en.ts', renderDesktopI18n(messages, 'en')],
     ['apps/desktop/src/shared/i18n/zh-CN.ts', renderDesktopI18n(messages, 'zh-CN')],
-    ['apps/desktop/src/shared/providers.generated.ts', renderDesktopProviders(providers)],
-    ['apps/apple/Sources/OpenMailApple/I18n/EnStrings.swift', renderAppleStrings(messages, 'en')],
-    ['apps/apple/Sources/OpenMailApple/I18n/ZhStrings.swift', renderAppleStrings(messages, 'zh-CN')],
-    [
-      'apps/apple/Sources/OpenMailApple/Model/ProviderPresets.generated.swift',
-      renderAppleProviders(providers)
-    ]
+    ['apps/desktop/src/shared/providers.generated.ts', renderDesktopProviders(providers)]
   ]
 }
 

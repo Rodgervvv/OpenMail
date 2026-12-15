@@ -9,6 +9,7 @@ import {
   AI_API_PROTOCOLS,
   AI_AUTH_MODE_DEFAULT,
   AI_AUTH_MODES,
+  AI_ENABLED_DEFAULT,
   AI_FEATURES_DEFAULT,
   AI_REPLY_PREFERENCES_DEFAULT,
   type AiApiConfig,
@@ -35,6 +36,9 @@ import {
   POLL_DEFAULT_MINUTES,
   POLL_MAX_MINUTES,
   POLL_MIN_MINUTES,
+  resolveAiEnabled,
+  SENDER_GROUPING_DEFAULT,
+  type SenderGroupingConfig,
   SUMMARY_LANGUAGE_DEFAULT,
   SUMMARY_LANGUAGES,
   type SummaryLanguage,
@@ -144,6 +148,8 @@ type LegacyCloudFields = {
 }
 
 type PersistedSettings = {
+  /** Device-local master switch for all AI configuration and model calls. */
+  aiEnabled: boolean
   /** Null until the user saves an endpoint through Settings. */
   aiApi: AiApiConfig | null
   /** Encrypted API key, base64-encoded. Null for keyless local endpoints. */
@@ -165,6 +171,7 @@ type PersistedSettings = {
   syncMeta: SyncMeta
   aiReplyPreferences: AiReplyPreferences
   aiFeatures: AiFeatureToggles
+  senderGrouping: SenderGroupingConfig
 }
 
 /** Lifetime AI usage counters, persisted under `aiUsage`. */
@@ -378,6 +385,7 @@ function resolveDeviceSync(
  */
 function makeInitialSettings(): PersistedSettings {
   return {
+    aiEnabled: AI_ENABLED_DEFAULT,
     aiApi: null,
     encryptedApiKey: null,
     syncFromMs: Date.now(),
@@ -395,7 +403,11 @@ function makeInitialSettings(): PersistedSettings {
     deviceSync: emptyDeviceSync(),
     syncMeta: emptySyncMeta(),
     aiReplyPreferences: { ...AI_REPLY_PREFERENCES_DEFAULT },
-    aiFeatures: { ...AI_FEATURES_DEFAULT }
+    aiFeatures: { ...AI_FEATURES_DEFAULT },
+    senderGrouping: {
+      enabled: SENDER_GROUPING_DEFAULT.enabled,
+      disabledSenders: [...SENDER_GROUPING_DEFAULT.disabledSenders]
+    }
   }
 }
 
@@ -410,6 +422,40 @@ function sanitizeAiFeatures(value: unknown): AiFeatureToggles {
     digest: pick(raw.digest, AI_FEATURES_DEFAULT.digest),
     threadSummary: pick(raw.threadSummary, AI_FEATURES_DEFAULT.threadSummary),
     rewrite: pick(raw.rewrite, AI_FEATURES_DEFAULT.rewrite)
+  }
+}
+
+/**
+ * Addresses are the grouping key, so normalize them in one place. Keeping
+ * malformed/empty values out of the list prevents an accidental "unknown
+ * sender" bucket from being disabled as one address.
+ */
+function normalizeSenderAddress(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const address = value.trim().toLowerCase()
+  if (!address || address.length > 320) return null
+  if (!address.includes('@')) return null
+  return address
+}
+
+function sanitizeSenderGrouping(value: unknown): SenderGroupingConfig {
+  if (!value || typeof value !== 'object') {
+    return {
+      enabled: SENDER_GROUPING_DEFAULT.enabled,
+      disabledSenders: [...SENDER_GROUPING_DEFAULT.disabledSenders]
+    }
+  }
+  const raw = value as Partial<SenderGroupingConfig>
+  const disabledSenders = new Set<string>()
+  if (Array.isArray(raw.disabledSenders)) {
+    for (const entry of raw.disabledSenders.slice(0, 5000)) {
+      const normalized = normalizeSenderAddress(entry)
+      if (normalized) disabledSenders.add(normalized)
+    }
+  }
+  return {
+    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : SENDER_GROUPING_DEFAULT.enabled,
+    disabledSenders: [...disabledSenders]
   }
 }
 
@@ -642,8 +688,10 @@ async function read(): Promise<PersistedSettings> {
       typeof parsed.encryptedApiKey === 'string' && parsed.encryptedApiKey.length > 0
         ? parsed.encryptedApiKey
         : null
+    const aiApi = sanitizeAiApi(parsed.aiApi) ?? legacy.aiApi
     return {
-      aiApi: sanitizeAiApi(parsed.aiApi) ?? legacy.aiApi,
+      aiEnabled: resolveAiEnabled(parsed.aiEnabled, aiApi),
+      aiApi,
       encryptedApiKey: storedKey ?? legacy.encryptedApiKey,
       syncFromMs: sanitizeSyncFromMs(parsed.syncFromMs),
       pollIntervalMinutes: clampPollInterval(parsed.pollIntervalMinutes ?? POLL_DEFAULT_MINUTES),
@@ -664,7 +712,8 @@ async function read(): Promise<PersistedSettings> {
       deviceSync: resolveDeviceSync(parsed),
       syncMeta: sanitizeSyncMeta(parsed.syncMeta),
       aiReplyPreferences: sanitizeAiReplyPreferences(parsed.aiReplyPreferences),
-      aiFeatures: sanitizeAiFeatures(parsed.aiFeatures)
+      aiFeatures: sanitizeAiFeatures(parsed.aiFeatures),
+      senderGrouping: sanitizeSenderGrouping(parsed.senderGrouping)
     }
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return makeInitialSettings()
@@ -700,6 +749,7 @@ export async function initSettings(): Promise<void> {
 
 function toUi(settings: PersistedSettings): UiSettings {
   return {
+    aiEnabled: settings.aiEnabled,
     aiApi: settings.aiApi,
     hasKey: Boolean(settings.encryptedApiKey),
     syncFromMs: settings.syncFromMs,
@@ -716,7 +766,8 @@ function toUi(settings: PersistedSettings): UiSettings {
     uiLanguage: settings.uiLanguage,
     deviceSync: toDeviceSyncUi(settings.deviceSync),
     aiReplyPreferences: settings.aiReplyPreferences,
-    aiFeatures: settings.aiFeatures
+    aiFeatures: settings.aiFeatures,
+    senderGrouping: settings.senderGrouping
   }
 }
 
@@ -790,6 +841,21 @@ export async function setAiApi(credentials: AiApiCredentials): Promise<UiSetting
   }
   await write(next)
   return toUi(next)
+}
+
+export async function setAiEnabled(enabled: boolean): Promise<UiSettings> {
+  const current = await read()
+  const next: PersistedSettings = { ...current, aiEnabled: enabled === true }
+  await write(next)
+  return toUi(next)
+}
+
+export async function isAiEnabled(): Promise<boolean> {
+  return (await read()).aiEnabled
+}
+
+export async function assertAiEnabled(): Promise<void> {
+  if (!(await read()).aiEnabled) throw i18nError('errors.ai.masterDisabled')
 }
 
 export async function getAiApiConfig(): Promise<AiApiConfig | null> {
@@ -999,6 +1065,16 @@ export async function setAiFeatures(features: AiFeatureToggles): Promise<UiSetti
   const next: PersistedSettings = {
     ...current,
     aiFeatures: sanitizeAiFeatures(features)
+  }
+  await write(next)
+  return toUi(next)
+}
+
+export async function setSenderGrouping(config: SenderGroupingConfig): Promise<UiSettings> {
+  const current = await read()
+  const next: PersistedSettings = {
+    ...current,
+    senderGrouping: sanitizeSenderGrouping(config)
   }
   await write(next)
   return toUi(next)

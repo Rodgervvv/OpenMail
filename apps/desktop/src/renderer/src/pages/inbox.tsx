@@ -3,27 +3,29 @@ import {
   type AiDigestResult,
   type AiThreadSummary,
   accountDisplayName,
-  aiConfigRequiresKey,
   type Category,
   type CompletedBatch,
+  isAiUsable,
   type MailView,
   type Message,
-  type MessageFolder,
   type MessagesQuery,
   type MessageWithBody,
-  type PendingArchiveBatch
+  type PendingArchiveBatch,
+  SENDER_GROUPING_DEFAULT,
+  type SenderGroupingConfig
 } from '@shared/settings'
 import {
   ArchiveRestoreIcon,
   BookOpenIcon,
   CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   CopyIcon,
   CornerUpLeftIcon,
   CornerUpRightIcon,
   FilterIcon,
   FlagIcon,
   FlameIcon,
-  KeyRoundIcon,
   Loader2Icon,
   MailIcon,
   MailOpenIcon,
@@ -35,7 +37,7 @@ import {
   WandSparklesIcon,
   XIcon
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ComposeDialog, type ComposeMode } from '@/components/compose-dialog'
@@ -51,6 +53,16 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { categoryIconComponent } from '@/lib/category-icon'
 import { type TFunction, useI18n, useT } from '@/lib/i18n'
 import { buildSanitizedEmailDocument } from '@/lib/sanitize-email'
+import {
+  buildSenderGroups,
+  buildSenderItemSequence,
+  type SenderGroup,
+  type SenderListItem,
+  senderAddress,
+  senderAvatarColor,
+  senderInitials,
+  senderStackDepth
+} from '@/lib/sender-grouping'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
@@ -69,7 +81,13 @@ function isEditableTarget(target: EventTarget | null): boolean {
 type MessageAction = 'complete' | 'uncomplete' | 'unarchive'
 type ReaderShortcut = MessageAction | 'primaryAction' | 'replyAll' | 'forward' | 'replyAllWithAi'
 
-type MessageSelection = { accountId: string; folder: MessageFolder; uid: number }
+type MessageSelection = { accountId: string; folder: Message['folder']; uid: number }
+
+type SenderPane = {
+  address: string
+  open: boolean
+  selection: MessageSelection | null
+}
 
 function isSameMessage(
   selection: MessageSelection | null,
@@ -94,9 +112,10 @@ function rowKey(message: Pick<Message, 'accountId' | 'folder' | 'uid'>): string 
 }
 
 function messageElementId(
-  message: Pick<Message, 'accountId' | 'folder' | 'uidValidity' | 'uid'>
+  message: Pick<Message, 'accountId' | 'folder' | 'uidValidity' | 'uid'>,
+  inSenderPane = false
 ): string {
-  return `message-${message.accountId}-${message.folder}-${message.uidValidity}-${message.uid}`
+  return `${inSenderPane ? 'sender-' : ''}message-${message.accountId}-${message.folder}-${message.uidValidity}-${message.uid}`
 }
 
 function formatDate(locale: string, ms: number): string {
@@ -226,7 +245,21 @@ export function InboxPage({
   const [allowUncategorized, setAllowUncategorized] = useState(true)
   /** Whether the AI endpoint is configured, so AI-only affordances stay hidden. */
   const [aiReady, setAiReady] = useState(false)
-  const [selected, setSelected] = useState<MessageSelection | null>(null)
+  const [rootSelection, setRootSelection] = useState<MessageSelection | null>(null)
+  const [senderPane, setSenderPane] = useState<SenderPane | null>(null)
+  const senderView = senderPane?.open === true
+  const senderPaneAddress = senderPane?.address ?? null
+  const selected = senderView ? senderPane.selection : rootSelection
+  const setSelected = useCallback(
+    (selection: MessageSelection | null) => {
+      if (senderView) {
+        setSenderPane((pane) => (pane?.open ? { ...pane, selection } : pane))
+      } else {
+        setRootSelection(selection)
+      }
+    },
+    [senderView]
+  )
   const [refreshing, setRefreshing] = useState(false)
   const [unreadOnly, setUnreadOnly] = useState(false)
   // Messages currently animating out of the list. We hold on to them with
@@ -234,10 +267,13 @@ export function InboxPage({
   // visually collapses instead of popping out when the refetch drops it.
   const [exitingKeys, setExitingKeys] = useState<Set<string>>(() => new Set())
   const isMountedRef = useRef(true)
-  const listRef = useRef<HTMLDivElement | null>(null)
-  const itemRefs = useRef(new Map<string, HTMLDivElement>())
+  const rootListRef = useRef<HTMLDivElement>(null)
+  const rootListboxRef = useRef<HTMLDivElement>(null)
+  const senderListRef = useRef<HTMLDivElement>(null)
+  const backButtonRef = useRef<HTMLButtonElement>(null)
+  const rootOriginRef = useRef<{ address: string; itemId: string; scrollTop: number } | null>(null)
   const shouldFocusSelectedRef = useRef(false)
-  const lastRevealedSelectedKeyRef = useRef<string | null>(null)
+  const lastRevealedSelectedIdRef = useRef<string | null>(null)
 
   useEffect(() => {
     isMountedRef.current = true
@@ -257,12 +293,7 @@ export function InboxPage({
       if (isMountedRef.current) {
         setCategories(s.categories)
         setAllowUncategorized(s.allowUncategorized)
-        const config = s.aiApi
-        setAiReady(
-          Boolean(
-            s.aiFeatures.categorize && config?.model && (!aiConfigRequiresKey(config) || s.hasKey)
-          )
-        )
+        setAiReady(isAiUsable(s) && s.aiFeatures.categorize)
       }
     })
   }, [])
@@ -307,9 +338,14 @@ export function InboxPage({
   }, [buildQuery])
 
   // Refetch when the route changes.
-  useEffect(() => {
+  useLayoutEffect(() => {
+    rootOriginRef.current = null
+    lastRevealedSelectedIdRef.current = null
+    shouldFocusSelectedRef.current = false
+    if (rootListRef.current) rootListRef.current.scrollTop = 0
     setMessages(null)
-    setSelected(null)
+    setRootSelection(null)
+    setSenderPane(null)
     setUnreadOnly(false)
     loadMessages()
   }, [loadMessages])
@@ -368,13 +404,8 @@ export function InboxPage({
     // Pin the currently-selected message so it doesn't vanish the moment the
     // reader marks it as seen — it should stay visible until the user picks a
     // different message (at which point the filter can legitimately drop it).
-    return messages.filter((m) => !m.seen || isSameMessage(selected, m))
-  }, [messages, unreadOnly, readOnlyFolder, selected])
-  const selectedIndex = useMemo(() => {
-    if (!visibleMessages || !selected) return -1
-    return visibleMessages.findIndex((m) => isSameMessage(selected, m))
-  }, [visibleMessages, selected])
-
+    return messages.filter((m) => !m.seen || isSameMessage(rootSelection, m))
+  }, [messages, unreadOnly, readOnlyFolder, rootSelection])
   async function handleRefresh(): Promise<void> {
     setRefreshing(true)
     try {
@@ -413,12 +444,106 @@ export function InboxPage({
   const [digesting, setDigesting] = useState(false)
   const [digestOpen, setDigestOpen] = useState(true)
   const [digestFeatureOn, setDigestFeatureOn] = useState(false)
+  const [senderGrouping, setSenderGrouping] =
+    useState<SenderGroupingConfig>(SENDER_GROUPING_DEFAULT)
+  const [savingGrouping, setSavingGrouping] = useState(false)
 
   useEffect(() => {
     window.api.settings.get().then((s) => {
       if (isMountedRef.current) setDigestFeatureOn(s.aiFeatures.digest)
     })
   }, [])
+
+  useEffect(() => {
+    window.api.settings.get().then((s) => {
+      if (isMountedRef.current) setSenderGrouping(s.senderGrouping)
+    })
+  }, [])
+
+  const toggleSenderGrouping = useCallback(
+    async (patch: Partial<SenderGroupingConfig>): Promise<void> => {
+      if (savingGrouping) return
+      const next = { ...senderGrouping, ...patch }
+      setSavingGrouping(true)
+      setSenderGrouping(next)
+      try {
+        const saved = await window.api.settings.setSenderGrouping(next)
+        if (isMountedRef.current) setSenderGrouping(saved.senderGrouping)
+      } catch (err) {
+        if (isMountedRef.current) setSenderGrouping(senderGrouping)
+        toast.error(errorMessage(err))
+      } finally {
+        if (isMountedRef.current) setSavingGrouping(false)
+      }
+    },
+    [senderGrouping, savingGrouping, errorMessage]
+  )
+
+  const groupingAllowed =
+    !readOnlyFolder && !importantScoped && !needsReplyScoped && !verificationScoped
+  const groupingEnabled = senderGrouping.enabled && groupingAllowed
+  const disabledSenderSet = useMemo(
+    () => new Set(senderGrouping.disabledSenders),
+    [senderGrouping.disabledSenders]
+  )
+
+  const senderGroups = useMemo(() => {
+    if (!groupingEnabled || !visibleMessages) return []
+    return buildSenderGroups(visibleMessages, (message) => senderLabel(t, message))
+  }, [groupingEnabled, visibleMessages, t])
+
+  const senderItemSequence = useMemo((): SenderListItem[] => {
+    if (!visibleMessages) return []
+    return buildSenderItemSequence({
+      messages: visibleMessages,
+      groups: senderGroups,
+      groupingEnabled,
+      disabledSenders: disabledSenderSet,
+      keyFor: messageKey
+    })
+  }, [visibleMessages, groupingEnabled, senderGroups, disabledSenderSet])
+
+  const rootMessageItems = useMemo(
+    () => senderItemSequence.filter((item) => item.kind !== 'disabled-group'),
+    [senderItemSequence]
+  )
+  const visibleMessageSequence = useMemo(
+    () =>
+      rootMessageItems.map((item) => (item.kind === 'group' ? item.group.latest : item.message)),
+    [rootMessageItems]
+  )
+
+  const drilldownMessages = useMemo(() => {
+    if (senderPaneAddress === null || messages === null) return []
+    return messages.filter((message) => senderAddress(message) === senderPaneAddress)
+  }, [senderPaneAddress, messages])
+  const listSequence = senderView ? drilldownMessages : visibleMessageSequence
+  const rootSelectedIndex = useMemo(
+    () =>
+      rootSelection === null
+        ? -1
+        : rootMessageItems.findIndex((item) =>
+            item.kind === 'group'
+              ? item.group.messages.some((message) => isSameMessage(rootSelection, message))
+              : isSameMessage(rootSelection, item.message)
+          ),
+    [rootMessageItems, rootSelection]
+  )
+  const senderSelectedIndex = useMemo(
+    () =>
+      drilldownMessages.findIndex((message) =>
+        isSameMessage(senderPane?.selection ?? null, message)
+      ),
+    [drilldownMessages, senderPane?.selection]
+  )
+  const selectedIndex = senderView ? senderSelectedIndex : rootSelectedIndex
+  const rootActiveMessageId =
+    rootSelectedIndex >= 0 ? messageElementId(visibleMessageSequence[rootSelectedIndex]) : undefined
+  const senderActiveMessageId =
+    senderSelectedIndex >= 0
+      ? messageElementId(drilldownMessages[senderSelectedIndex], true)
+      : undefined
+  const activeMessageId = senderView ? senderActiveMessageId : rootActiveMessageId
 
   async function handleDigest(): Promise<void> {
     if (digesting) return
@@ -435,9 +560,14 @@ export function InboxPage({
     }
   }
 
-  async function handleCopyVerificationCode(code: string): Promise<void> {
+  async function handleCopyVerificationCode(message: Message): Promise<void> {
+    const code = message.verificationCode
+    if (!code) return
     try {
       await window.api.app.copyText(code)
+      if (message.folder === 'inbox' && !message.seen) {
+        await window.api.messages.setSeen(message.accountId, message.uid, true, message.folder)
+      }
       toast.success(t('inbox.codeCopied'))
     } catch (err) {
       toast.error(errorMessage(err))
@@ -446,8 +576,7 @@ export function InboxPage({
 
   const selectMessageAtIndex = useCallback(
     (index: number, options?: { focus?: boolean }) => {
-      if (!visibleMessages || visibleMessages.length === 0) return
-      const nextMessage = visibleMessages[index]
+      const nextMessage = listSequence[index]
       if (!nextMessage) return
       shouldFocusSelectedRef.current = options?.focus ?? false
       setSelected({
@@ -456,7 +585,7 @@ export function InboxPage({
         uid: nextMessage.uid
       })
     },
-    [visibleMessages]
+    [listSequence, setSelected]
   )
 
   const undoActiveBatch = useCallback((): void => {
@@ -469,7 +598,7 @@ export function InboxPage({
     // instead of being left in the collapsed state.
     setExitingKeys(new Set())
     active.undo()
-  }, [])
+  }, [setSelected])
 
   const enqueueMessageAction = useCallback(
     async (
@@ -554,18 +683,19 @@ export function InboxPage({
       // Move selection to a neighbor before the list refetch drops this
       // message, so the reader pane lands on something instead of going blank.
       const selectionBefore = selected
-      if (visibleMessages) {
-        const idx = visibleMessages.findIndex(
-          (m) => m.accountId === message.accountId && m.folder === 'inbox' && m.uid === message.uid
+      const index = listSequence.findIndex(
+        (entry) =>
+          entry.accountId === message.accountId &&
+          entry.folder === 'inbox' &&
+          entry.uid === message.uid
+      )
+      if (index >= 0) {
+        const neighbor = listSequence[index + 1] ?? listSequence[index - 1] ?? null
+        setSelected(
+          neighbor
+            ? { accountId: neighbor.accountId, folder: neighbor.folder, uid: neighbor.uid }
+            : null
         )
-        if (idx >= 0) {
-          const neighbor = visibleMessages[idx + 1] ?? visibleMessages[idx - 1] ?? null
-          setSelected(
-            neighbor
-              ? { accountId: neighbor.accountId, folder: neighbor.folder, uid: neighbor.uid }
-              : null
-          )
-        }
       }
 
       // Mark the row as exiting so the <li>'s grid-rows + opacity transition
@@ -585,7 +715,7 @@ export function InboxPage({
         )
       }, COMPLETE_ANIMATION_MS)
     },
-    [visibleMessages, selected, enqueueMessageAction]
+    [listSequence, selected, setSelected, enqueueMessageAction]
   )
 
   const handleCompleteAll = useCallback(() => {
@@ -609,7 +739,294 @@ export function InboxPage({
         selectionBefore
       )
     }, COMPLETE_ANIMATION_MS)
-  }, [visibleMessages, selected, enqueueMessageAction])
+  }, [visibleMessages, selected, setSelected, enqueueMessageAction])
+
+  const renderVerificationCode = (message: Message): React.JSX.Element | null => {
+    if (!message.isVerification || !message.verificationCode) return null
+    return (
+      <div className="flex items-center gap-1.5">
+        <span className="mail-verification-code">{message.verificationCode}</span>
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation()
+            void handleCopyVerificationCode(message)
+          }}
+          className="mail-list-action grid size-6 place-items-center rounded-md"
+          aria-label={t('inbox.copyCode')}
+          title={t('inbox.copyCode')}
+        >
+          <CopyIcon className="size-3.5" />
+        </button>
+      </div>
+    )
+  }
+
+  const renderMessageRow = (message: Message, inSenderPane = false): React.JSX.Element => {
+    const selection = inSenderPane ? (senderPane?.selection ?? null) : rootSelection
+    const isSelected = isSameMessage(selection, message)
+    const account = accountById.get(message.accountId)
+    const unread = message.folder === 'inbox' && !message.seen
+    const isExiting = exitingKeys.has(rowKey(message))
+    const subject = message.subject || t('inbox.noSubject')
+    const snippet = message.aiSummary || message.snippet
+    const codeAction = renderVerificationCode(message)
+    const showDetails = !inSenderPane && (!groupingEnabled || message.isVerification)
+    const displayName =
+      message.folder === 'sent' || message.folder === 'drafts'
+        ? recipientLabel(t, message)
+        : senderLabel(t, message)
+    const open = (row: HTMLDivElement): void => {
+      setSelected({ accountId: message.accountId, folder: message.folder, uid: message.uid })
+      row.focus({ preventScroll: true })
+    }
+    return (
+      <li
+        key={messageKey(message)}
+        className={cn(
+          'mail-single-entry grid transition-[grid-template-rows,opacity] duration-200 ease-in-out',
+          isExiting ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'
+        )}
+        inert={isExiting}
+      >
+        <div className="mail-single-message min-h-0 overflow-hidden" data-selected={isSelected}>
+          <div
+            id={messageElementId(message, inSenderPane)}
+            role="option"
+            aria-selected={isSelected}
+            tabIndex={isSelected || selection === null ? 0 : -1}
+            onClick={(event) => open(event.currentTarget)}
+            onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                open(event.currentTarget)
+              }
+            }}
+            className={cn(
+              'mail-row-hit grid min-w-0 cursor-default grid-cols-[6px_minmax(0,1fr)_auto] items-start gap-2 px-2.5 py-2 text-left',
+              !codeAction && 'min-h-14',
+              codeAction && 'pb-0.5'
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className={cn('mt-1.5 size-1.5 rounded-full', unread && 'mail-unread-dot')}
+            />
+            <div className="min-w-0">
+              {unread && <span className="sr-only">{t('inbox.unread')}</span>}
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={cn('truncate text-[13px]', unread ? 'font-semibold' : 'font-medium')}
+                >
+                  {inSenderPane ? subject : displayName}
+                </span>
+                {showDetails && message.flagged && (
+                  <FlagIcon
+                    aria-label={t('inbox.flagged')}
+                    className="size-3 shrink-0 text-muted-foreground"
+                  />
+                )}
+                {showDetails && !importantScoped && message.aiPriority === 'high' && (
+                  <FlameIcon
+                    aria-label={t('inbox.urgentFlag')}
+                    className="size-3 shrink-0 text-muted-foreground"
+                  />
+                )}
+                {showDetails && !needsReplyScoped && message.aiNeedsReply && (
+                  <ReplyIcon
+                    aria-label={t('inbox.needsReply')}
+                    className="size-3 shrink-0 text-muted-foreground"
+                  />
+                )}
+              </div>
+              {!inSenderPane && (
+                <div
+                  className={cn(
+                    'truncate text-xs',
+                    unread ? 'text-foreground' : 'text-muted-foreground'
+                  )}
+                >
+                  {message.folder === 'drafts' && (
+                    <span className="mr-1.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-amber-700 uppercase dark:text-amber-400">
+                      {t('inbox.draftBadge')}
+                    </span>
+                  )}
+                  {subject}
+                </div>
+              )}
+              {snippet && (inSenderPane || showDetails) && (
+                <div className="truncate text-[11px] text-muted-foreground">{snippet}</div>
+              )}
+              {showDetails && groupingAllowed && (
+                <MessageMeta
+                  message={message}
+                  category={
+                    message.categoryId ? (categoryById.get(message.categoryId) ?? null) : null
+                  }
+                  allowUncategorized={allowUncategorized}
+                  aiReady={aiReady}
+                  account={!accountId ? (account ?? null) : null}
+                />
+              )}
+            </div>
+            <time className="pt-0.5 text-[10.5px] whitespace-nowrap text-muted-foreground tabular-nums">
+              {formatDate(locale, message.date)}
+            </time>
+          </div>
+          {codeAction && <div className="pb-1.5 pl-6">{codeAction}</div>}
+        </div>
+      </li>
+    )
+  }
+
+  const handleSetSenderDisabled = (address: string, disabled: boolean): void => {
+    const nextDisabled = disabled
+      ? [...senderGrouping.disabledSenders.filter((entry) => entry !== address), address]
+      : senderGrouping.disabledSenders.filter((entry) => entry !== address)
+    void toggleSenderGrouping({ disabledSenders: nextDisabled })
+  }
+
+  const handleOpenSender = (group: SenderGroup): void => {
+    rootOriginRef.current = {
+      address: group.key,
+      itemId: messageElementId(group.latest),
+      scrollTop: rootListRef.current?.scrollTop ?? 0
+    }
+    setSenderPane({
+      address: group.key,
+      open: true,
+      selection: {
+        accountId: group.latest.accountId,
+        folder: group.latest.folder,
+        uid: group.latest.uid
+      }
+    })
+  }
+
+  const handleReturnToRoot = useCallback((): void => {
+    setSenderPane((pane) => (pane?.open ? { ...pane, open: false } : pane))
+  }, [])
+
+  useLayoutEffect(() => {
+    if (!senderView) return
+    if (senderListRef.current) senderListRef.current.scrollTop = 0
+    backButtonRef.current?.focus({ preventScroll: true })
+  }, [senderView])
+
+  useLayoutEffect(() => {
+    const origin = rootOriginRef.current
+    if (senderView || !origin) return
+    rootOriginRef.current = null
+    shouldFocusSelectedRef.current = false
+    lastRevealedSelectedIdRef.current = rootActiveMessageId ?? null
+    const list = rootListRef.current
+    if (list) list.scrollTop = origin.scrollTop
+    const trigger =
+      document.getElementById(`restore-sender-${origin.address}`) ??
+      document.getElementById(origin.itemId) ??
+      rootListboxRef.current
+    trigger?.focus({ preventScroll: true })
+  }, [senderView, rootActiveMessageId])
+
+  useEffect(() => {
+    if (senderView && messages !== null && drilldownMessages.length === 0) handleReturnToRoot()
+  }, [senderView, messages, drilldownMessages.length, handleReturnToRoot])
+
+  useEffect(() => {
+    if (!senderView) return
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      handleReturnToRoot()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [senderView, handleReturnToRoot])
+
+  const renderSenderGroupRow = (group: SenderGroup): React.JSX.Element => {
+    const message = group.latest
+    const isSelected = group.messages.some((member) => isSameMessage(rootSelection, member))
+    const preview = message.aiSummary || message.snippet || ''
+    const codeAction = renderVerificationCode(message)
+    const stackDepth = senderStackDepth(group.messages.length)
+    return (
+      <li key={`group:${group.key}`} className="mail-sender-stack" data-depth={stackDepth}>
+        <div className="mail-sender-card" data-selected={isSelected}>
+          <div
+            role="option"
+            aria-selected={isSelected}
+            id={messageElementId(message)}
+            tabIndex={isSelected || rootSelection === null ? 0 : -1}
+            onClick={() => handleOpenSender(group)}
+            onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                handleOpenSender(group)
+              }
+            }}
+            className={cn(
+              'mail-row-hit grid cursor-pointer grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-2.5 px-2.5 py-2 text-left',
+              codeAction ? 'min-h-[50px] pb-0.5' : 'min-h-[62px]'
+            )}
+          >
+            <SenderAvatar name={group.displayName} address={group.address} unread={group.unread} />
+            <div className="min-w-0 flex-1">
+              <span
+                className={cn(
+                  'block truncate text-[13px]',
+                  group.unread ? 'font-semibold' : 'font-medium'
+                )}
+              >
+                {group.displayName}
+              </span>
+              <span className="sr-only">
+                {t('inbox.senderGroupingMessageCount', { count: group.messages.length })}
+                {group.unread && ` · ${t('inbox.unread')}`}
+              </span>
+              <div className="truncate text-xs text-muted-foreground">
+                <span className={cn(group.unread && 'text-foreground')}>
+                  {message.subject || t('inbox.noSubject')}
+                </span>
+                {preview && ` · ${preview}`}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-0.5 self-start pt-0.5 text-muted-foreground">
+              <time className="text-[10.5px] whitespace-nowrap tabular-nums">
+                {formatDate(locale, message.date)}
+              </time>
+              <ChevronRightIcon aria-hidden="true" className="size-3" />
+            </div>
+          </div>
+          {codeAction && <div className="pb-1.5 pl-[52px]">{codeAction}</div>}
+        </div>
+      </li>
+    )
+  }
+
+  const renderDisabledGroupHeader = (group: SenderGroup): React.JSX.Element => (
+    <li key={`disabled:${group.key}`} className="mail-disabled-header">
+      <button
+        id={`restore-sender-${group.key}`}
+        type="button"
+        aria-disabled={savingGrouping}
+        onClick={() => {
+          if (savingGrouping) return
+          handleSetSenderDisabled(group.key, false)
+          window.requestAnimationFrame(() => {
+            document.getElementById(messageElementId(group.latest))?.focus({ preventScroll: true })
+          })
+        }}
+        className="mail-list-action flex min-h-8 w-full items-center justify-between gap-2 rounded-lg px-2.5 text-left text-[11px]"
+      >
+        <span className="min-w-0 truncate font-medium">{group.displayName}</span>
+        <span className="mail-list-accent-text shrink-0 font-semibold">
+          {t('inbox.senderGroupingRestore')}
+        </span>
+      </button>
+    </li>
+  )
 
   // Drop exiting keys for rows that are no longer in the list (action
   // committed, refetch dropped them) so the set doesn't grow unbounded.
@@ -644,12 +1061,15 @@ export function InboxPage({
 
   const handleListKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLElement>) => {
-      if (!visibleMessages || visibleMessages.length === 0) return
+      if (event.defaultPrevented) return
+      if (event.target !== event.currentTarget && (event.target as HTMLElement).role !== 'option')
+        return
+      if (listSequence.length === 0) return
 
       if (event.key === 'ArrowDown') {
         event.preventDefault()
         const nextIndex =
-          selectedIndex < 0 ? 0 : Math.min(selectedIndex + 1, visibleMessages.length - 1)
+          selectedIndex < 0 ? 0 : Math.min(selectedIndex + 1, listSequence.length - 1)
         selectMessageAtIndex(nextIndex, { focus: true })
         return
       }
@@ -657,7 +1077,7 @@ export function InboxPage({
       if (event.key === 'ArrowUp') {
         event.preventDefault()
         const nextIndex =
-          selectedIndex < 0 ? visibleMessages.length - 1 : Math.max(selectedIndex - 1, 0)
+          selectedIndex < 0 ? listSequence.length - 1 : Math.max(selectedIndex - 1, 0)
         selectMessageAtIndex(nextIndex, { focus: true })
         return
       }
@@ -670,11 +1090,16 @@ export function InboxPage({
 
       if (event.key === 'End') {
         event.preventDefault()
-        selectMessageAtIndex(visibleMessages.length - 1, { focus: true })
+        selectMessageAtIndex(listSequence.length - 1, { focus: true })
         return
       }
+
+      if ((event.key === 'Enter' || event.key === ' ') && activeMessageId) {
+        event.preventDefault()
+        document.getElementById(activeMessageId)?.click()
+      }
     },
-    [visibleMessages, selectMessageAtIndex, selectedIndex]
+    [listSequence, selectMessageAtIndex, selectedIndex, activeMessageId]
   )
 
   useEffect(() => {
@@ -683,414 +1108,400 @@ export function InboxPage({
       if (event.key.toLowerCase() !== 'e') return
       if (event.metaKey || event.ctrlKey || event.altKey) return
       if (isEditableTarget(event.target)) return
-      if (!visibleMessages || selectedIndex < 0) return
-      const current = visibleMessages[selectedIndex]
+      if (selectedIndex < 0) return
+      const current = listSequence[selectedIndex]
       if (!current || current.folder !== 'inbox') return
       event.preventDefault()
       handleMessageAction(primaryActionForMessage(current), current)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [visibleMessages, selectedIndex, handleMessageAction])
+  }, [listSequence, selectedIndex, handleMessageAction])
 
   useEffect(() => {
-    if (selected === null) {
-      lastRevealedSelectedKeyRef.current = null
+    if (!selected || !activeMessageId) {
+      lastRevealedSelectedIdRef.current = null
+      return
     }
-  }, [selected])
+    if (lastRevealedSelectedIdRef.current === activeMessageId && !shouldFocusSelectedRef.current)
+      return
 
-  useEffect(() => {
-    if (!visibleMessages || visibleMessages.length === 0 || selectedIndex < 0) return
-    const selectedMessage = visibleMessages[selectedIndex]
-    const selectedKey = messageKey(selectedMessage)
-    const selectionChanged = lastRevealedSelectedKeyRef.current !== selectedKey
-    if (!selectionChanged && !shouldFocusSelectedRef.current) return
-
-    const selectedItem = itemRefs.current.get(selectedKey)
+    const selectedItem = document.getElementById(activeMessageId)
     if (!selectedItem) return
 
-    lastRevealedSelectedKeyRef.current = selectedKey
+    lastRevealedSelectedIdRef.current = activeMessageId
     if (shouldFocusSelectedRef.current) {
-      selectedItem.focus()
+      selectedItem.focus({ preventScroll: true })
       shouldFocusSelectedRef.current = false
     }
     selectedItem.scrollIntoView({ block: 'nearest' })
-  }, [visibleMessages, selectedIndex])
+  }, [activeMessageId, selected])
+
+  const visibleSenderCount = senderGroups.length
+  const allMessagesCount = visibleMessages?.length ?? 0
+  const listSummary = groupingEnabled
+    ? t('inbox.senderGroupingSummary', {
+        messages: t('inbox.senderGroupingMessageCount', { count: allMessagesCount }),
+        senders: t('inbox.senderGroupingSenderCount', { count: visibleSenderCount })
+      })
+    : t('inbox.senderGroupingMessageCount', { count: allMessagesCount })
+  const senderUnreadCount = drilldownMessages.filter(
+    (message) => message.folder === 'inbox' && !message.seen
+  ).length
+  const senderDisplayName = drilldownMessages[0]
+    ? senderLabel(t, drilldownMessages[0])
+    : (senderPaneAddress ?? '')
 
   return (
     <ResizablePanelGroup orientation="horizontal" className="h-full">
       <ResizablePanel id="messages" defaultSize="35%" minSize="20%" maxSize="55%">
-        <div className="bg-surface flex h-full flex-col border-r">
-          <div className="drag flex h-11 shrink-0 items-center justify-between gap-2 border-b px-4">
-            <h2 className="truncate text-sm font-semibold">{headerTitle}</h2>
-            <div className="flex items-center gap-1">
-              {showUnreadToggle && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      onClick={() => setUnreadOnly((v) => !v)}
-                      className={cn(
-                        'no-drag rounded p-1 text-muted-foreground hover:bg-muted',
-                        unreadOnly && 'bg-muted text-foreground'
-                      )}
-                      aria-label={t('inbox.showUnreadOnly')}
-                      aria-pressed={unreadOnly}
-                    >
-                      <FilterIcon className="size-4" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {unreadOnly ? t('inbox.showingUnreadOnly') : t('inbox.showUnreadOnly')}
-                  </TooltipContent>
-                </Tooltip>
-              )}
-              {!readOnlyFolder &&
-                (categoryScoped || otherScoped) &&
-                visibleMessages &&
-                visibleMessages.length > 0 && (
+        <div className="mail-list-stage bg-surface" data-view={senderView ? 'sender' : 'root'}>
+          <section className="mail-list-pane mail-list-root" inert={senderView}>
+            <header className="drag flex min-h-[58px] shrink-0 items-center justify-between gap-2 px-4">
+              <h2 className="truncate text-lg font-semibold tracking-tight">{headerTitle}</h2>
+              <div className="flex items-center gap-1">
+                {showUnreadToggle && (
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <button
                         type="button"
-                        onClick={handleCompleteAll}
-                        className="no-drag rounded p-1 text-muted-foreground hover:bg-muted"
-                        aria-label={t('inbox.completeAll')}
+                        onClick={() => setUnreadOnly((v) => !v)}
+                        className={cn(
+                          'no-drag rounded p-1 text-muted-foreground hover:bg-muted',
+                          unreadOnly && 'bg-muted text-foreground'
+                        )}
+                        aria-label={t('inbox.showUnreadOnly')}
+                        aria-pressed={unreadOnly}
                       >
-                        <CheckIcon className="size-4" />
+                        <FilterIcon className="size-4" />
                       </button>
                     </TooltipTrigger>
-                    <TooltipContent>{t('inbox.completeAll')}</TooltipContent>
+                    <TooltipContent>
+                      {unreadOnly ? t('inbox.showingUnreadOnly') : t('inbox.showUnreadOnly')}
+                    </TooltipContent>
                   </Tooltip>
                 )}
-              {!readOnlyFolder &&
-                aiReady &&
-                digestFeatureOn &&
-                visibleMessages &&
-                visibleMessages.length > 0 && (
+                {!readOnlyFolder &&
+                  (categoryScoped || otherScoped) &&
+                  visibleMessages &&
+                  visibleMessages.length > 0 && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          onClick={handleCompleteAll}
+                          className="no-drag rounded p-1 text-muted-foreground hover:bg-muted"
+                          aria-label={t('inbox.completeAll')}
+                        >
+                          <CheckIcon className="size-4" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent>{t('inbox.completeAll')}</TooltipContent>
+                    </Tooltip>
+                  )}
+                {!readOnlyFolder &&
+                  aiReady &&
+                  digestFeatureOn &&
+                  visibleMessages &&
+                  visibleMessages.length > 0 && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          onClick={handleDigest}
+                          disabled={digesting}
+                          className="no-drag rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-50"
+                          aria-label={t('inbox.digest')}
+                        >
+                          {digesting ? (
+                            <Loader2Icon className="size-4 animate-spin" />
+                          ) : (
+                            <BookOpenIcon className="size-4" />
+                          )}
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {digesting ? t('inbox.digesting') : t('inbox.digest')}
+                      </TooltipContent>
+                    </Tooltip>
+                  )}
+                {!readOnlyFolder && aiReady && visibleMessages && visibleMessages.length > 0 && (
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <button
                         type="button"
-                        onClick={handleDigest}
-                        disabled={digesting}
+                        onClick={handleAnalyzeAll}
+                        disabled={analyzing || refreshing}
                         className="no-drag rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-50"
-                        aria-label={t('inbox.digest')}
+                        aria-label={t('inbox.analyzeAll')}
                       >
-                        {digesting ? (
+                        {analyzing ? (
                           <Loader2Icon className="size-4 animate-spin" />
                         ) : (
-                          <BookOpenIcon className="size-4" />
+                          <WandSparklesIcon className="size-4" />
                         )}
                       </button>
                     </TooltipTrigger>
                     <TooltipContent>
-                      {digesting ? t('inbox.digesting') : t('inbox.digest')}
+                      {analyzing ? t('inbox.analyzingNow') : t('inbox.analyzeAll')}
                     </TooltipContent>
                   </Tooltip>
                 )}
-              {!readOnlyFolder && aiReady && visibleMessages && visibleMessages.length > 0 && (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
                       type="button"
-                      onClick={handleAnalyzeAll}
-                      disabled={analyzing || refreshing}
+                      onClick={handleRefresh}
+                      disabled={refreshing}
                       className="no-drag rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-50"
-                      aria-label={t('inbox.analyzeAll')}
+                      aria-label={t('inbox.refresh')}
                     >
-                      {analyzing ? (
+                      {refreshing ? (
                         <Loader2Icon className="size-4 animate-spin" />
                       ) : (
-                        <WandSparklesIcon className="size-4" />
+                        <RefreshCwIcon className="size-4" />
                       )}
                     </button>
                   </TooltipTrigger>
-                  <TooltipContent>
-                    {analyzing ? t('inbox.analyzingNow') : t('inbox.analyzeAll')}
-                  </TooltipContent>
+                  <TooltipContent>{t('inbox.syncNow')}</TooltipContent>
                 </Tooltip>
-              )}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={handleRefresh}
-                    disabled={refreshing}
-                    className="no-drag rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-50"
-                    aria-label={t('inbox.refresh')}
-                  >
-                    {refreshing ? (
-                      <Loader2Icon className="size-4 animate-spin" />
-                    ) : (
-                      <RefreshCwIcon className="size-4" />
-                    )}
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>{t('inbox.syncNow')}</TooltipContent>
-              </Tooltip>
-            </div>
-          </div>
-          <div
-            ref={listRef}
-            className="flex-1 overflow-auto focus:outline-none"
-            tabIndex={0}
-            role="listbox"
-            aria-label={t('inbox.messagesAria')}
-            aria-activedescendant={
-              selectedIndex >= 0 && visibleMessages
-                ? messageElementId(visibleMessages[selectedIndex])
-                : undefined
-            }
-            onKeyDown={handleListKeyDown}
-          >
-            {digest && digest.points.length > 0 && (
-              <div className="border-b bg-muted/40 px-4 py-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                    <BookOpenIcon className="size-3.5" />
-                    {t('inbox.digestTitle', { count: digest.covered })}
+              </div>
+            </header>
+            <div ref={rootListRef} className="mail-list-scroll">
+              {groupingAllowed && senderItemSequence.length > 0 && (
+                <div className="mail-list-summary">
+                  <span className="min-w-0 truncate" title={listSummary}>
+                    {listSummary}
                   </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setDigestOpen((v) => !v)}
-                      className="rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted"
-                    >
-                      {digestOpen ? t('inbox.collapse') : t('inbox.expand')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDigest(null)}
-                      aria-label={t('inbox.dismissDigest')}
-                      className="rounded p-1 text-muted-foreground hover:bg-muted"
-                    >
-                      <XIcon className="size-3.5" />
-                    </button>
-                  </div>
+                  <GroupingSwitch
+                    checked={senderGrouping.enabled}
+                    label={t('inbox.senderGrouping')}
+                    saving={savingGrouping}
+                    onToggle={() => void toggleSenderGrouping({ enabled: !senderGrouping.enabled })}
+                  />
                 </div>
-                {digestOpen && (
-                  <ul className="mt-2 space-y-1 text-sm text-foreground">
-                    {digest.points.map((point) => (
-                      <li key={point} className="flex gap-2">
-                        <span aria-hidden="true" className="text-muted-foreground">
-                          •
-                        </span>
-                        <span>{point}</span>
-                      </li>
-                    ))}
+              )}
+              {digest && digest.points.length > 0 && (
+                <div className="mb-3 rounded-xl bg-muted/40 px-3 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                      <BookOpenIcon className="size-3.5" />
+                      {t('inbox.digestTitle', { count: digest.covered })}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setDigestOpen((v) => !v)}
+                        className="rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted"
+                      >
+                        {digestOpen ? t('inbox.collapse') : t('inbox.expand')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDigest(null)}
+                        aria-label={t('inbox.dismissDigest')}
+                        className="rounded p-1 text-muted-foreground hover:bg-muted"
+                      >
+                        <XIcon className="size-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  {digestOpen && (
+                    <ul className="mt-2 space-y-1 text-sm text-foreground">
+                      {digest.points.map((point) => (
+                        <li key={point} className="flex gap-2">
+                          <span aria-hidden="true" className="text-muted-foreground">
+                            •
+                          </span>
+                          <span>{point}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+              <div
+                ref={rootListboxRef}
+                className="mail-list-box"
+                tabIndex={0}
+                role="listbox"
+                aria-label={t('inbox.messagesAria')}
+                aria-activedescendant={rootActiveMessageId}
+                onKeyDown={handleListKeyDown}
+              >
+                {visibleMessages === null ? (
+                  <div className="px-2 py-6 text-sm text-muted-foreground">
+                    {t('common.loading')}
+                  </div>
+                ) : visibleMessages.length === 0 ? (
+                  <div className="px-2 py-6 text-sm text-muted-foreground">
+                    {unreadOnly
+                      ? t('inbox.emptyUnread')
+                      : categoryId
+                        ? t('inbox.emptyCategory')
+                        : otherScoped
+                          ? t('inbox.emptyOther')
+                          : importantScoped
+                            ? t('inbox.emptyImportant')
+                            : needsReplyScoped
+                              ? t('inbox.emptyNeedsReply')
+                              : verificationScoped
+                                ? t('inbox.emptyVerification')
+                                : mailScoped && mailView === 'unread'
+                                  ? t('inbox.emptyUnread')
+                                  : mailScoped && mailView === 'flagged'
+                                    ? t('inbox.emptyFlagged')
+                                    : mailScoped && mailView === 'drafts'
+                                      ? t('inbox.emptyDrafts')
+                                      : mailScoped && mailView === 'sent'
+                                        ? t('inbox.emptySent')
+                                        : t('inbox.emptyInbox')}
+                  </div>
+                ) : (
+                  <ul className="mail-list-items">
+                    {senderItemSequence.map((item) => {
+                      if (item.kind === 'group') return renderSenderGroupRow(item.group)
+                      if (item.kind === 'disabled-group')
+                        return renderDisabledGroupHeader(item.group)
+                      return renderMessageRow(item.message)
+                    })}
                   </ul>
                 )}
               </div>
+            </div>
+          </section>
+          <section className="mail-list-pane mail-list-sender" inert={!senderView}>
+            {senderPaneAddress !== null && (
+              <>
+                <header className="drag shrink-0 px-3.5 pt-2.5 pb-3">
+                  <button
+                    ref={backButtonRef}
+                    type="button"
+                    onClick={handleReturnToRoot}
+                    className="mail-list-action mail-list-accent-text no-drag flex min-h-7 w-fit items-center gap-1 rounded-lg pr-1.5 pl-0.5 text-xs font-semibold"
+                  >
+                    <ChevronLeftIcon aria-hidden="true" className="size-3.5" />
+                    {t('inbox.senderGroupingBack')}
+                  </button>
+                  <div className="mt-2 flex min-w-0 items-center gap-2">
+                    <SenderAvatar name={senderDisplayName} address={senderPaneAddress} />
+                    <div className="min-w-0 flex-1">
+                      <h2 className="truncate text-sm font-semibold" title={senderDisplayName}>
+                        {senderDisplayName}
+                      </h2>
+                      <p
+                        className="truncate text-[11px] text-muted-foreground"
+                        title={senderPaneAddress}
+                      >
+                        {t('inbox.senderGroupingMessageCount', { count: drilldownMessages.length })}
+                        {senderUnreadCount > 0 &&
+                          ` · ${t('inbox.senderGroupingUnreadCount', { count: senderUnreadCount })}`}
+                        {` · ${senderPaneAddress}`}
+                      </p>
+                    </div>
+                    <GroupingSwitch
+                      checked={!disabledSenderSet.has(senderPaneAddress)}
+                      label={t('inbox.senderGroupingShort')}
+                      ariaLabel={t('inbox.senderGroupingToggle', { email: senderPaneAddress })}
+                      saving={savingGrouping}
+                      onToggle={() => {
+                        handleSetSenderDisabled(senderPaneAddress, true)
+                        handleReturnToRoot()
+                      }}
+                    />
+                  </div>
+                </header>
+                <div
+                  ref={senderListRef}
+                  className="mail-list-scroll"
+                  tabIndex={0}
+                  role="listbox"
+                  aria-label={t('inbox.senderGroupingAllMessages')}
+                  aria-activedescendant={senderActiveMessageId}
+                  onKeyDown={handleListKeyDown}
+                >
+                  <ul className="mail-list-items">
+                    {drilldownMessages.map((message) => renderMessageRow(message, true))}
+                  </ul>
+                </div>
+              </>
             )}
-            {visibleMessages === null ? (
-              <div className="px-4 py-6 text-sm text-muted-foreground">{t('common.loading')}</div>
-            ) : visibleMessages.length === 0 ? (
-              <div className="px-4 py-6 text-sm text-muted-foreground">
-                {unreadOnly
-                  ? t('inbox.emptyUnread')
-                  : categoryId
-                    ? t('inbox.emptyCategory')
-                    : otherScoped
-                      ? t('inbox.emptyOther')
-                      : importantScoped
-                        ? t('inbox.emptyImportant')
-                        : needsReplyScoped
-                          ? t('inbox.emptyNeedsReply')
-                          : verificationScoped
-                            ? t('inbox.emptyVerification')
-                            : mailScoped && mailView === 'unread'
-                              ? t('inbox.emptyUnread')
-                              : mailScoped && mailView === 'flagged'
-                                ? t('inbox.emptyFlagged')
-                                : mailScoped && mailView === 'drafts'
-                                  ? t('inbox.emptyDrafts')
-                                  : mailScoped && mailView === 'sent'
-                                    ? t('inbox.emptySent')
-                                    : t('inbox.emptyInbox')}
-              </div>
-            ) : (
-              <ul>
-                {visibleMessages.map((m) => {
-                  const isSelected = isSameMessage(selected, m)
-                  const account = accountById.get(m.accountId)
-                  const unread = m.folder === 'inbox' && !m.seen
-                  const itemKey = messageKey(m)
-                  const exitKey = rowKey(m)
-                  const isExiting = exitingKeys.has(exitKey)
-                  const displayName =
-                    m.folder === 'sent' || m.folder === 'drafts'
-                      ? recipientLabel(t, m)
-                      : senderLabel(t, m)
-                  const verificationCode = m.verificationCode
-                  return (
-                    <li
-                      key={itemKey}
-                      className={cn(
-                        'grid transition-[grid-template-rows,opacity] duration-200 ease-in-out',
-                        isExiting ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'
-                      )}
-                      aria-hidden={isExiting || undefined}
-                    >
-                      <div className="min-h-0 overflow-hidden border-b">
-                        <div
-                          id={messageElementId(m)}
-                          ref={(node) => {
-                            if (node) {
-                              itemRefs.current.set(itemKey, node)
-                              return
-                            }
-                            itemRefs.current.delete(itemKey)
-                          }}
-                          role="option"
-                          aria-selected={isSelected}
-                          tabIndex={isExiting ? -1 : isSelected || selected === null ? 0 : -1}
-                          onClick={() => {
-                            if (isExiting) return
-                            setSelected({
-                              accountId: m.accountId,
-                              folder: m.folder,
-                              uid: m.uid
-                            })
-                            listRef.current?.focus()
-                          }}
-                          onKeyDown={(event) => {
-                            if (event.target !== event.currentTarget) return
-                            handleListKeyDown(event)
-                            if (event.key === 'Enter' || event.key === ' ') {
-                              event.preventDefault()
-                              if (isExiting) return
-                              setSelected({
-                                accountId: m.accountId,
-                                folder: m.folder,
-                                uid: m.uid
-                              })
-                              listRef.current?.focus()
-                            }
-                          }}
-                          className={cn(
-                            'relative flex w-full cursor-default flex-col items-start gap-1 py-3 pr-4 pl-6 text-left transition-colors hover:bg-muted/60 focus:outline-none',
-                            isSelected && 'bg-muted'
-                          )}
-                        >
-                          {unread && (
-                            <>
-                              <span
-                                aria-hidden="true"
-                                className="absolute top-[18px] left-2 size-2 rounded-full bg-sky-500"
-                              />
-                              <span className="sr-only">{t('inbox.unread')}</span>
-                            </>
-                          )}
-                          <div className="flex w-full items-baseline justify-between gap-2">
-                            <span
-                              className={cn(
-                                'flex min-w-0 items-center gap-1.5 truncate text-sm',
-                                unread ? 'font-semibold' : 'font-medium'
-                              )}
-                            >
-                              {(m.isVerification ||
-                                m.flagged ||
-                                m.aiPriority === 'high' ||
-                                m.aiNeedsReply) && (
-                                <span className="flex shrink-0 items-center gap-1">
-                                  {m.isVerification && (
-                                    <KeyRoundIcon
-                                      aria-label={t('inbox.verification')}
-                                      className="size-3.5 text-emerald-600"
-                                    />
-                                  )}
-                                  {m.flagged && (
-                                    <FlagIcon
-                                      aria-label={t('inbox.flagged')}
-                                      className="size-3.5 text-amber-500"
-                                    />
-                                  )}
-                                  {m.aiPriority === 'high' && (
-                                    <FlameIcon
-                                      aria-label={t('inbox.urgentFlag')}
-                                      className="size-3.5 text-rose-500"
-                                    />
-                                  )}
-                                  {m.aiNeedsReply && (
-                                    <ReplyIcon
-                                      aria-label={t('inbox.needsReply')}
-                                      className="size-3.5 text-amber-600"
-                                    />
-                                  )}
-                                </span>
-                              )}
-                              <span className="truncate">{displayName}</span>
-                            </span>
-                            <span className="shrink-0 text-xs text-muted-foreground">
-                              {formatDate(locale, m.date)}
-                            </span>
-                          </div>
-                          <div
-                            className={cn('line-clamp-1 w-full text-sm', unread && 'font-medium')}
-                          >
-                            {m.folder === 'drafts' && (
-                              <span className="mr-1.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-amber-700 uppercase dark:text-amber-400">
-                                {t('inbox.draftBadge')}
-                              </span>
-                            )}
-                            {m.subject || t('inbox.noSubject')}
-                          </div>
-                          {m.isVerification && verificationCode && (
-                            <div className="mt-1 flex items-center gap-2">
-                              <span className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-sm font-semibold tracking-[0.12em] text-emerald-700 dark:text-emerald-300">
-                                {verificationCode}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={(event) => {
-                                  event.stopPropagation()
-                                  void handleCopyVerificationCode(verificationCode)
-                                }}
-                                className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                                aria-label={t('inbox.copyCode')}
-                                title={t('inbox.copyCode')}
-                              >
-                                <CopyIcon className="size-3.5" />
-                              </button>
-                            </div>
-                          )}
-                          {(m.aiSummary || m.snippet) && (
-                            <div
-                              className={cn(
-                                'w-full whitespace-pre-line text-xs text-muted-foreground',
-                                !m.aiSummary && 'line-clamp-2'
-                              )}
-                            >
-                              {m.aiSummary || m.snippet}
-                            </div>
-                          )}
-                          <MessageMeta
-                            message={m}
-                            category={
-                              m.categoryId ? (categoryById.get(m.categoryId) ?? null) : null
-                            }
-                            allowUncategorized={allowUncategorized}
-                            aiReady={aiReady}
-                            account={!accountId ? (account ?? null) : null}
-                          />
-                        </div>
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </div>
+          </section>
         </div>
       </ResizablePanel>
       <ResizableHandle />
       <ResizablePanel id="reader" defaultSize="65%" minSize="35%">
         <div className="bg-surface h-full">
-          <MessageReader selected={selected} onMessageAction={handleMessageAction} />
+          <MessageReader
+            selected={selected}
+            onMessageAction={handleMessageAction}
+            senderGroupName={senderView ? senderDisplayName : null}
+            senderView={senderView}
+            senderPosition={
+              senderView && senderSelectedIndex >= 0
+                ? { index: senderSelectedIndex + 1, total: drilldownMessages.length }
+                : null
+            }
+          />
         </div>
       </ResizablePanel>
     </ResizablePanelGroup>
+  )
+}
+
+function GroupingSwitch({
+  checked,
+  label,
+  ariaLabel,
+  saving,
+  onToggle
+}: {
+  checked: boolean
+  label: string
+  ariaLabel?: string
+  saving: boolean
+  onToggle: () => void
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      aria-disabled={saving}
+      onClick={() => {
+        if (!saving) onToggle()
+      }}
+      className="mail-grouping-switch mail-list-action no-drag flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg px-1 text-xs font-medium whitespace-nowrap"
+    >
+      {label}
+      <span aria-hidden="true" className="mail-grouping-track" />
+    </button>
+  )
+}
+
+function SenderAvatar({
+  name,
+  address,
+  unread
+}: {
+  name: string
+  address: string
+  unread?: boolean
+}): React.JSX.Element {
+  const tint = senderAvatarColor(address)
+  return (
+    <span
+      aria-hidden="true"
+      className="relative grid size-8 shrink-0 place-items-center rounded-[10px] text-xs font-semibold"
+      style={{
+        backgroundColor: `color-mix(in oklab, ${tint} 24%, var(--mail-card))`,
+        color: `color-mix(in oklab, ${tint} 55%, var(--foreground))`
+      }}
+    >
+      {senderInitials(name, address)}
+      {unread && <span className="mail-unread-dot mail-avatar-dot" />}
+    </span>
   )
 }
 
@@ -1193,6 +1604,7 @@ function MessageToolbar({
   onToggleFlagged,
   readOnly,
   aiReady,
+  draftFeatureOn,
   categories,
   allowUncategorized,
   onSetCategory,
@@ -1207,7 +1619,10 @@ function MessageToolbar({
   onToggleImportant,
   onSummarizeThread,
   summarizingThread,
-  threadFeatureOn
+  threadFeatureOn,
+  senderGroupName,
+  senderView,
+  senderPosition
 }: {
   t: TFunction
   message: MessageWithBody
@@ -1215,6 +1630,7 @@ function MessageToolbar({
   onToggleFlagged: () => void
   readOnly: boolean
   aiReady: boolean
+  draftFeatureOn: boolean
   categories: Category[]
   allowUncategorized: boolean
   onSetCategory: (categoryId: string | null) => void
@@ -1230,6 +1646,9 @@ function MessageToolbar({
   onSummarizeThread: () => void
   summarizingThread: boolean
   threadFeatureOn: boolean
+  senderGroupName: string | null
+  senderView: boolean
+  senderPosition: { index: number; total: number } | null
 }): React.JSX.Element {
   const isCategorized = message.categorizedAt !== null
   // Radix Select treats '' as the placeholder state — use it when the message
@@ -1248,6 +1667,24 @@ function MessageToolbar({
 
   return (
     <div className="drag flex h-11 shrink-0 items-center gap-1 border-b px-3">
+      {(senderGroupName || senderPosition) && (
+        <span className="mr-2 flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground">
+          <span className="shrink-0">{t('inbox.senderGrouping')}</span>
+          {senderGroupName && (
+            <>
+              <span className="text-border" aria-hidden="true">
+                ·
+              </span>
+              <span className="max-w-32 truncate text-foreground">{senderGroupName}</span>
+            </>
+          )}
+          {senderView && senderPosition && (
+            <span className="shrink-0 tabular-nums">
+              {senderPosition.index}/{senderPosition.total}
+            </span>
+          )}
+        </span>
+      )}
       <ToolbarButton
         label={message.seen ? t('inbox.markAsUnread') : t('inbox.markAsRead')}
         onClick={onToggleSeen}
@@ -1286,18 +1723,25 @@ function MessageToolbar({
       <ToolbarButton label={t('inbox.forward')} hotkey="F" onClick={onForward}>
         <CornerUpRightIcon className="size-4" />
       </ToolbarButton>
-      <ToolbarButton label={t('inbox.replyAllWithAi')} hotkey="I" onClick={onReplyAllWithAi}>
-        <SparklesIcon className="size-4" />
-      </ToolbarButton>
+      {draftFeatureOn && (
+        <ToolbarButton label={t('inbox.replyAllWithAi')} hotkey="I" onClick={onReplyAllWithAi}>
+          <SparklesIcon className="size-4" />
+        </ToolbarButton>
+      )}
       {!readOnly && (
         <>
           <span className="mx-1 h-5 w-px bg-border" />
           <ToolbarButton
             label={
-              message.aiPriority === 'high' ? t('inbox.unmarkImportant') : t('inbox.markImportant')
+              message.isVerification
+                ? t('inbox.verification')
+                : message.aiPriority === 'high'
+                  ? t('inbox.unmarkImportant')
+                  : t('inbox.markImportant')
             }
             onClick={onToggleImportant}
             pressed={message.aiPriority === 'high'}
+            disabled={message.isVerification}
           >
             <FlameIcon className="size-4" />
           </ToolbarButton>
@@ -1366,7 +1810,10 @@ function MessageToolbar({
 
 function MessageReader({
   selected,
-  onMessageAction
+  onMessageAction,
+  senderGroupName,
+  senderView,
+  senderPosition
 }: {
   selected: MessageSelection | null
   onMessageAction: (
@@ -1376,14 +1823,18 @@ function MessageReader({
       'accountId' | 'folder' | 'uid' | 'subject' | 'archivedAt' | 'completedAt'
     >
   ) => void
+  senderGroupName: string | null
+  senderView: boolean
+  senderPosition: { index: number; total: number } | null
 }): React.JSX.Element {
-  const { t, language, errorMessage } = useI18n()
+  const { t, language: locale, errorMessage } = useI18n()
   const [message, setMessage] = useState<MessageWithBody | null>(null)
   const [loading, setLoading] = useState(false)
   const [loadRemoteImages, setLoadRemoteImages] = useState(false)
   const [categories, setCategories] = useState<Category[]>([])
   const [allowUncategorized, setAllowUncategorized] = useState(true)
   const [aiReady, setAiReady] = useState(false)
+  const [draftFeatureOn, setDraftFeatureOn] = useState(false)
   const [accounts, setAccounts] = useState<Account[]>([])
   const [compose, setCompose] = useState<{
     mode: ComposeMode
@@ -1395,7 +1846,13 @@ function MessageReader({
   const [threadFeatureOn, setThreadFeatureOn] = useState(false)
 
   useEffect(() => {
-    window.api.settings.get().then((s) => setThreadFeatureOn(s.aiFeatures.threadSummary))
+    let cancelled = false
+    window.api.settings.get().then((s) => {
+      if (!cancelled) setThreadFeatureOn(isAiUsable(s) && s.aiFeatures.threadSummary)
+    })
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   // Drop the summary card when the user opens a different message. (The
@@ -1426,12 +1883,10 @@ function MessageReader({
       setLoadRemoteImages(s.loadRemoteImages)
       setCategories(s.categories)
       setAllowUncategorized(s.allowUncategorized)
-      const config = s.aiApi
-      setAiReady(
-        Boolean(
-          s.aiFeatures.categorize && config?.model && (!aiConfigRequiresKey(config) || s.hasKey)
-        )
-      )
+      const usable = isAiUsable(s)
+      setAiReady(usable && s.aiFeatures.categorize)
+      setDraftFeatureOn(usable && s.aiFeatures.draftReplies)
+      setThreadFeatureOn(usable && s.aiFeatures.threadSummary)
     })
     return () => {
       cancelled = true
@@ -1484,6 +1939,7 @@ function MessageReader({
         return
       }
       if (shortcut === 'replyAllWithAi') {
+        if (!draftFeatureOn) return
         setCompose({ mode: 'replyAll', aiPromptOpen: true })
         return
       }
@@ -1495,7 +1951,7 @@ function MessageReader({
       }
       onMessageAction(shortcut, message)
     },
-    [message, onMessageAction]
+    [message, onMessageAction, draftFeatureOn]
   )
 
   // R → Reply All, F → Forward, while a message is open and focus isn't in
@@ -1514,13 +1970,14 @@ function MessageReader({
         event.preventDefault()
         runReaderShortcut('forward')
       } else if (key === 'i') {
+        if (!draftFeatureOn) return
         event.preventDefault()
         runReaderShortcut('replyAllWithAi')
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [message, compose, runReaderShortcut])
+  }, [message, compose, runReaderShortcut, draftFeatureOn])
 
   if (!selected) {
     return (
@@ -1618,7 +2075,7 @@ function MessageReader({
   }
 
   async function handleToggleImportant(): Promise<void> {
-    if (!message) return
+    if (!message || message.isVerification) return
     const next = message.aiPriority === 'high' ? null : 'high'
     setMessage({ ...message, aiPriority: next })
     try {
@@ -1655,6 +2112,7 @@ function MessageReader({
         onToggleFlagged={handleToggleFlagged}
         readOnly={message.folder !== 'inbox'}
         aiReady={aiReady}
+        draftFeatureOn={draftFeatureOn}
         categories={categories}
         allowUncategorized={allowUncategorized}
         onSetCategory={handleSetCategory}
@@ -1670,11 +2128,14 @@ function MessageReader({
         onSummarizeThread={handleSummarizeThread}
         summarizingThread={summarizingThread}
         threadFeatureOn={threadFeatureOn}
+        senderGroupName={senderGroupName}
+        senderView={senderView}
+        senderPosition={senderPosition}
       />
-      <header className="shrink-0 border-b px-6 pt-6 pb-4">
-        {(message.aiPriority === 'high' || message.aiNeedsReply) && (
+      <header className="shrink-0 border-b px-6 pt-5 pb-4">
+        {((message.aiPriority === 'high' && !message.isVerification) || message.aiNeedsReply) && (
           <div className="mb-3 flex flex-wrap items-center gap-1.5">
-            {message.aiPriority === 'high' && (
+            {message.aiPriority === 'high' && !message.isVerification && (
               <span className="flex items-center gap-1 rounded-full bg-rose-500/10 px-2 py-0.5 text-xs font-medium text-rose-600">
                 <FlameIcon className="size-3.5" />
                 {t('inbox.important')}
@@ -1727,7 +2188,7 @@ function MessageReader({
           {message.from?.address && message.from.name && (
             <span className="ml-2">&lt;{message.from.address}&gt;</span>
           )}
-          <span className="ml-3">{new Date(message.date).toLocaleString(language)}</span>
+          <span className="ml-3">{new Date(message.date).toLocaleString(locale)}</span>
         </div>
         {message.to.length > 0 && (
           <div className="mt-1 text-xs text-muted-foreground">

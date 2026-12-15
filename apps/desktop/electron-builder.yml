@@ -29,6 +29,18 @@ files:
   - '!*.md'
   - '!**/*.tsbuildinfo'
   - '!build{,/**/*}'
+  # better-sqlite3 ships its C/C++ sources, SQLite amalgamation and rebuild
+  # scripts in the published package. Runtime loading only needs lib/,
+  # package.json, the Electron-ABI .node, and its license. Excluding these
+  # keeps both installers and the unpacked app from carrying a duplicate SQLite
+  # source tree.
+  - '!node_modules/better-sqlite3/{src,deps}{,/**/*}'
+  - '!node_modules/better-sqlite3/build/{deps,obj}{,/**/*}'
+  - '!node_modules/better-sqlite3/build/Release/{obj,obj.target,.deps}{,/**/*}'
+  - '!node_modules/better-sqlite3/build/*.mk'
+  - '!node_modules/better-sqlite3/build/Makefile'
+  - '!node_modules/better-sqlite3/build/config.gypi'
+  - '!node_modules/better-sqlite3/build/gyp-mac-tool'
   # electron-builder only auto-excludes `*-unpacked` dirs from the output
   # directory. Without this, earlier platforms' artifacts (dmg/zip/app) get
   # packed into later asars — Windows arm64 once ballooned to 3.3 GB.
@@ -96,6 +108,13 @@ win:
     - '!*.md'
     - '!**/*.tsbuildinfo'
     - '!build{,/**/*}'
+    - '!node_modules/better-sqlite3/{src,deps}{,/**/*}'
+    - '!node_modules/better-sqlite3/build/{deps,obj}{,/**/*}'
+    - '!node_modules/better-sqlite3/build/Release/{obj,obj.target,.deps}{,/**/*}'
+    - '!node_modules/better-sqlite3/build/*.mk'
+    - '!node_modules/better-sqlite3/build/Makefile'
+    - '!node_modules/better-sqlite3/build/config.gypi'
+    - '!node_modules/better-sqlite3/build/gyp-mac-tool'
     - '!native{,/**/*}'
   # One universal installer per build (x64 + ARM64 packed together, the
   # installer picks the matching app at install time). `${arch}` expands to

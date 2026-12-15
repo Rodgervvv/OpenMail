@@ -399,6 +399,100 @@
     "en": "Conversation summary · {count} messages",
     "zh-CN": "会话摘要 · {count} 封邮件"
   },
+  "inbox.senderGrouping": {
+    "en": "Group by sender",
+    "zh-CN": "按发件人聚合"
+  },
+  "inbox.senderGroupingShort": {
+    "en": "Group",
+    "zh-CN": "聚合"
+  },
+  "inbox.senderGroupingOn": {
+    "en": "Grouped by sender",
+    "zh-CN": "按发件人聚合"
+  },
+  "inbox.senderGroupingOff": {
+    "en": "Show individually",
+    "zh-CN": "逐封显示"
+  },
+  "inbox.senderGroupingToggle": {
+    "en": "Switch sender grouping for {email}",
+    "zh-CN": "调整 {email} 的聚合方式"
+  },
+  "inbox.senderGroupingGlobal": {
+    "en": "Switch sender grouping for this list",
+    "zh-CN": "切换当前列表的按发件人聚合"
+  },
+  "inbox.senderGroupingSenderCount": {
+    "en": {
+      "one": "{count} sender",
+      "other": "{count} senders"
+    },
+    "zh-CN": {
+      "one": "{count} 个发件人",
+      "other": "{count} 个发件人"
+    }
+  },
+  "inbox.senderGroupingMessageCount": {
+    "en": {
+      "one": "{count} message",
+      "other": "{count} messages"
+    },
+    "zh-CN": {
+      "one": "{count} 封邮件",
+      "other": "{count} 封邮件"
+    }
+  },
+  "inbox.senderGroupingSummary": {
+    "en": "Grouping {messages}; {senders}",
+    "zh-CN": "聚合 {messages}；{senders}"
+  },
+  "inbox.senderGroupingFlatSummary": {
+    "en": "Showing {messages} individually",
+    "zh-CN": "逐封显示 {messages}"
+  },
+  "inbox.senderGroupingBack": {
+    "en": "Back to inbox",
+    "zh-CN": "返回收件箱"
+  },
+  "inbox.senderGroupingUnreadCount": {
+    "en": "{count} unread",
+    "zh-CN": "{count} 未读"
+  },
+  "inbox.senderGroupingAllMessages": {
+    "en": "All messages from this sender",
+    "zh-CN": "该发件人的全部来信"
+  },
+  "inbox.senderGroupingRead": {
+    "en": "Read",
+    "zh-CN": "已读"
+  },
+  "inbox.senderGroupingBackHint": {
+    "en": "Return to the sender list",
+    "zh-CN": "返回发件人聚合列表"
+  },
+  "inbox.senderGroupingEnter": {
+    "en": "View all",
+    "zh-CN": "查看全部"
+  },
+  "inbox.senderGroupingRestore": {
+    "en": "Group sender",
+    "zh-CN": "恢复聚合"
+  },
+  "inbox.senderGroupingMemberCount": {
+    "en": {
+      "one": "{sender} · {count} message",
+      "other": "{sender} · {count} messages"
+    },
+    "zh-CN": {
+      "one": "{sender} · 同发件人 {count} 封",
+      "other": "{sender} · 同发件人 {count} 封"
+    }
+  },
+  "inbox.senderGroupingLatest": {
+    "en": "Latest {date}",
+    "zh-CN": "最新 {date}"
+  },
   "compose.titleNew": {
     "en": "New Message",
     "zh-CN": "写新邮件"
@@ -1094,6 +1188,22 @@
   "ai.description": {
     "en": "OpenMail talks to any AI endpoint you point it at — a hosted API, a gateway, or a model running on your own machine. Save only works after a real test call succeeds.",
     "zh-CN": "OpenMail 可以接入任意 AI 接口——在线 API、中转网关，或本机运行的模型。只有真实调用测试通过后才能保存。"
+  },
+  "ai.masterTitle": {
+    "en": "AI features",
+    "zh-CN": "AI 功能"
+  },
+  "ai.masterSwitch": {
+    "en": "Enable or disable all AI features",
+    "zh-CN": "开启或关闭全部 AI 功能"
+  },
+  "ai.masterOnHint": {
+    "en": "Configure your model below and choose which features are available.",
+    "zh-CN": "可在下方配置模型，并选择需要启用的具体功能。"
+  },
+  "ai.masterOffHint": {
+    "en": "While off, settings below are locked and AI features are unavailable; saved configuration and existing results are kept.",
+    "zh-CN": "关闭时无法修改下方配置或使用 AI 功能；已保存的配置和已有结果会保留。"
   },
   "ai.protocol": {
     "en": "API protocol",
@@ -2019,6 +2129,10 @@
     "en": "Check again",
     "zh-CN": "重新检查"
   },
+  "about.installOnQuit": {
+    "en": "Install on quit",
+    "zh-CN": "退出时安装"
+  },
   "about.checkForUpdates": {
     "en": "Check for updates",
     "zh-CN": "检查更新"
@@ -2080,12 +2194,12 @@
     "zh-CN": "更新已下载 — 将在退出 OpenMail 时安装。"
   },
   "about.updateDownloadedManualVersion": {
-    "en": "Version {version} downloaded. This build is not code-signed, so macOS cannot install it automatically — replace OpenMail.app with the downloaded copy by hand (see the update file opened in Finder).",
-    "zh-CN": "版本 {version} 已下载。当前构建未经过代码签名，macOS 无法自动安装 — 请用下载的副本手动替换 OpenMail.app（已在访达中打开更新文件）。"
+    "en": "Version {version} downloaded. This build lacks a Developer ID signature, so macOS cannot install it automatically — replace OpenMail.app with the downloaded copy by hand (see the update file opened in Finder).",
+    "zh-CN": "版本 {version} 已下载。当前构建缺少 Developer ID 签名，macOS 无法自动安装 — 请用下载的副本手动替换 OpenMail.app（已在访达中打开更新文件）。"
   },
   "about.updateDownloadedManual": {
-    "en": "Update downloaded. This build is not code-signed, so macOS cannot install it automatically — replace OpenMail.app with the downloaded copy by hand (see the update file opened in Finder).",
-    "zh-CN": "更新已下载。当前构建未经过代码签名，macOS 无法自动安装 — 请用下载的副本手动替换 OpenMail.app（已在访达中打开更新文件）。"
+    "en": "Update downloaded. This build lacks a Developer ID signature, so macOS cannot install it automatically — replace OpenMail.app with the downloaded copy by hand (see the update file opened in Finder).",
+    "zh-CN": "更新已下载。当前构建缺少 Developer ID 签名，macOS 无法自动安装 — 请用下载的副本手动替换 OpenMail.app（已在访达中打开更新文件）。"
   },
   "about.openDownloadedUpdate": {
     "en": "Show downloaded update",
@@ -2130,6 +2244,10 @@
   "errors.ai.notConfigured": {
     "en": "Set up your AI API endpoint in Settings first.",
     "zh-CN": "请先在设置中配置 AI API 接入。"
+  },
+  "errors.ai.masterDisabled": {
+    "en": "AI features are turned off. Turn on the AI master switch in Settings → AI first.",
+    "zh-CN": "AI 功能总开关已关闭。请先在“设置 → AI”中开启。"
   },
   "errors.ai.noApiKey": {
     "en": "This AI endpoint needs an API key — add one in Settings.",
@@ -2574,8 +2692,8 @@
     "zh-CN": "默认关闭。大量邮件会在后台分批分析。"
   },
   "accounts.analyzeOnAddUnavailable": {
-    "en": "Set up AI in Settings first.",
-    "zh-CN": "请先在设置中配置 AI。"
+    "en": "Turn on AI and configure an endpoint in Settings first.",
+    "zh-CN": "请先在“设置 → AI”中开启并配置 AI。"
   },
   "inbox.copyCode": {
     "en": "Copy verification code",

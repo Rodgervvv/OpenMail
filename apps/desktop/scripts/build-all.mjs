@@ -7,6 +7,8 @@
  *   node scripts/build-all.mjs --platform=mac  # macOS only
  *   node scripts/build-all.mjs --platform=win  # Windows only
  *   node scripts/build-all.mjs --arch=x64      # narrow to one architecture
+ *   node scripts/build-all.mjs --prepare-release
+ *                                              # release build; no upload
  *
  * Output (release/):
  *   OpenMail-<version>-mac-arm64.dmg / OpenMail-<version>-mac-x64.dmg
@@ -23,23 +25,32 @@
  * - The Contacts add-on (native/mac-contacts-native) is Objective-C++ and
  *   macOS-only: electron-builder compiles it per Mac arch and the Windows
  *   bundle excludes it (the runtime never touches it off macOS).
- * - Without .signing/release.env the Mac build is unsigned and un-notarized;
- *   ./release.sh remains the signed release path. Windows is unsigned too,
- *   so SmartScreen shows its usual first-run prompt.
+ * - Without .signing/release.env the Mac build is ad-hoc signed and
+ *   un-notarized; ./release.sh remains the signed release path. Windows is
+ *   unsigned too, so SmartScreen shows its usual first-run prompt.
  * - The host's own native binaries are restored before the script exits,
  *   so `npm run dev` keeps working afterwards.
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
-// This app lives in apps/desktop; its build inputs are relative to that dir,
-// but release credentials stay at the repository root so one file serves every
-// product in the monorepo.
+// This app lives in apps/desktop and its build inputs are relative to that
+// directory. Release credentials stay at the repository root for OpenMail
+// releases.
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const REPO_ROOT = resolve(ROOT, '..', '..')
 const OUT_DIR = join(ROOT, 'release')
@@ -59,12 +70,12 @@ function fail(message) {
 
 function usage() {
   console.log(
-    'usage: node scripts/build-all.mjs [--platform=all|mac|win] [--arch=arm64|x64] [--publish]'
+    'usage: node scripts/build-all.mjs [--platform=all|mac|win] [--arch=arm64|x64] [--publish|--prepare-release]'
   )
 }
 
 function parseArgs(argv) {
-  const opts = { platform: 'all', arch: null, publish: false }
+  const opts = { platform: 'all', arch: null, prepareRelease: false, publish: false }
   for (const raw of argv) {
     if (raw === '--help' || raw === '-h') {
       usage()
@@ -72,6 +83,10 @@ function parseArgs(argv) {
     }
     if (raw === '--publish') {
       opts.publish = true
+      continue
+    }
+    if (raw === '--prepare-release') {
+      opts.prepareRelease = true
       continue
     }
     const [key, value] = raw.split('=')
@@ -85,6 +100,11 @@ function parseArgs(argv) {
   }
   if (opts.arch != null && !ARCHES.includes(opts.arch)) {
     fail(`--arch must be arm64 or x64 (got "${opts.arch}")`)
+  }
+  if (opts.arch != null && opts.platform !== 'mac') {
+    fail(
+      '--arch is supported only for macOS; the Windows installer must contain both x64 and ARM64'
+    )
   }
   return opts
 }
@@ -218,26 +238,47 @@ function loadSigningEnv() {
     }
     vars[match[1]] = value
   }
-  const hasCert = vars.CSC_LINK != null || vars.CSC_NAME != null
-  const hasNotary = vars.APPLE_ID != null || vars.APPLE_API_KEY != null
-  console.log(
-    `  certificate: ${hasCert ? 'yes' : 'no'}   notarization: ${hasNotary ? 'yes' : 'no'}`
+  const hasCert = Boolean(vars.CSC_LINK || vars.CSC_NAME)
+  const hasNotaryAppleId = Boolean(
+    vars.APPLE_ID && vars.APPLE_APP_SPECIFIC_PASSWORD && vars.APPLE_TEAM_ID
   )
+  const hasNotaryApiKey = Boolean(
+    vars.APPLE_API_KEY && vars.APPLE_API_KEY_ID && vars.APPLE_API_ISSUER
+  )
+  const hasNotaryKeychain = Boolean(vars.APPLE_KEYCHAIN_PROFILE)
+  const hasNotary = hasNotaryAppleId || hasNotaryApiKey || hasNotaryKeychain
+  const isReleaseBuild =
+    process.argv.includes('--publish') || process.argv.includes('--prepare-release')
+  console.log(
+    `  certificate: ${hasCert ? 'yes' : 'no'}   notarization: ${
+      hasNotary ? 'yes' : isReleaseBuild ? 'missing' : 'no'
+    }`
+  )
+  if (isReleaseBuild && (vars.CSC_LINK || vars.CSC_NAME) && !hasNotary) {
+    throw new Error(
+      'A release build with signing credentials requires complete notarization credentials'
+    )
+  }
   return vars
 }
 
 function packageEverything(opts, signing) {
   const cli = join(ROOT, 'node_modules/electron-builder/cli.js')
   if (!existsSync(cli)) fail('electron-builder is not installed')
+  const publishMode = opts.publish ? '--publish=always' : '--publish=never'
   const args = [
     cli,
-    // `--publish` is only set by release.sh, which has already tagged and
-    // pushed; a plain `npm run dist` never uploads anything.
-    opts.publish ? '--publish=always' : '--publish=never',
+    // `--publish` uploads directly. `--prepare-release` validates and packages
+    // the same release inputs but leaves release.sh to upload only after local
+    // artifact checks pass. A plain `npm run dist` never uploads anything.
+    publishMode,
     `--config.directories.output=${OUT_DIR}`,
     ...platformFlags(opts)
   ]
   const env = {}
+  if (signing != null && opts.platform !== 'win' && !signing.CSC_LINK && !signing.CSC_NAME) {
+    fail('signed release credentials require a macOS Developer ID certificate')
+  }
   if (signing == null) {
     // No credentials: ad-hoc sign every Mac arch with the hardened runtime.
     // (Without this x64 ships unsigned while arm64 gets an ad-hoc fallback.)
@@ -282,35 +323,42 @@ function verifyMacApps(signing) {
     // inside the parentheses, and a Developer ID build also prints
     // `Authority=Developer ID Application: …`.
     const flags = output.match(/flags=([^\n]+)/)?.[1]?.trim() ?? ''
-    const identity = output.match(/Authority=([^\n]+)/)?.[1]?.trim() ?? '(ad-hoc)'
+    const authorities = [...output.matchAll(/Authority=([^\n]+)/g)].map((match) => match[1].trim())
+    const developerId = authorities.find((authority) =>
+      authority.startsWith('Developer ID Application:')
+    )
+    const identity = developerId ?? authorities[0] ?? '(ad-hoc)'
     const adhoc = output.includes('adhoc')
     if (signing != null && adhoc) {
       fail(`${label}: still ad-hoc signed although credentials were provided`)
     }
+    if (signing != null && !developerId) {
+      fail(`${label}: expected a Developer ID Application signature, found ${identity}`)
+    }
     console.log(`  ${label}: ${identity} — flags=${flags || 'none'}`)
-    // A valid signature is not enough: dyld also refuses to load the Electron
-    // framework when the app and the framework carry different identities (the
-    // ad-hoc case). Launch the binary for a moment and require it to stay up.
-    // The host arch can only execute its own build; x64 on arm64 needs Rosetta.
+    // A valid signature is not enough. Exercise the packaged application end
+    // to end through Playwright with a fresh profile. The smoke checks the
+    // packaged renderer, preload bridge, SQLite schema, and clean shutdown.
+    // Prefer the host's own bundle; x64 on arm64 may need Rosetta.
     const hostMatches = label === `mac-${process.arch === 'x64' ? 'x64' : 'arm64'}`
     if (hostMatches) {
-      const binary = join(appPath, 'Contents/MacOS/OpenMail')
-      const launch = spawnSync(binary, [], { timeout: 6000, encoding: 'utf8' })
-      // `timeout` means it kept running until we killed it — that is a pass.
-      // Any other exit (dyld error, crash) is a failure.
-      if (launch.error?.code !== 'ETIMEDOUT' && launch.status !== null) {
-        fail(
-          `${label}: app exited immediately at launch (status ${launch.status})\n${launch.stderr ?? ''}`
-        )
+      const smokeScript = join(ROOT, 'scripts/smoke-packaged.mjs')
+      const smoke = spawnSync(process.execPath, [smokeScript, appPath], {
+        timeout: 45_000,
+        encoding: 'utf8'
+      })
+      if (smoke.status !== 0) {
+        const detail = `${smoke.stdout ?? ''}${smoke.stderr ?? ''}`.trim()
+        throw new Error(`${label}: packaged startup smoke failed\n${detail}`)
       }
-      console.log(`  ${label}: launched and stayed running`)
+      console.log(`  ${label}: packaged renderer, preload, SQLite, and shutdown passed`)
     }
   }
 }
 
 function printArtifacts() {
   const files = readdirSync(OUT_DIR)
-    .filter((name) => /\.(dmg|zip|exe)$/i.test(name))
+    .filter((name) => /\.(dmg|zip|exe|ya?ml)$/i.test(name))
     .sort()
   console.log('\n=== artifacts ===')
   if (files.length === 0) console.log('  (none — check the log above)')
@@ -318,6 +366,111 @@ function printArtifacts() {
     const mb = statSync(join(OUT_DIR, name)).size / 1024 / 1024
     console.log(`  ${name} (${mb.toFixed(0)} MB)`)
   }
+}
+
+/**
+ * A full build starts from an empty output directory. An architecture-specific
+ * build keeps existing artifacts for the other architecture, but removes this
+ * target's prior bundle and installers so a failed rebuild cannot leave a
+ * stale artifact that looks current.
+ */
+function prepareOutput(opts) {
+  mkdirSync(OUT_DIR, { recursive: true })
+  if (opts.arch == null) {
+    if (opts.platform === 'all') {
+      rmSync(OUT_DIR, { recursive: true, force: true })
+      mkdirSync(OUT_DIR, { recursive: true })
+    } else if (opts.platform === 'mac') {
+      for (const name of ['mac', 'mac-arm64', 'mac-universal']) {
+        rmSync(join(OUT_DIR, name), { recursive: true, force: true })
+      }
+      for (const name of readdirSync(OUT_DIR, { withFileTypes: true })) {
+        if (
+          /^OpenMail-.*-mac-[^/]+\.(dmg|zip)$/i.test(name.name) ||
+          name.name === 'latest-mac.yml'
+        ) {
+          rmSync(join(OUT_DIR, name.name), { recursive: true, force: true })
+        }
+      }
+    } else {
+      for (const name of ['win-unpacked', 'win-arm64-unpacked', 'win-ia32-unpacked']) {
+        rmSync(join(OUT_DIR, name), { recursive: true, force: true })
+      }
+      for (const name of readdirSync(OUT_DIR, { withFileTypes: true })) {
+        if (
+          /^OpenMail-.*-win-setup\.(exe|exe\.blockmap)$/i.test(name.name) ||
+          name.name === 'latest.yml'
+        ) {
+          rmSync(join(OUT_DIR, name.name), { recursive: true, force: true })
+        }
+      }
+      for (const name of readdirSync(OUT_DIR)) {
+        if (/^openmail-.*-(x64|arm64)\.nsis\.7z$/i.test(name)) {
+          rmSync(join(OUT_DIR, name), { force: true })
+        }
+      }
+    }
+    return
+  }
+
+  const appDir = {
+    arm64: join(OUT_DIR, 'mac-arm64'),
+    x64: join(OUT_DIR, 'mac')
+  }[opts.arch]
+  rmSync(appDir, { recursive: true, force: true })
+
+  for (const name of readdirSync(OUT_DIR)) {
+    const matchesArtifactSuffix =
+      /\.(dmg|zip|exe)\.blockmap$/i.test(name) || /\.(dmg|zip|exe)$/i.test(name)
+    if (!matchesArtifactSuffix || !name.includes(`.${opts.arch}.`)) continue
+    rmSync(join(OUT_DIR, name), { force: true })
+  }
+}
+
+/**
+ * electron-builder emits a manifest only for the architecture requested by an
+ * incremental build. Rebuild it from every preserved Mac artifact so an
+ * arm64-then-x64 sequence still publishes one complete dual-architecture
+ * update manifest.
+ */
+function writeCompleteMacManifest(opts) {
+  if (opts.platform === 'win') return
+  const packageJson = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+  const artifacts = readdirSync(OUT_DIR)
+    .filter((name) => /^OpenMail-.*-mac-(arm64|x64)\.(dmg|zip)$/i.test(name))
+    .sort((left, right) => {
+      const extensionOrder = Number(left.endsWith('.zip')) - Number(right.endsWith('.zip'))
+      return extensionOrder || left.localeCompare(right)
+    })
+    .map((name) => ({
+      url: name,
+      sha512: createHash('sha512')
+        .update(readFileSync(join(OUT_DIR, name)))
+        .digest('base64'),
+      size: statSync(join(OUT_DIR, name)).size
+    }))
+  if (artifacts.length === 0) return
+
+  const preferredArch = opts.arch ?? (process.arch === 'x64' ? 'x64' : 'arm64')
+  const preferredPath =
+    artifacts.find((artifact) => artifact.url.includes(`-mac-${preferredArch}.zip`))?.url ??
+    artifacts.find((artifact) => artifact.url.endsWith('.zip'))?.url ??
+    artifacts[0].url
+  const preferred = artifacts.find((artifact) => artifact.url === preferredPath) ?? artifacts[0]
+  const manifest = [
+    `version: ${packageJson.version}`,
+    'files:',
+    ...artifacts.flatMap((artifact) => [
+      `  - url: ${artifact.url}`,
+      `    sha512: ${artifact.sha512}`,
+      `    size: ${artifact.size}`
+    ]),
+    `path: ${preferred.url}`,
+    `sha512: ${preferred.sha512}`,
+    `releaseDate: '${new Date().toISOString()}'`,
+    ''
+  ].join('\n')
+  writeFileSync(join(OUT_DIR, 'latest-mac.yml'), manifest)
 }
 
 function main() {
@@ -349,11 +502,11 @@ function main() {
   let failure = null
   try {
     compile()
-    rmSync(OUT_DIR, { recursive: true, force: true })
-    mkdirSync(OUT_DIR, { recursive: true })
+    prepareOutput(opts)
     packagingStarted = true
     packageEverything(opts, signing)
     verifyMacApps(signing)
+    writeCompleteMacManifest(opts)
   } catch (err) {
     failure = err
     console.error(`\n[build-all] failed: ${err?.message ?? err}`)
@@ -367,9 +520,7 @@ function main() {
   }
   printArtifacts()
   if (signing != null) {
-    console.log(
-      '\nDone. Mac builds signed and notarized with the provided Developer ID credentials.'
-    )
+    console.log('\nDone. Mac builds are signed with the provided Developer ID credentials.')
   } else {
     console.log(
       '\nDone. Unsigned builds (ad-hoc Mac, unsigned Windows). Drop a Developer ID .p12 + notarization credentials into .signing/release.env (template: .signing/release.env.example) to produce signed, notarized installers.'

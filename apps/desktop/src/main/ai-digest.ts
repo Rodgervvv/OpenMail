@@ -1,4 +1,4 @@
-import { generateObject, generateText, type LanguageModel } from 'ai'
+import { generateText, type LanguageModel } from 'ai'
 import { z } from 'zod'
 import type {
   AiDigestResult,
@@ -8,6 +8,7 @@ import type {
   SummaryLanguage
 } from '../shared/settings'
 import { SUMMARY_LANGUAGES } from '../shared/settings'
+import { generateJsonObject } from './ai-json'
 import { recordAiUsage } from './settings-store'
 
 /**
@@ -76,11 +77,12 @@ greetings, signatures and marketing fluff. Never invent facts.`
 Messages (newest first, ${previews.length} total):
 ${lines}`
 
-  const { object, usage } = await generateObject({
+  const { object, usage } = await generateJsonObject({
     model: input.model,
     schema: digestSchema,
     system,
     prompt,
+    responseShape: '{"points":["one short bullet","another short bullet"]}',
     maxOutputTokens: 500
   })
   recordAiUsage('digest', usage).catch(() => {})
@@ -137,11 +139,12 @@ Never invent facts, dates, names or commitments.`
 
 ${lines}`
 
-  const { object, usage } = await generateObject({
+  const { object, usage } = await generateJsonObject({
     model: input.model,
     schema: threadSchema,
     system,
     prompt,
+    responseShape: '{"points":["one short bullet","another short bullet"]}',
     maxOutputTokens: 600
   })
   recordAiUsage('thread', usage).catch(() => {})

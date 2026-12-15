@@ -176,7 +176,8 @@ function makeRealtimeClient(account: Account, password: string): ImapFlow {
   )
 }
 
-function computeReconnectDelay(attempt: number): number {
+/** Exponential reconnect delay, capped so a broken server cannot stall forever. */
+export function computeReconnectDelay(attempt: number): number {
   return Math.min(
     REALTIME_RECONNECT_BASE_MS * Math.max(1, 2 ** Math.max(0, attempt - 1)),
     REALTIME_RECONNECT_MAX_MS

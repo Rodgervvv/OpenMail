@@ -1,10 +1,18 @@
 import { BrowserWindow } from 'electron'
-import type { AiReanalyzeRequest, AiReanalyzeResult } from '../shared/settings'
+import { i18nError } from '../shared/i18n'
+import type {
+  Account,
+  AiReanalyzeRequest,
+  AiReanalyzeResult,
+  CategorizationResult,
+  MessageWithBody,
+  UiSettings
+} from '../shared/settings'
 import { list as listAccounts } from './accounts-store'
 import { categorizeMessage } from './ai-categorize'
 import { getConfiguredAiClient, type ResolvedAiClient } from './ai-client'
 import { applyCategoryAction, resolveCategoryAction } from './category-actions'
-import { syncDeviceNow } from './device-sync'
+import { requestDeviceSyncSoon, syncDeviceNow } from './device-sync'
 import {
   getMessage,
   listRefsForReanalysis,
@@ -15,12 +23,9 @@ import {
   setCategory,
   setVerification
 } from './messages-store'
-import { getUiSettings, recordAiUsage } from './settings-store'
-import {
-  extractAnyVerificationCode,
-  extractVerificationCode,
-  normalizeVerificationCode
-} from './verification'
+import { getUiSettings, isAiEnabled, recordAiUsage } from './settings-store'
+import { resolveVerification } from './verification'
+import { updateDockBadge } from './window-style'
 
 const MAX_PER_PASS = 50
 /** Larger one-shot pass the user can opt into when adding an account. */
@@ -29,25 +34,89 @@ export const INITIAL_ANALYZE_LIMIT = 100
 const MAX_MANUAL_DRAIN = 500
 const NOTIFY_EVERY = 3
 
-let running = false
-/** Options for a trigger that landed while a pass was running. */
-let queued: { accountId?: string; limit: number } | null = null
-
+type MessageRef = { accountId: string; uid: number }
 type CategorizeOptions = { accountId?: string; limit?: number }
 
-function mergeOptions(
-  first: { accountId?: string; limit: number } | null,
-  next: { accountId?: string; limit: number }
-): { accountId?: string; limit: number } {
-  const accountId =
-    first?.accountId && next.accountId && first.accountId === next.accountId
-      ? first.accountId
-      : undefined
-  return {
-    accountId,
-    limit: Math.max(first?.limit ?? 0, next.limit)
+export type QueuedCategorizeJob =
+  | { kind: 'single'; accountId: string; uid: number }
+  | { kind: 'refs'; refs: MessageRef[] }
+  | { kind: 'background'; accountId?: string; limit: number }
+
+type RunnerSingleJob = Extract<QueuedCategorizeJob, { kind: 'single' }> & {
+  resolve: () => void
+  reject: (error: unknown) => void
+}
+
+type RunnerJob =
+  | RunnerSingleJob
+  | Extract<QueuedCategorizeJob, { kind: 'refs' }>
+  | Extract<QueuedCategorizeJob, { kind: 'background' }>
+
+/**
+ * Explicit-message work runs first so a reader click cannot be dropped behind
+ * a background batch. Background passes are coalesced, mirroring the previous
+ * scheduler behavior without overwriting queued single-message targets.
+ */
+export class CategorizeJobQueue<T extends QueuedCategorizeJob = QueuedCategorizeJob> {
+  private priority: T[] = []
+  private manual: T[] = []
+  private background: T[] = []
+
+  enqueue(job: T): void {
+    if (job.kind === 'single') {
+      this.priority.push(job)
+      return
+    }
+    if (job.kind === 'refs') {
+      this.manual.push(job)
+      return
+    }
+
+    const tail = this.background[this.background.length - 1]
+    if (tail?.kind === 'background') {
+      const previous = tail as Extract<QueuedCategorizeJob, { kind: 'background' }>
+      const next = job as Extract<QueuedCategorizeJob, { kind: 'background' }>
+      const accountId =
+        previous.accountId && next.accountId && previous.accountId === next.accountId
+          ? previous.accountId
+          : undefined
+      this.background[this.background.length - 1] = {
+        ...previous,
+        accountId,
+        limit: Math.max(previous.limit, next.limit)
+      } as T
+      return
+    }
+    this.background.push(job)
+  }
+
+  next(): T | undefined {
+    return this.priority.shift() ?? this.manual.shift() ?? this.background.shift()
+  }
+
+  takePriority(): T | undefined {
+    return this.priority.shift()
+  }
+
+  hasPriority(): boolean {
+    return this.priority.length > 0
+  }
+
+  hasManual(): boolean {
+    return this.manual.length > 0
+  }
+
+  hasPending(): boolean {
+    return this.priority.length + this.manual.length + this.background.length > 0
+  }
+
+  clear(): T[] {
+    return [...this.priority.splice(0), ...this.manual.splice(0), ...this.background.splice(0)]
   }
 }
+
+const jobs = new CategorizeJobQueue<RunnerJob>()
+let activeRun: Promise<void> | null = null
 
 /**
  * Whether a background AI pass can actually call a model. Used by the sync
@@ -56,7 +125,7 @@ function mergeOptions(
  */
 export async function canRunAutoCategorization(): Promise<boolean> {
   const settings = await getUiSettings()
-  if (!settings.aiFeatures.categorize) return false
+  if (!settings.aiEnabled || !settings.aiFeatures.categorize) return false
   if (settings.deviceSync.enabled && settings.deviceSync.listenOnly) return false
   try {
     await getConfiguredAiClient()
@@ -66,10 +135,123 @@ export async function canRunAutoCategorization(): Promise<boolean> {
   }
 }
 
-function broadcast(): void {
-  for (const win of BrowserWindow.getAllWindows()) {
-    win.webContents.send('messages:changed', {})
+/** Drop queued AI work immediately when the master switch is turned off. */
+export function cancelPendingAiWork(): void {
+  for (const job of jobs.clear()) {
+    if (job.kind === 'single') job.reject(i18nError('errors.ai.masterDisabled'))
   }
+}
+
+function broadcast(accountId?: string): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    win.webContents.send('messages:changed', { accountId })
+  }
+  updateDockBadge()
+}
+
+function persistResult(
+  message: MessageWithBody,
+  result: CategorizationResult,
+  includeSummary: boolean
+): void {
+  const accountId = message.accountId
+  const uid = message.uid
+  setCategory(accountId, uid, result.categoryId)
+  const verification = resolveVerification(
+    message.subject,
+    message.bodyText || message.bodyHtml || message.snippet,
+    result.isVerification
+  )
+  setVerification(accountId, uid, verification.isVerification, verification.verificationCode)
+  setAiMeta(accountId, uid, {
+    priority: verification.isVerification ? null : result.priority,
+    needsReply: result.needsReply
+  })
+  if (includeSummary) setAiSummary(accountId, uid, result.summary)
+}
+
+async function analyzeMessage(
+  message: MessageWithBody,
+  settings: UiSettings,
+  ai: ResolvedAiClient,
+  accountsById: Map<string, Account>
+): Promise<void> {
+  const result = await categorizeMessage({
+    message,
+    categories: settings.categories,
+    allowUncategorized: settings.allowUncategorized,
+    model: ai.model,
+    summaryLanguage: settings.summaryLanguage,
+    includeSummary: settings.aiFeatures.summarize,
+    includeVerdict: true
+  })
+  recordAiUsage('categorize', result.usage).catch(() => {})
+  persistResult(message, result, settings.aiFeatures.summarize)
+
+  const account = accountsById.get(message.accountId)
+  if (account) {
+    const action = resolveCategoryAction(result.categoryId, settings)
+    await applyCategoryAction(account, message.uid, action)
+  }
+}
+
+async function reanalyzeSingleMessage(ref: MessageRef): Promise<void> {
+  const settings = await getUiSettings()
+  const ai = await getConfiguredAiClient()
+  const message = getMessage(ref.accountId, ref.uid)
+  if (!message) throw new Error(`message not found: accountId=${ref.accountId} uid=${ref.uid}`)
+
+  const accounts = await listAccounts()
+  const accountsById = new Map(accounts.map((account) => [account.id, account]))
+  await analyzeMessage(message, settings, ai, accountsById)
+  broadcast(ref.accountId)
+  if (settings.deviceSync.enabled) requestDeviceSyncSoon()
+}
+
+async function runCategorizeRefs(
+  refs: MessageRef[],
+  settings: UiSettings,
+  ai: ResolvedAiClient,
+  source: 'manual' | 'background'
+): Promise<number> {
+  if (refs.length === 0) return 0
+  const accounts = await listAccounts()
+  const accountsById = new Map(accounts.map((account) => [account.id, account]))
+
+  let touched = 0
+  for (const ref of refs) {
+    if (!(await isAiEnabled())) break
+    await runPendingSingles()
+    if (!(await isAiEnabled())) break
+    if (source === 'background' && jobs.hasManual()) break
+
+    try {
+      const message = getMessage(ref.accountId, ref.uid)
+      if (!message) continue
+      // A priority single-message request may have already handled this row.
+      if (message.categorizedAt !== null) continue
+
+      await analyzeMessage(message, settings, ai, accountsById)
+      touched++
+      if (touched % NOTIFY_EVERY === 0) broadcast(ref.accountId)
+    } catch (error) {
+      console.error(`[ai] categorize failed accountId=${ref.accountId} uid=${ref.uid}:`, error)
+    }
+  }
+
+  if (touched > 0) {
+    broadcast()
+    if (settings.deviceSync.enabled) {
+      if (source === 'manual') {
+        requestDeviceSyncSoon()
+      } else {
+        syncDeviceNow().catch((error) =>
+          console.error('[device-sync] push after categorize failed:', error)
+        )
+      }
+    }
+  }
+  return touched
 }
 
 /**
@@ -84,19 +266,13 @@ function broadcast(): void {
 async function runCategorizePass(limit: number, accountId?: string): Promise<number> {
   const settings = await getUiSettings()
 
-  // Listen-only devices still need to pull snapshots (otherwise they'd never
-  // catch decisions made by another device), but they must not call the model
-  // themselves. Pull, then bail before the categorization loop.
+  if (!settings.aiEnabled) return 0
   if (settings.deviceSync.enabled && settings.deviceSync.listenOnly) {
     await syncDeviceNow()
     return 0
   }
-
-  // Unconfigured (or half-configured) endpoints are a no-op — the user
-  // hasn't finished setup yet, not an error worth logging every pass.
-  // The per-feature toggle is the same kind of no-op: the user turned
-  // categorization off, so there's nothing to do.
   if (!settings.aiFeatures.categorize) return 0
+
   let ai: ResolvedAiClient
   try {
     ai = await getConfiguredAiClient()
@@ -104,9 +280,6 @@ async function runCategorizePass(limit: number, accountId?: string): Promise<num
     return 0
   }
 
-  // Pull any snapshots from other devices first so messages already
-  // categorized elsewhere get flagged locally and drop out of
-  // `listUncategorizedRefs`. No-op when not connected.
   if (settings.deviceSync.enabled) {
     await syncDeviceNow()
   }
@@ -114,95 +287,102 @@ async function runCategorizePass(limit: number, accountId?: string): Promise<num
   const refs = listUncategorizedRefs(limit, accountId)
   if (refs.length === 0) return 0
 
-  const accounts = await listAccounts()
-  const accountsById = new Map(accounts.map((a) => [a.id, a]))
-
-  let touched = 0
-  for (const { accountId, uid } of refs) {
-    const message = getMessage(accountId, uid)
-    if (!message) continue
-    try {
-      const result = await categorizeMessage({
-        message,
-        categories: settings.categories,
-        allowUncategorized: settings.allowUncategorized,
-        model: ai.model,
-        summaryLanguage: settings.summaryLanguage,
-        includeSummary: settings.aiFeatures.summarize,
-        includeVerdict: true
-      })
-      recordAiUsage('categorize', result.usage).catch(() => {})
-      setCategory(accountId, uid, result.categoryId)
-      setAiMeta(accountId, uid, {
-        priority: result.priority,
-        needsReply: result.needsReply
-      })
-      const localCode =
-        extractVerificationCode(
-          message.subject,
-          message.bodyText || message.bodyHtml || message.snippet
-        ) ?? extractAnyVerificationCode(message.bodyText || message.bodyHtml || message.snippet)
-      setVerification(
-        accountId,
-        uid,
-        result.isVerification,
-        normalizeVerificationCode(result.verificationCode) ?? localCode
-      )
-      if (settings.aiFeatures.summarize) {
-        setAiSummary(accountId, uid, result.summary)
-      }
-
-      const account = accountsById.get(accountId)
-      if (account) {
-        const action = resolveCategoryAction(result.categoryId, settings)
-        await applyCategoryAction(account, uid, action)
-      }
-
-      touched++
-      if (touched % NOTIFY_EVERY === 0) broadcast()
-    } catch (err) {
-      console.error(`[ai] categorize failed accountId=${accountId} uid=${uid}:`, err)
-    }
-  }
-  if (touched > 0) {
-    broadcast()
-    // Broadcast the new verdicts to other devices right away instead of
-    // waiting for the next poll tick.
-    if (settings.deviceSync.enabled) {
-      syncDeviceNow().catch((err) =>
-        console.error('[device-sync] push after categorize failed:', err)
-      )
-    }
-  }
+  const touched = await runCategorizeRefs(refs, settings, ai, 'background')
   console.log(`[ai] categorized ${touched}/${refs.length} messages`)
   return touched
 }
 
+async function runManualReanalysis(refs: MessageRef[]): Promise<void> {
+  const settings = await getUiSettings()
+  const ai = await getConfiguredAiClient()
+  const touched = await runCategorizeRefs(refs, settings, ai, 'manual')
+  console.log(`[ai] manual re-analysis handled ${touched}/${refs.length} messages`)
+}
+
+async function runPendingSingles(): Promise<void> {
+  while (jobs.hasPriority()) {
+    if (!(await isAiEnabled())) {
+      cancelPendingAiWork()
+      return
+    }
+    const job = jobs.takePriority() as RunnerSingleJob | undefined
+    if (!job) return
+    await executeSingleJob(job)
+  }
+}
+
+async function executeSingleJob(job: RunnerSingleJob): Promise<void> {
+  try {
+    await reanalyzeSingleMessage({ accountId: job.accountId, uid: job.uid })
+    job.resolve()
+  } catch (error) {
+    console.error(`[ai] reanalyze failed accountId=${job.accountId} uid=${job.uid}:`, error)
+    job.reject(error)
+  }
+}
+
+async function drainQueue(): Promise<void> {
+  while (jobs.hasPending()) {
+    if (!(await isAiEnabled())) {
+      cancelPendingAiWork()
+      return
+    }
+    const job = jobs.next()
+    if (!job) return
+
+    try {
+      if (job.kind === 'single') {
+        await executeSingleJob(job)
+      } else if (job.kind === 'refs') {
+        await runManualReanalysis(job.refs)
+      } else {
+        await runCategorizePass(job.limit, job.accountId)
+      }
+    } catch (error) {
+      console.error('[ai] auto-categorize pass failed:', error)
+    }
+  }
+}
+
+function scheduleRun(): Promise<void> {
+  if (activeRun) return activeRun
+  activeRun = drainQueue().finally(() => {
+    activeRun = null
+    if (jobs.hasPending()) void scheduleRun()
+  })
+  return activeRun
+}
+
+function enqueueSingle(ref: MessageRef): Promise<void> {
+  let resolveJob!: () => void
+  let rejectJob!: (error: unknown) => void
+  const promise = new Promise<void>((resolve, reject) => {
+    resolveJob = resolve
+    rejectJob = reject
+  })
+  jobs.enqueue({
+    kind: 'single',
+    accountId: ref.accountId,
+    uid: ref.uid,
+    resolve: resolveJob,
+    reject: rejectJob
+  })
+  void scheduleRun()
+  return promise
+}
+
 /**
  * Serialized entry point used by the sync scheduler. If a pass is already
- * running, the request is remembered and replayed as soon as it finishes —
- * so a manual re-analysis that lands mid-pass still sees its rows handled.
+ * running, the request is remembered and replayed as soon as it finishes.
  */
 export async function categorizePendingMessages(options: CategorizeOptions = {}): Promise<void> {
-  const requested = { accountId: options.accountId, limit: options.limit ?? MAX_PER_PASS }
-  if (running) {
-    queued = mergeOptions(queued, requested)
-    return
-  }
-  running = true
-  let current: { accountId?: string; limit: number } = requested
-  try {
-    for (;;) {
-      await runCategorizePass(current.limit, current.accountId)
-      if (!queued) break
-      current = queued
-      queued = null
-    }
-  } catch (err) {
-    console.error('[ai] auto-categorize pass failed:', err)
-  } finally {
-    running = false
-  }
+  if (!(await isAiEnabled())) return
+  jobs.enqueue({
+    kind: 'background',
+    accountId: options.accountId,
+    limit: options.limit ?? MAX_PER_PASS
+  })
+  await scheduleRun()
 }
 
 /**
@@ -211,36 +391,23 @@ export async function categorizePendingMessages(options: CategorizeOptions = {})
  *
  * - Single message: awaited, so the reader can re-fetch the fresh verdict as
  *   soon as the call resolves.
- * - Whole bucket: fire-and-forget drain (bounded by `MAX_MANUAL_DRAIN`); the
- *   list updates itself through `messages:changed` broadcasts.
+ * - Whole bucket: fire-and-forget work over exactly the refs in that view;
+ *   the list updates itself through `messages:changed` broadcasts.
  */
 export async function reanalyze(request: AiReanalyzeRequest): Promise<AiReanalyzeResult> {
-  // Check the endpoint before clearing cached verdicts: an unconfigured AI
-  // must fail loudly instead of wiping results and then doing nothing.
   await getConfiguredAiClient()
-  const refs =
-    'query' in request
-      ? listRefsForReanalysis(request.query)
-      : [{ accountId: request.accountId, uid: request.uid }]
-  const changed = resetCategorization(refs)
-  if (changed === 0) return { queued: 0 }
-  broadcast()
 
   if ('query' in request) {
-    void drainInBackground()
-  } else {
-    await categorizePendingMessages()
+    const refs = listRefsForReanalysis(request.query).slice(0, MAX_MANUAL_DRAIN)
+    const changed = resetCategorization(refs)
+    if (changed === 0) return { queued: 0 }
+    broadcast()
+    jobs.enqueue({ kind: 'refs', refs })
+    void scheduleRun()
+    return { queued: changed }
   }
-  return { queued: changed }
-}
 
-/** Work through the manual backlog without blocking the IPC caller. */
-async function drainInBackground(): Promise<void> {
-  let processed = 0
-  while (processed < MAX_MANUAL_DRAIN) {
-    const touched = await runCategorizePass(MAX_PER_PASS)
-    if (touched === 0) break
-    processed += touched
-  }
-  console.log(`[ai] manual re-analysis handled ${processed} messages`)
+  if (!getMessage(request.accountId, request.uid)) return { queued: 0 }
+  await enqueueSingle({ accountId: request.accountId, uid: request.uid })
+  return { queued: 1 }
 }

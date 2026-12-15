@@ -7,7 +7,9 @@ body:
     attributes:
       value: |
         Thanks for the report. For a security problem, **do not** file an
-        issue — use [SECURITY.md](../blob/main/SECURITY.md) instead.
+        issue — use
+        [GitHub Security Advisories](https://github.com/Rodgervvv/OpenMail/security/advisories/new)
+        instead.
   - type: input
     id: version
     attributes:

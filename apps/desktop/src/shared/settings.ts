@@ -190,6 +190,33 @@ export const AI_FEATURES_DEFAULT: AiFeatureToggles = {
   rewrite: true
 }
 
+/** Fresh profiles start with all AI disabled until explicitly enabled. */
+export const AI_ENABLED_DEFAULT = false
+
+/**
+ * Resolve the local AI master switch. Explicit choices always win; profiles
+ * predating the switch keep AI active only when an endpoint was configured.
+ */
+export function resolveAiEnabled(
+  value: unknown,
+  config: Pick<AiApiConfig, 'model'> | null
+): boolean {
+  if (typeof value === 'boolean') return value
+  return Boolean(config?.model.trim())
+}
+
+/** Whether an endpoint has enough information to attempt a model call. */
+export function isAiConfigured(settings: Pick<UiSettings, 'aiApi' | 'hasKey'>): boolean {
+  const config = settings.aiApi
+  if (!config?.model) return false
+  return !aiConfigRequiresKey(config) || settings.hasKey
+}
+
+/** Whether all AI calls and AI-specific settings are currently available. */
+export function isAiUsable(settings: Pick<UiSettings, 'aiEnabled' | 'aiApi' | 'hasKey'>): boolean {
+  return settings.aiEnabled && isAiConfigured(settings)
+}
+
 /**
  * How long an archived message (removed from INBOX upstream) lingers in the
  * local cache before being deleted. Non-archived messages newer than
@@ -412,7 +439,28 @@ export type Category = {
   countMode: CategoryCountMode
 }
 
+/**
+ * Sender aggregation is a presentation preference: the same normalized
+ * sender address is shown once per list, across every account. A sender is
+ * enabled unless its address is in `disabledSenders`; switching the global
+ * mode off never erases those exceptions.
+ */
+export type SenderGroupingConfig = {
+  enabled: boolean
+  disabledSenders: string[]
+}
+
+export const SENDER_GROUPING_DEFAULT: SenderGroupingConfig = {
+  enabled: true,
+  disabledSenders: []
+}
+
 export type UiSettings = {
+  /**
+   * Master switch for all AI configuration and model calls on this device.
+   * Turning it off preserves saved configuration and generated results.
+   */
+  aiEnabled: boolean
   /**
    * The user-defined AI API endpoint. `hasKey` reports whether an API key
    * is on file without ever shipping it to the renderer. Both are null/false
@@ -459,6 +507,8 @@ export type UiSettings = {
   aiReplyPreferences: AiReplyPreferences
   /** Per-feature AI switches (categorize / summarize / draft). */
   aiFeatures: AiFeatureToggles
+  /** Inbox sender aggregation mode and per-address exceptions. */
+  senderGrouping: SenderGroupingConfig
 }
 
 /**
@@ -626,6 +676,8 @@ export type AiApiCredentials = AiApiConfig & {
 }
 
 export type SettingsApi = {
+  /** Persist the local AI master switch without touching saved AI config. */
+  setAiEnabled: (enabled: boolean) => Promise<UiSettings>
   get: () => Promise<UiSettings>
   /** Persist the endpoint config; resolves after a live chat round-trip. */
   setAiApi: (credentials: AiApiCredentials) => Promise<UiSettings>
@@ -652,6 +704,8 @@ export type SettingsApi = {
   setAiReplyPreferences: (preferences: AiReplyPreferences) => Promise<UiSettings>
   /** Persist the per-feature AI switches. */
   setAiFeatures: (features: AiFeatureToggles) => Promise<UiSettings>
+  /** Persist inbox sender aggregation state (global mode + disabled addresses). */
+  setSenderGrouping: (config: SenderGroupingConfig) => Promise<UiSettings>
   /** Lifetime AI call/token counters for the Settings usage panel. */
   getAiUsage: () => Promise<AiUsageSummary>
   /** Zero the usage counters (the user asked; not automatic). */
@@ -1324,6 +1378,8 @@ export type UpdateState = {
    * manually from the downloaded file instead.
    */
   manualInstall?: boolean
+  /** Exact artifact reported by the updater after a manual-install download. */
+  downloadedFile?: string
 }
 
 export type AppInfo = {
