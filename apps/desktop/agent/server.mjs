@@ -1,17 +1,15 @@
 #!/usr/bin/env node
 import { createWriteStream, existsSync } from 'node:fs'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { join, resolve } from 'node:path'
+import { homedir, tmpdir } from 'node:os'
+import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from '@playwright/test'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 const ROOT = resolve(__dirname, '..')
 const MAIN_ENTRY = join(ROOT, 'out', 'main', 'index.js')
-const SHOTS_DIR = join(__dirname, '.shots')
-const LOGS_DIR = join(__dirname, '.logs')
-const LOG_FILE = join(LOGS_DIR, 'app.log')
 const PORT = Number(process.env.AGENT_PORT || 9555)
 
 if (!existsSync(MAIN_ENTRY)) {
@@ -20,8 +18,18 @@ if (!existsSync(MAIN_ENTRY)) {
   process.exit(1)
 }
 
+const SESSION_DIR = await mkdtemp(join(tmpdir(), 'openmail-agent-'))
+const USER_DATA_DIR = join(SESSION_DIR, 'user-data')
+const SHOTS_DIR = join(SESSION_DIR, 'shots')
+const LOG_FILE = join(SESSION_DIR, 'app.log')
+await mkdir(USER_DATA_DIR, { recursive: true })
 await mkdir(SHOTS_DIR, { recursive: true })
-await mkdir(LOGS_DIR, { recursive: true })
+
+const SYSTEM_PROFILE_ROOT = resolve(
+  process.platform === 'darwin'
+    ? join(homedir(), 'Library', 'Application Support')
+    : join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'))
+)
 
 const logStream = createWriteStream(LOG_FILE, { flags: 'w' })
 const writeLog = (prefix, text) => {
@@ -30,7 +38,7 @@ const writeLog = (prefix, text) => {
 
 console.log('[agent] launching Electron…')
 const app = await electron.launch({
-  args: [MAIN_ENTRY],
+  args: [`--user-data-dir=${USER_DATA_DIR}`, MAIN_ENTRY],
   cwd: ROOT,
   env: { ...process.env, NODE_ENV: 'development', OPENMAIL_AGENT: '1' }
 })
@@ -45,6 +53,23 @@ win.on('console', (m) => writeLog(`[renderer ${m.type()}]`, m.text()))
 win.on('pageerror', (e) => writeLog('[renderer error]', `${e.message}\n${e.stack ?? ''}`))
 
 console.log('[agent] window ready:', await win.title())
+
+const actualUserData = await app.evaluate(({ app: electronApp }) => electronApp.getPath('userData'))
+const normalizedUserData = resolve(actualUserData)
+const normalizedExpected = resolve(USER_DATA_DIR)
+const isOutsideSystemProfile = !normalizedUserData.startsWith(`${SYSTEM_PROFILE_ROOT}${sep}`)
+if (
+  normalizedUserData !== normalizedExpected &&
+  (await realpath(actualUserData).catch(() => normalizedUserData)) !==
+    (await realpath(normalizedExpected).catch(() => normalizedExpected))
+) {
+  await app.close().catch(() => {})
+  throw new Error(`Electron ignored the isolated userData directory: ${actualUserData}`)
+}
+if (!isOutsideSystemProfile) {
+  await app.close().catch(() => {})
+  throw new Error(`Electron is using an application profile: ${actualUserData}`)
+}
 
 const readJson = async (req) => {
   const chunks = []
@@ -69,6 +94,8 @@ const routes = {
     title: await win.title(),
     url: win.url(),
     port: PORT,
+    session: SESSION_DIR,
+    userData: USER_DATA_DIR,
     shots: SHOTS_DIR,
     logs: LOG_FILE
   }),
@@ -148,6 +175,7 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`[agent] ready on http://127.0.0.1:${PORT}`)
+  console.log(`[agent] profile: ${USER_DATA_DIR}`)
   console.log(`[agent] shots: ${SHOTS_DIR}`)
   console.log(`[agent] logs:  ${LOG_FILE}`)
 })

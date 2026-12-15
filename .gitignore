@@ -11,8 +11,6 @@ apps/**/out
 apps/**/dist
 apps/**/release
 apps/**/.next
-apps/**/.build
-apps/**/DerivedData
 
 # Long-lived build artifacts by extension
 *.dmg
@@ -43,16 +41,12 @@ Thumbs.db
 .signing/*
 !.signing/release.env.example
 
-# Native / Swift build artifacts
+# Electron native add-on build artifacts
 *.o
 *.a
 *.node
 apps/**/native/**/build/
 apps/**/native/**/prebuilds/
-apps/apple/**/.build/
-apps/apple/**/*.xcodeproj/xcuserdata
-apps/apple/**/*.xcworkspace/xcuserdata
-apps/apple/**/DerivedData
 
 # Icon preview sheet (regenerate from the 1024 master when needed)
 apps/desktop/build/icon-src/preview/

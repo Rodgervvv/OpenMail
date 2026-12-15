@@ -39,13 +39,15 @@ import type {
   ExportLogsResult,
   MessageFolder,
   MessagesQuery,
+  SenderGroupingConfig,
   SummaryLanguage,
   ThemePreference,
   WindowStyle
 } from '../shared/settings'
-import { aiConfigRequiresKey } from '../shared/settings'
+import { validateAndAddAccount } from './account-add'
 import * as accounts from './accounts-store'
-import { reanalyze } from './ai-auto'
+import { saveAiApiAfterProbe } from './ai-api-save'
+import { cancelPendingAiWork, reanalyze } from './ai-auto'
 import { categorizeMessage } from './ai-categorize'
 import { getConfiguredAiClient, testAiApi } from './ai-client'
 import { digestBucket, rewriteText, summarizeThread } from './ai-digest'
@@ -79,6 +81,7 @@ import {
   reloadRealtimeSync,
   triggerSync
 } from './sync-scheduler'
+import { resolveVerification } from './verification'
 import { applyThemeSource, applyWindowStyle, systemAccentColor } from './window-style'
 
 const GITHUB_HOMEPAGE = 'https://github.com/Rodgervvv/OpenMail'
@@ -135,6 +138,7 @@ async function buildLogBundle(): Promise<string> {
     )
     lines.push(`AI model: ${settings.aiApi?.model ?? 'none'}`)
     lines.push(`AI key on file: ${settings.hasKey ? 'yes' : 'no'}`)
+    lines.push(`AI master switch: ${settings.aiEnabled ? 'on' : 'off'}`)
     lines.push(`Poll interval (min): ${settings.pollIntervalMinutes}`)
     lines.push(`Summary language: ${settings.summaryLanguage}`)
     lines.push(`Theme: ${settings.theme}`)
@@ -228,27 +232,23 @@ export function registerIpcHandlers(): void {
   // AI / general settings
   ipcMain.handle('settings:get', () => store.getUiSettings())
 
-  // `save` is gated on a live round-trip: a config that can't answer one
-  // chat call is not saved, so the background pass never runs against a
-  // broken endpoint and the user gets the failure right where they set it up.
+  ipcMain.handle('settings:setAiEnabled', async (_event, enabled: boolean) => {
+    const next = await store.setAiEnabled(enabled === true)
+    if (!next.aiEnabled) cancelPendingAiWork()
+    return next
+  })
+
   ipcMain.handle('settings:setAiApi', async (_event, credentials: AiApiCredentials) => {
-    const key = credentials.clearKey
-      ? null
-      : credentials.apiKey
-        ? credentials.apiKey
-        : await store.getApiKey()
-    if (!key && aiConfigRequiresKey(credentials)) throw i18nError('errors.ai.noApiKey')
-    const probe = await testAiApi(credentials, key)
-    if (!probe.ok) {
-      throw i18nError('errors.ai.testFailed', {
-        status: probe.status,
-        message: probe.error ?? ''
-      })
-    }
-    return store.setAiApi(credentials)
+    await store.assertAiEnabled()
+    return saveAiApiAfterProbe(credentials, {
+      getStoredApiKey: store.getApiKey,
+      probe: testAiApi,
+      save: store.setAiApi
+    })
   })
 
   ipcMain.handle('settings:listModels', async (_event, config: AiApiConfig, apiKey?: string) => {
+    await store.assertAiEnabled()
     // Listing is best-effort and often called before the key is saved,
     // so a fresh type-in wins over the stored key.
     const key = apiKey || (await store.getApiKey())
@@ -258,6 +258,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(
     'settings:testAiApi',
     async (_event, credentials: AiApiCredentials): Promise<AiApiTestResult> => {
+      await store.assertAiEnabled()
       const key = credentials.clearKey ? null : credentials.apiKey || (await store.getApiKey())
       return testAiApi(credentials, key)
     }
@@ -332,6 +333,7 @@ export function registerIpcHandlers(): void {
   )
 
   ipcMain.handle('settings:setSummaryLanguage', async (_event, language: SummaryLanguage) => {
+    await store.assertAiEnabled()
     const next = await store.setSummaryLanguage(language)
     requestDeviceSyncSoon()
     return next
@@ -341,17 +343,29 @@ export function registerIpcHandlers(): void {
     store.setUiLanguage(language)
   )
 
-  ipcMain.handle('settings:setAiReplyPreferences', (_event, preferences: AiReplyPreferences) =>
-    store.setAiReplyPreferences(preferences)
+  ipcMain.handle(
+    'settings:setAiReplyPreferences',
+    async (_event, preferences: AiReplyPreferences) => {
+      await store.assertAiEnabled()
+      return store.setAiReplyPreferences(preferences)
+    }
   )
 
-  ipcMain.handle('settings:setAiFeatures', (_event, features: AiFeatureToggles) =>
-    store.setAiFeatures(features)
+  ipcMain.handle('settings:setAiFeatures', async (_event, features: AiFeatureToggles) => {
+    await store.assertAiEnabled()
+    return store.setAiFeatures(features)
+  })
+
+  ipcMain.handle('settings:setSenderGrouping', (_event, config: SenderGroupingConfig) =>
+    store.setSenderGrouping(config)
   )
 
   ipcMain.handle('settings:getAiUsage', () => store.getAiUsage())
 
-  ipcMain.handle('settings:resetAiUsage', () => store.resetAiUsage())
+  ipcMain.handle('settings:resetAiUsage', async () => {
+    await store.assertAiEnabled()
+    return store.resetAiUsage()
+  })
 
   // Cross-device sync
   ipcMain.handle('deviceSync:get', () => getDeviceSyncStatus())
@@ -398,9 +412,11 @@ export function registerIpcHandlers(): void {
   })
 
   ipcMain.handle('accounts:add', async (_event, draft: AccountDraft) => {
-    await testImapAuth(draft)
-    await testSmtpAuth(draft)
-    const account = await accounts.add(draft)
+    const account = await validateAndAddAccount(draft, {
+      testImap: testImapAuth,
+      testSmtp: testSmtpAuth,
+      save: accounts.add
+    })
     reloadRealtimeSync().catch((err) =>
       console.error(`[imap:idle] failed to start watcher for ${account.email}:`, err)
     )
@@ -563,6 +579,7 @@ export function registerIpcHandlers(): void {
 
   // AI
   ipcMain.handle('ai:categorize', async (_event, accountId: string, uid: number) => {
+    await store.assertAiEnabled()
     const settings = await store.getUiSettings()
     const ai = await getConfiguredAiClient()
     const message = messages.getMessage(accountId, uid)
@@ -579,8 +596,23 @@ export function registerIpcHandlers(): void {
       includeVerdict: true
     })
     store.recordAiUsage('categorize', result.usage).catch(() => {})
+    const verification = resolveVerification(
+      message.subject,
+      message.bodyText || message.bodyHtml || message.snippet,
+      result.isVerification
+    )
     messages.setCategory(accountId, uid, result.categoryId)
-    messages.setAiMeta(accountId, uid, { priority: result.priority, needsReply: result.needsReply })
+    messages.clearAiPriority(accountId, uid)
+    messages.setAiMeta(accountId, uid, {
+      priority: verification.isVerification ? null : result.priority,
+      needsReply: result.needsReply
+    })
+    messages.setVerification(
+      accountId,
+      uid,
+      verification.isVerification,
+      verification.verificationCode
+    )
     if (settings.aiFeatures.summarize) messages.setAiSummary(accountId, uid, result.summary)
     notifyChanged(accountId)
     requestDeviceSyncSoon()
@@ -600,6 +632,7 @@ export function registerIpcHandlers(): void {
   // pass does.
 
   ipcMain.handle('ai:digest', async (_event, request: AiDigestRequest): Promise<AiDigestResult> => {
+    await store.assertAiEnabled()
     const settings = await store.getUiSettings()
     if (!settings.aiFeatures.digest) throw i18nError('errors.ai.digestDisabled')
     const ai = await getConfiguredAiClient()
@@ -633,6 +666,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(
     'ai:summarizeThread',
     async (_event, accountId: string, uid: number): Promise<AiThreadSummary> => {
+      await store.assertAiEnabled()
       const settings = await store.getUiSettings()
       if (!settings.aiFeatures.threadSummary) throw i18nError('errors.ai.threadDisabled')
       const ai = await getConfiguredAiClient()
@@ -656,6 +690,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(
     'ai:rewrite',
     async (_event, request: AiRewriteRequest): Promise<AiRewriteResult> => {
+      await store.assertAiEnabled()
       const settings = await store.getUiSettings()
       if (!settings.aiFeatures.rewrite) throw i18nError('errors.ai.rewriteDisabled')
       const ai = await getConfiguredAiClient()
@@ -669,6 +704,7 @@ export function registerIpcHandlers(): void {
   )
 
   ipcMain.handle('ai:draftReply', async (_event, request: AiDraftReplyRequest) => {
+    await store.assertAiEnabled()
     const settings = await store.getUiSettings()
     if (!settings.aiFeatures.draftReplies) throw i18nError('errors.ai.draftDisabled')
     const ai = await getConfiguredAiClient()
@@ -700,9 +736,20 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(
     'messages:setPriority',
     (_event, accountId: string, uid: number, priority: AiPriority | null) => {
+      const message = messages.getMessage(accountId, uid)
+      if (!message) {
+        throw i18nError('errors.message.notFound')
+      }
+      if (message.isVerification && priority === 'high') {
+        messages.setVerification(accountId, uid, true, message.verificationCode)
+        messages.clearAiPriority(accountId, uid)
+        notifyChanged(accountId)
+        requestDeviceSyncSoon()
+        return
+      }
       messages.setAiMeta(accountId, uid, {
         priority,
-        needsReply: messages.getMessage(accountId, uid)?.aiNeedsReply ?? null
+        needsReply: message.aiNeedsReply
       })
       notifyChanged(accountId)
       // Carry the manual verdict to other devices so an old copy doesn't

@@ -1,2 +1,3 @@
+# Legacy local control-server artifacts. Current sessions use the OS temp dir.
 .shots/
 .logs/

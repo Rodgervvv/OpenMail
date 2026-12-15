@@ -4,6 +4,7 @@ import type { Account, AccountDraft, EmailAddress, EmailDraft } from '../shared/
 import { getPassword } from './accounts-store'
 import { recordMessageAddresses } from './contacts-store'
 import { smtpTransport } from './mail-server'
+import { normalizeSmtpError } from './smtp-error'
 
 function makeTransporter(
   server: Account['smtp'],
@@ -31,18 +32,7 @@ export async function testSmtpAuth(draft: AccountDraft): Promise<void> {
   try {
     await transporter.verify()
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    const code = (err as { code?: string } | null)?.code
-    if (code === 'EAUTH') {
-      throw i18nError('errors.smtp.authFailed', { message })
-    }
-    if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
-      throw i18nError('errors.imap.resolveHost', { message })
-    }
-    if (code === 'ETIMEDOUT' || code === 'ECONNREFUSED' || code === 'ESOCKET') {
-      throw i18nError('errors.smtp.unreachable', { message })
-    }
-    throw i18nError('errors.smtp.authFailed', { message })
+    throw normalizeSmtpError(err)
   } finally {
     transporter.close()
   }

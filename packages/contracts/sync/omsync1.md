@@ -1,9 +1,8 @@
 # OMSYNC1 snapshot format
 
-Version 1 is the cross-device sync envelope shared by the desktop and Apple
-lines. The desktop implementation lives in
-`apps/desktop/src/main/device-sync/crypto.ts`; the Apple implementation is
-still pending and must be validated against `sync/vectors.json` before it ships.
+Version 1 is the cross-device sync envelope used by OpenMail on macOS and
+Windows. The Electron implementation lives in
+[`crypto.ts`](../../../apps/desktop/src/main/device-sync/crypto.ts).
 
 A change that breaks any rule below needs a new magic string (and therefore a
 new format version). Do not silently change the flags or the KDF parameters.
@@ -61,9 +60,8 @@ must set the scrypt memory limit high enough; some libraries default lower.
 - Plaintext is a UTF-8 JSON document of the sync schema.
 - If flag bit 1 is set, the payload (ciphertext is compressed before
   encryption) is a gzip stream (RFC 1952).
-- gzip output is not canonical: two implementations may produce different
-  bytes for the same JSON. Compatibility only requires that the other line can
-  decompress the stream and read the same UTF-8 text.
+- gzip output can differ for the same JSON. Compatible readers decompress the
+  stream to the same UTF-8 text.
 
 ## Decryption algorithm
 
@@ -85,16 +83,14 @@ must set the scrypt memory limit high enough; some libraries default lower.
 Keeping format and authentication errors distinct lets each UI say "wrong sync
 passphrase" instead of a generic parse failure.
 
-## Cross-line requirements
+## Compatibility requirements
 
-- The Apple line must decrypt every vector in `sync/vectors.json` to the exact
-  `plaintext` string.
-- Snapshots produced by the Apple line must be decryptable by the desktop line:
-  same magic, flags, KDF parameters, header layout and authenticated-encryption
-  scheme. Fresh random salt and IV on every snapshot.
-- Ciphertext byte equality is **not** required, because gzip output differs.
-- Unknown flag bits must not make a reader reject a snapshot; writers keep them
-  at zero.
+- Readers must produce the exact `plaintext` for each successful test vector
+  and reject the failure vectors as specified.
+- Writers must use the same v1 magic, flags, KDF parameters, header layout and
+  authenticated-encryption scheme, with a fresh random salt and IV for every
+  encrypted snapshot.
+- Readers ignore unknown flag bits. Writers keep them at zero.
 
 ## Test vectors
 

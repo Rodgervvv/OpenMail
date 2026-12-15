@@ -40,6 +40,12 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm run check:sync
+      - run: npm run check:device-sync
+      - run: npm run check:mail-protocol
+      - run: npm run check:mail-ai
+      - run: npm run check:updater
+      - run: npm run check:release
       - run: npm run build
 
   site:
@@ -56,16 +62,3 @@ jobs:
           cache-dependency-path: apps/site/package-lock.json
       - run: npm ci
       - run: npm run build
-
-  apple:
-    # The UI layer uses Liquid Glass (macOS 26 SDK APIs) behind #available.
-    # #available only guards the runtime; the SDK must still declare the
-    # symbols, so the runner needs an Xcode 26+ toolchain.
-    runs-on: macos-26
-    defaults:
-      run:
-        working-directory: apps/apple
-    steps:
-      - uses: actions/checkout@v4
-      - run: swift build
-      - run: swift test

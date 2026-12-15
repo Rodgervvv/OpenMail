@@ -1,13 +1,13 @@
 import {
   type Account,
   type AccountDraft,
-  aiConfigRequiresKey,
   detectProviderByEmail,
   FETCH_WINDOW_DEFAULT,
   FETCH_WINDOWS,
   type FetchWindow,
   IMAP_PROVIDERS,
   type ImapProvider,
+  isAiUsable,
   MAIL_ENCRYPTIONS,
   MAIL_PROVIDER_GROUPS,
   MAIL_SERVER_DEFAULT,
@@ -103,8 +103,7 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
       .get()
       .then((s) => {
         if (cancelled) return
-        const config = s.aiApi
-        setAiReady(Boolean(config?.model && (!aiConfigRequiresKey(config) || s.hasKey)))
+        setAiReady(isAiUsable(s))
       })
       .catch(() => {
         if (!cancelled) setAiReady(false)
@@ -191,7 +190,7 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
       imap: { ...imap, host: imap.host.trim() },
       smtp: { ...smtp, host: smtp.host.trim() },
       fetchWindow,
-      analyzeOnAdd
+      analyzeOnAdd: aiReady && analyzeOnAdd
     }
     try {
       const account = await window.api.accounts.add(draft)

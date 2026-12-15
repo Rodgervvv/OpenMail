@@ -1,10 +1,12 @@
 import { join } from 'node:path'
+import type { Database as DatabaseType } from 'better-sqlite3'
 import Database from 'better-sqlite3'
 import { app } from 'electron'
 import { PENDING_ARCHIVE_STALE_MS } from '../shared/settings'
 import { extractVerificationCode, isVerificationEmail } from './verification'
 
-let db: Database.Database | null = null
+export type OpenMailDatabase = DatabaseType
+let db: DatabaseType | null = null
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS messages (
@@ -206,9 +208,9 @@ CREATE INDEX IF NOT EXISTS idx_pending_actions_batch
   ON pending_actions(batch_id);
 `
 
-export function initDb(): Database.Database {
+export function initDb(databasePath?: string): DatabaseType {
   if (db) return db
-  const file = join(app.getPath('userData'), 'cache.sqlite')
+  const file = databasePath ?? join(app.getPath('userData'), 'cache.sqlite')
   const instance = new Database(file)
   instance.pragma('journal_mode = WAL')
   instance.pragma('synchronous = NORMAL')
@@ -223,7 +225,7 @@ export function initDb(): Database.Database {
  * initial schema. `CREATE TABLE IF NOT EXISTS` takes care of brand-new DBs;
  * this handles existing user DBs that were built with an older shape.
  */
-function migrate(instance: Database.Database): void {
+function migrate(instance: DatabaseType): void {
   const cols = instance.prepare(`PRAGMA table_info(messages)`).all() as { name: string }[]
   const names = new Set(cols.map((c) => c.name))
   if (!names.has('category_id')) {
@@ -325,6 +327,13 @@ function migrate(instance: Database.Database): void {
   instance.exec(
     `UPDATE messages SET thread_key = message_id WHERE thread_key IS NULL AND message_id IS NOT NULL`
   )
+  // Existing caches may contain verification mail that an older model pass
+  // labeled high. The effective view already hides it from Important, while
+  // this one-time normalization keeps the stored raw verdict consistent.
+  instance.exec(
+    `UPDATE messages SET ai_priority = NULL
+     WHERE is_verification = 1 AND ai_priority = 'high'`
+  )
   instance.exec(`
     CREATE TABLE IF NOT EXISTS ai_summaries (
       kind       TEXT    NOT NULL CHECK(kind IN ('digest','thread')),
@@ -379,6 +388,10 @@ function migrate(instance: Database.Database): void {
   instance.exec(`
     CREATE VIEW messages_effective AS
     SELECT m.*,
+      CASE
+        WHEN m.is_verification = 1 THEN NULL
+        ELSE m.ai_priority
+      END AS effective_ai_priority,
       COALESCE(cu.completed_at_ms, cm.completed_at_ms) AS completed_at_ms,
       CASE
         WHEN pab.mode = 'archive' THEN 1
@@ -418,7 +431,14 @@ function migrate(instance: Database.Database): void {
   `)
 }
 
-export function getDb(): Database.Database {
+export function getDb(): DatabaseType {
   if (!db) throw new Error('Database not initialized — call initDb() first.')
   return db
+}
+
+/** Close the singleton database; used by isolated tests and clean shutdown. */
+export function closeDb(): void {
+  if (!db) return
+  db.close()
+  db = null
 }

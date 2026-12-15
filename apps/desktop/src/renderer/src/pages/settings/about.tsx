@@ -159,7 +159,7 @@ export function SettingsAboutPage(): React.JSX.Element {
             {updateState.status === 'downloaded'
               ? updateState.manualInstall
                 ? t('about.openDownloadedUpdate')
-                : t('about.checkAgain')
+                : t('about.installOnQuit')
               : t('about.checkForUpdates')}
           </Button>
         </div>

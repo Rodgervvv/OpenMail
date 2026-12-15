@@ -81,8 +81,8 @@ function Hero() {
           An inbox that sorts itself.
         </h1>
         <p className="mx-auto mt-6 max-w-[48ch] text-pretty text-lg text-muted-foreground">
-          OpenMail connects to any IMAP account and uses AI to label every
-          message the moment it arrives. Native macOS, open source, your keys.
+          OpenMail brings your IMAP accounts together and can sort incoming
+          mail with an AI model you configure. Available for macOS and Windows.
         </p>
         <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row">
           <a
@@ -92,7 +92,7 @@ function Hero() {
             className={buttonVariants({ size: "lg", className: "h-11 px-6" })}
           >
             <Download className="size-4" />
-            Download for macOS
+            Download OpenMail
           </a>
           <a
             href={REPO_URL}
@@ -208,7 +208,7 @@ function CTA() {
             className={buttonVariants({ size: "lg", className: "h-11 px-6" })}
           >
             <Download className="size-4" />
-            Download for macOS
+            Download OpenMail
           </a>
           <a
             href={REPO_URL}

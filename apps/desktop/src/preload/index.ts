@@ -48,6 +48,7 @@ import type {
   MessagesQuery,
   MessageWithBody,
   PendingArchiveBatch,
+  SenderGroupingConfig,
   SettingsApi,
   SummaryLanguage,
   SyncApi,
@@ -58,6 +59,8 @@ import type {
 } from '../shared/settings'
 
 const settings: SettingsApi = {
+  setAiEnabled: (enabled: boolean) =>
+    ipcRenderer.invoke('settings:setAiEnabled', enabled) as Promise<UiSettings>,
   get: () => ipcRenderer.invoke('settings:get') as Promise<UiSettings>,
   setAiApi: (credentials: AiApiCredentials) =>
     ipcRenderer.invoke('settings:setAiApi', credentials) as Promise<UiSettings>,
@@ -100,6 +103,8 @@ const settings: SettingsApi = {
     ipcRenderer.invoke('settings:setAiReplyPreferences', preferences) as Promise<UiSettings>,
   setAiFeatures: (features: AiFeatureToggles) =>
     ipcRenderer.invoke('settings:setAiFeatures', features) as Promise<UiSettings>,
+  setSenderGrouping: (config: SenderGroupingConfig) =>
+    ipcRenderer.invoke('settings:setSenderGrouping', config) as Promise<UiSettings>,
   getAiUsage: () => ipcRenderer.invoke('settings:getAiUsage') as Promise<AiUsageSummary>,
   resetAiUsage: () => ipcRenderer.invoke('settings:resetAiUsage') as Promise<AiUsageSummary>
 }

@@ -38,7 +38,7 @@ type MessageRow = {
   snippet: string | null
   category_id: string | null
   ai_summary: string | null
-  ai_priority: string | null
+  effective_ai_priority: string | null
   ai_needs_reply: number | null
   categorized_at: number | null
   archived_at_ms: number | null
@@ -55,6 +55,11 @@ function parseNeedsReply(value: number | null): boolean | null {
   if (value === 1) return true
   if (value === 0) return false
   return null
+}
+
+/** Verification mail is never Important, regardless of where the verdict came from. */
+function effectivePriority(isVerification: boolean, priority: string | null): AiPriority | null {
+  return isVerification ? null : parsePriority(priority)
 }
 
 type MessageRowWithBody = MessageRow & {
@@ -100,7 +105,7 @@ function rowToMessage(row: MessageRow): Message {
     verificationCode: row.verification_code,
     categoryId: row.category_id,
     aiSummary: row.ai_summary,
-    aiPriority: parsePriority(row.ai_priority),
+    aiPriority: effectivePriority(row.is_verification === 1, row.effective_ai_priority),
     aiNeedsReply: parseNeedsReply(row.ai_needs_reply),
     categorizedAt: row.categorized_at,
     archivedAt: row.archived_at_ms,
@@ -172,7 +177,7 @@ export function getCounts(): MessageCounts {
   const importantRow = db
     .prepare(
       `SELECT COUNT(*) AS n FROM messages_effective
-       WHERE seen = 0 AND ai_priority = 'high'
+       WHERE seen = 0 AND effective_ai_priority = 'high'
          AND effective_archived = 0 AND effective_completed = 0`
     )
     .get() as { n: number }
@@ -305,7 +310,7 @@ export function listMessages(query: MessagesQuery): Message[] {
     where.push('effective_completed = 1')
   }
   if (query.important) {
-    where.push("ai_priority = 'high'")
+    where.push("effective_ai_priority = 'high'")
     where.push('effective_archived = 0')
     where.push('effective_completed = 0')
   }
@@ -368,7 +373,10 @@ export function setAiMeta(
   const db = getDb()
   const result = db
     .prepare(
-      `UPDATE messages SET ai_priority = ?, ai_needs_reply = ? WHERE account_id = ? AND uid = ?`
+      `UPDATE messages SET
+         ai_priority = CASE WHEN is_verification = 1 THEN NULL ELSE ? END,
+         ai_needs_reply = ?
+       WHERE account_id = ? AND uid = ?`
     )
     .run(meta.priority, meta.needsReply === null ? null : meta.needsReply ? 1 : 0, accountId, uid)
   return result.changes > 0
@@ -382,6 +390,15 @@ export function setNeedsReplyLocal(accountId: string, uid: number, needsReply: b
       `UPDATE messages SET ai_needs_reply = ?, categorized_at = ? WHERE account_id = ? AND uid = ?`
     )
     .run(needsReply ? 1 : 0, Date.now(), accountId, uid)
+  return result.changes > 0
+}
+
+/** Clear one cached AI priority for a single message. */
+export function clearAiPriority(accountId: string, uid: number): boolean {
+  const db = getDb()
+  const result = db
+    .prepare(`UPDATE messages SET ai_priority = NULL WHERE account_id = ? AND uid = ?`)
+    .run(accountId, uid)
   return result.changes > 0
 }
 
@@ -700,11 +717,7 @@ export function setFlaggedLocal(accountId: string, uid: number, flagged: boolean
   return true
 }
 
-/**
- * Persist the AI verification verdict (and the code to show in the list).
- * The model is authoritative once it has reviewed the message; the local
- * detector only seeds the row before that.
- */
+/** Persist the verification verdict, the code, and clear any conflicting priority. */
 export function setVerification(
   accountId: string,
   uid: number,
@@ -714,10 +727,22 @@ export function setVerification(
   const db = getDb()
   const result = db
     .prepare(
-      `UPDATE messages SET is_verification = ?, verification_code = ?
+      `UPDATE messages SET
+         is_verification = ?,
+         verification_code = ?,
+         ai_priority = CASE
+           WHEN ? = 1 THEN NULL
+           ELSE ai_priority
+         END
        WHERE account_id = ? AND uid = ?`
     )
-    .run(isVerification ? 1 : 0, isVerification ? verificationCode : null, accountId, uid)
+    .run(
+      isVerification ? 1 : 0,
+      isVerification ? verificationCode : null,
+      isVerification ? 1 : 0,
+      accountId,
+      uid
+    )
   return result.changes > 0
 }
 
@@ -1002,7 +1027,8 @@ export function applyOverlayIfNewer(
   const db = getDb()
   const result = db
     .prepare(
-      `UPDATE messages SET category_id = ?, ai_summary = ?, ai_priority = ?,
+      `UPDATE messages SET category_id = ?, ai_summary = ?,
+         ai_priority = CASE WHEN is_verification = 1 THEN NULL ELSE ? END,
          ai_needs_reply = ?, categorized_at = ?
        WHERE message_id = ? AND (categorized_at IS NULL OR categorized_at < ?)`
     )
@@ -1098,7 +1124,9 @@ export function drainCloudOverlayBuffer(): number {
   // row deliberately re-categorized here must not be overwritten by an old
   // snapshot. Either way the buffer entry is done with once the mail exists.
   const updateStmt = db.prepare(
-    `UPDATE messages SET category_id = ?, ai_summary = ?, ai_priority = ?, ai_needs_reply = ?,
+    `UPDATE messages SET category_id = ?, ai_summary = ?,
+       ai_priority = CASE WHEN is_verification = 1 THEN NULL ELSE ? END,
+       ai_needs_reply = ?,
        categorized_at = ?
      WHERE message_id = ? AND (categorized_at IS NULL OR categorized_at < ?)`
   )

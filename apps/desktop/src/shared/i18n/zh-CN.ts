@@ -109,6 +109,34 @@ export const zhCN: EnDictionary = {
   'inbox.summarizeThread': '总结会话',
   'inbox.summarizingThread': '正在总结会话…',
   'inbox.threadSummaryTitle': '会话摘要 · {count} 封邮件',
+  'inbox.senderGrouping': '按发件人聚合',
+  'inbox.senderGroupingShort': '聚合',
+  'inbox.senderGroupingOn': '按发件人聚合',
+  'inbox.senderGroupingOff': '逐封显示',
+  'inbox.senderGroupingToggle': '调整 {email} 的聚合方式',
+  'inbox.senderGroupingGlobal': '切换当前列表的按发件人聚合',
+  'inbox.senderGroupingSenderCount': {
+    one: '{count} 个发件人',
+    other: '{count} 个发件人'
+  },
+  'inbox.senderGroupingMessageCount': {
+    one: '{count} 封邮件',
+    other: '{count} 封邮件'
+  },
+  'inbox.senderGroupingSummary': '聚合 {messages}；{senders}',
+  'inbox.senderGroupingFlatSummary': '逐封显示 {messages}',
+  'inbox.senderGroupingBack': '返回收件箱',
+  'inbox.senderGroupingUnreadCount': '{count} 未读',
+  'inbox.senderGroupingAllMessages': '该发件人的全部来信',
+  'inbox.senderGroupingRead': '已读',
+  'inbox.senderGroupingBackHint': '返回发件人聚合列表',
+  'inbox.senderGroupingEnter': '查看全部',
+  'inbox.senderGroupingRestore': '恢复聚合',
+  'inbox.senderGroupingMemberCount': {
+    one: '{sender} · 同发件人 {count} 封',
+    other: '{sender} · 同发件人 {count} 封'
+  },
+  'inbox.senderGroupingLatest': '最新 {date}',
   'compose.titleNew': '写新邮件',
   'compose.titleReply': '回复',
   'compose.titleReplyAll': '全部回复',
@@ -284,6 +312,10 @@ export const zhCN: EnDictionary = {
   'appearance.languageChineseHint': '整个界面使用简体中文。',
   'ai.title': 'AI API 接入',
   'ai.description': 'OpenMail 可以接入任意 AI 接口——在线 API、中转网关，或本机运行的模型。只有真实调用测试通过后才能保存。',
+  'ai.masterTitle': 'AI 功能',
+  'ai.masterSwitch': '开启或关闭全部 AI 功能',
+  'ai.masterOnHint': '可在下方配置模型，并选择需要启用的具体功能。',
+  'ai.masterOffHint': '关闭时无法修改下方配置或使用 AI 功能；已保存的配置和已有结果会保留。',
   'ai.protocol': 'API 协议',
   'ai.protocolHint':
     'OpenAI、DeepSeek、Moonshot、OpenRouter、Groq、Ollama、LM Studio 及大多数网关都选 “OpenAI-compatible”。Anthropic 与 Gemini 保留各自的原生协议。',
@@ -521,6 +553,7 @@ export const zhCN: EnDictionary = {
   'about.viewOnGitHub': '在 GitHub 上查看',
   'about.version': '版本',
   'about.checkAgain': '重新检查',
+  'about.installOnQuit': '退出时安装',
   'about.checkForUpdates': '检查更新',
   'about.troubleshooting': '疑难解答',
   'about.troubleshootingDescription': '导出包含版本和设备信息的日志包，以便附加到 GitHub 问题中。',
@@ -537,9 +570,9 @@ export const zhCN: EnDictionary = {
   'about.updateDownloadedVersion': '版本 {version} 已下载 — 将在退出 OpenMail 时安装。',
   'about.updateDownloaded': '更新已下载 — 将在退出 OpenMail 时安装。',
   'about.updateDownloadedManualVersion':
-    '版本 {version} 已下载。当前构建未经过代码签名，macOS 无法自动安装 — 请用下载的副本手动替换 OpenMail.app（已在访达中打开更新文件）。',
+    '版本 {version} 已下载。当前构建缺少 Developer ID 签名，macOS 无法自动安装 — 请用下载的副本手动替换 OpenMail.app（已在访达中打开更新文件）。',
   'about.updateDownloadedManual':
-    '更新已下载。当前构建未经过代码签名，macOS 无法自动安装 — 请用下载的副本手动替换 OpenMail.app（已在访达中打开更新文件）。',
+    '更新已下载。当前构建缺少 Developer ID 签名，macOS 无法自动安装 — 请用下载的副本手动替换 OpenMail.app（已在访达中打开更新文件）。',
   'about.openDownloadedUpdate': '显示已下载的更新',
   'about.updateErrorWith': '更新出错：{message}',
   'about.updateError': '更新出错。',
@@ -551,6 +584,7 @@ export const zhCN: EnDictionary = {
   'errors.secureStorageReadPassword': '操作系统安全存储不可用，无法读取已保存的密码。',
   'errors.secureStorageStoreCloud': '操作系统安全存储不可用，无法安全保存云端令牌。',
   'errors.ai.notConfigured': '请先在设置中配置 AI API 接入。',
+  'errors.ai.masterDisabled': 'AI 功能总开关已关闭。请先在“设置 → AI”中开启。',
   'errors.ai.noApiKey': '此 AI 接入需要 API 密钥——请在设置中填写。',
   'errors.ai.draftDisabled': 'AI 草稿回复已在“设置 → AI → AI 功能开关”中关闭。',
   'errors.ai.digestDisabled': 'AI 收件箱摘要已在“设置 → AI → AI 功能开关”中关闭。',
@@ -664,7 +698,7 @@ export const zhCN: EnDictionary = {
   'inbox.emptyVerification': '没有验证码邮件。',
   'accounts.analyzeOnAdd': '立即用 AI 分析已有邮件',
   'accounts.analyzeOnAddHint': '默认关闭。大量邮件会在后台分批分析。',
-  'accounts.analyzeOnAddUnavailable': '请先在设置中配置 AI。',
+  'accounts.analyzeOnAddUnavailable': '请先在“设置 → AI”中开启并配置 AI。',
   'inbox.copyCode': '复制验证码',
   'inbox.codeCopied': '验证码已复制'
 }

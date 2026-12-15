@@ -11,10 +11,10 @@ start/stop:
   quit                           shut the server down
 
 look:
-  shot [name]                    screenshot -> agent/.shots/<name>.png
+  shot [name]                    screenshot -> path printed by the command
   html                           full rendered HTML
   text <selector>                innerText of the first match
-  logs [n]                       last n lines of app.log (default 50)
+  logs [n]                       last n lines of the current session log (default 50)
 
 interact:
   click <selector>

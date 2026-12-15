@@ -1,13 +1,14 @@
-import { generateObject, type LanguageModel } from 'ai'
+import type { LanguageModel } from 'ai'
 import { z } from 'zod'
 import {
-  type AiPriority,
   type CategorizationResult,
   type Category,
   type MessageWithBody,
   SUMMARY_LANGUAGES,
   type SummaryLanguage
 } from '../shared/settings'
+import { generateJsonObject } from './ai-json'
+import { normalizeVerificationCode } from './verification'
 
 export type CategorizeInput = {
   message: MessageWithBody
@@ -19,6 +20,17 @@ export type CategorizeInput = {
   includeSummary?: boolean
   /** When false, the model skips the priority/needsReply fields. */
   includeVerdict?: boolean
+}
+
+type CategorizationObject = {
+  language?: string
+  summary?: string
+  categoryId?: string
+  reason: string
+  priority?: 'high' | 'normal' | 'low'
+  needsReply?: boolean
+  isVerification?: boolean
+  verificationCode?: string
 }
 
 /**
@@ -126,6 +138,7 @@ ${bodyText}`
     rules.push(
       `\`priority\`:
    - "high": needs the user's attention within a day — a direct question or deadline, money/invoices/security alerts, scheduling changes, anything from someone the user clearly must act on.
+   - Verification-code mail is never "high"; use "normal" or "low" even when the code expires soon.
    - "normal": ordinary personal or work mail.
    - "low": newsletters, automated notifications, receipts/promotions, no action expected.`
     )
@@ -182,44 +195,64 @@ ${emailBlock}
 
 ${closingInstruction}`
 
-  // The schema varies with the feature switches, so the result is typed loosely
-  // and re-shaped below. Casting avoids fighting Zod's inferred union here.
-  const { object, usage } = (await generateObject({
+  const generated = await generateJsonObject({
     model,
     schema,
     system,
     prompt,
-    // Summaries are short; a cap keeps local/small-context servers from
-    // over-generating and makes the JSON-mode fallback fast.
+    responseShape: jsonFieldGuide({
+      hasCategories,
+      allowUncategorized,
+      includeSummary,
+      includeVerdict
+    }),
     maxOutputTokens: 700
-  })) as {
-    object: {
-      language?: string
-      summary?: string
-      categoryId?: string
-      reason: string
-      priority?: AiPriority
-      needsReply?: boolean
-      isVerification?: boolean
-      verificationCode?: string
-    }
-    usage: { inputTokens?: number; outputTokens?: number }
-  }
+  })
+  const object = generated.object as CategorizationObject
+  const { usage } = generated
 
+  const modelCode = includeVerdict ? normalizeVerificationCode(object.verificationCode) : null
+  const isVerification = includeVerdict && ((object.isVerification ?? false) || modelCode !== null)
   return {
     categoryId:
       hasCategories && object.categoryId && object.categoryId !== NONE ? object.categoryId : null,
     reason: object.reason,
     summary: includeSummary ? normalizeSummary(object.summary ?? '') : '',
-    priority: object.priority ?? 'normal',
+    // A code-expiry window is urgent, but verification mail is an automated,
+    // single-purpose notification and must stay out of the user's Important
+    // bucket even when the model labels it high.
+    priority: isVerification ? 'normal' : (object.priority ?? 'normal'),
     needsReply: object.needsReply ?? false,
-    isVerification: object.isVerification ?? false,
-    verificationCode: object.verificationCode ?? '',
+    isVerification,
+    verificationCode: isVerification ? (modelCode ?? object.verificationCode ?? '') : '',
     usage: {
       inputTokens: usage?.inputTokens ?? 0,
       outputTokens: usage?.outputTokens ?? 0
     }
   }
+}
+
+function jsonFieldGuide(input: {
+  hasCategories: boolean
+  allowUncategorized: boolean
+  includeSummary: boolean
+  includeVerdict: boolean
+}): string {
+  const fields = [
+    input.includeSummary ? '"language": "English"' : null,
+    input.includeSummary ? '"summary": "one short sentence"' : null,
+    input.hasCategories
+      ? input.allowUncategorized
+        ? '"categoryId": "<category id or __none__>"'
+        : '"categoryId": "<one category id>"'
+      : null,
+    '"reason": "why the category or verdict was chosen"',
+    input.includeVerdict ? '"priority": "high" | "normal" | "low"' : null,
+    input.includeVerdict ? '"needsReply": true' : null,
+    input.includeVerdict ? '"isVerification": false' : null,
+    input.includeVerdict ? '"verificationCode": ""' : null
+  ].filter((field): field is string => field != null)
+  return `{ ${fields.join(', ')} }`
 }
 
 /** Collapse the model's summary to a single trimmed line. */

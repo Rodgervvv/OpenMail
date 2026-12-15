@@ -5,6 +5,7 @@ import type {
   EmailDraft,
   MessageWithBody
 } from '@shared/settings'
+import { isAiUsable } from '@shared/settings'
 import {
   BoldIcon,
   BriefcaseIcon,
@@ -172,12 +173,26 @@ export function ComposeDialog({
   const [aiPrompt, setAiPrompt] = useState('')
   const [aiGenerating, setAiGenerating] = useState(false)
   const [rewriting, setRewriting] = useState(false)
+  const [draftFeatureOn, setDraftFeatureOn] = useState(false)
   const [rewriteFeatureOn, setRewriteFeatureOn] = useState(false)
   const [aiError, setAiError] = useState<string | null>(null)
 
   useEffect(() => {
-    window.api.settings.get().then((s) => setRewriteFeatureOn(s.aiFeatures.rewrite))
-  }, [])
+    if (!open) return
+    let cancelled = false
+    window.api.settings.get().then((s) => {
+      if (cancelled) return
+      const usable = isAiUsable(s)
+      const canDraft = usable && s.aiFeatures.draftReplies
+      setDraftFeatureOn(canDraft)
+      setRewriteFeatureOn(usable && s.aiFeatures.rewrite)
+      if (canDraft && initialAiPromptOpen) setAiPromptOpen(true)
+      else setAiPromptOpen(false)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [open, initialAiPromptOpen])
 
   const account = useMemo(() => accounts.find((a) => a.id === accountId), [accounts, accountId])
 
@@ -189,7 +204,7 @@ export function ComposeDialog({
     setError(null)
     setSending(false)
     setAccountId(defaultAccountId ?? accounts[0]?.id ?? '')
-    setAiPromptOpen(initialAiPromptOpen)
+    setAiPromptOpen(false)
     setAiPrompt('')
     setAiGenerating(false)
     setRewriting(false)
@@ -288,7 +303,7 @@ export function ComposeDialog({
     return () => {
       cancelled = true
     }
-  }, [open, mode, source, accounts, defaultAccountId, initialAiPromptOpen, t])
+  }, [open, mode, source, accounts, defaultAccountId, t])
 
   // Focus the first empty relevant field when the dialog opens.
   useEffect(() => {
@@ -336,6 +351,7 @@ export function ComposeDialog({
   }
 
   async function handleRewrite(mode: AiRewriteMode): Promise<void> {
+    if (!rewriteFeatureOn) return
     const el = editorRef.current
     if (!el) return
     const selection = captureSelection()
@@ -393,6 +409,7 @@ export function ComposeDialog({
   }
 
   async function handleAiGenerate(): Promise<void> {
+    if (!draftFeatureOn) return
     const el = editorRef.current
     if (!el) return
     if (!account) {
@@ -604,16 +621,20 @@ export function ComposeDialog({
             <FormatButton label={t('compose.insertLink')} onClick={insertLink}>
               <Link2Icon className="size-4" />
             </FormatButton>
-            <span className="mx-1 h-4 w-px bg-border" />
-            <FormatButton
-              label={t('compose.draftWithAi')}
-              onClick={() => {
-                setAiPromptOpen((v) => !v)
-                setAiError(null)
-              }}
-            >
-              <SparklesIcon className={cn('size-4', aiPromptOpen && 'text-primary')} />
-            </FormatButton>
+            {draftFeatureOn && (
+              <>
+                <span className="mx-1 h-4 w-px bg-border" />
+                <FormatButton
+                  label={t('compose.draftWithAi')}
+                  onClick={() => {
+                    setAiPromptOpen((v) => !v)
+                    setAiError(null)
+                  }}
+                >
+                  <SparklesIcon className={cn('size-4', aiPromptOpen && 'text-primary')} />
+                </FormatButton>
+              </>
+            )}
             {rewriteFeatureOn && (
               <>
                 <span className="mx-1 h-4 w-px bg-border" />
@@ -657,7 +678,7 @@ export function ComposeDialog({
             )}
           </div>
 
-          {aiPromptOpen && (
+          {draftFeatureOn && aiPromptOpen && (
             <div className="shrink-0 border-b bg-muted/30 px-3 py-2">
               <div className="flex items-center gap-2">
                 <SparklesIcon className="size-4 shrink-0 text-muted-foreground" />

@@ -10,9 +10,8 @@
 
 <!-- e.g. `npm run typecheck`, `npm run lint`, launched the app and tried X -->
 
-- [ ] `npm run lint` passes
-- [ ] `npm run typecheck` passes
-- [ ] New user-facing strings are in both `en.ts` and `zh-CN.ts`
+- [ ] Relevant project checks in `README.md` pass
+- [ ] If contracts changed: source files updated, both languages covered for UI strings, generated files refreshed, and `npm run contracts:check` passes
 - [ ] No credentials, `.signing/` contents, or debug leftovers included
 
 <!--
