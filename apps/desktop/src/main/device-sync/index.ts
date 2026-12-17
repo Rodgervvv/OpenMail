@@ -1,6 +1,14 @@
 import { app, BrowserWindow, dialog } from 'electron'
 import type { DeviceSyncConfig, DeviceSyncSetup } from '../../shared/settings'
 import {
+  isPermissionDeniedError,
+  runAsBackground,
+  setPermissionStatus,
+  withLocalNetworkUrlPermission,
+  withOneTimePermission,
+  withPermission
+} from '../permission-gate'
+import {
   configureDeviceSync,
   type DeviceSyncSecrets,
   disconnectDeviceSync,
@@ -35,11 +43,27 @@ export function transportForSecrets(secrets: DeviceSyncSecrets): DeviceSyncTrans
 
 /** Settings "Test connection": resolve + validate without persisting. */
 export async function testDeviceSyncSetup(setup: DeviceSyncSetup): Promise<void> {
-  const secrets = await resolveDeviceSyncSetup(setup)
-  await transportForSecrets(secrets).test()
+  const secrets = await resolveDeviceSyncSetup(setup, 'deviceSyncTest')
+  await withTransportAccess(secrets, () => transportForSecrets(secrets).test(), 'deviceSyncTest')
 }
 
-let syncing = false
+function withTransportAccess<T>(
+  secrets: DeviceSyncSecrets,
+  task: () => Promise<T> | T,
+  copy: 'deviceSyncTest' | 'deviceSyncSync'
+): Promise<T> {
+  if (secrets.transport === 'folder') {
+    return withPermission(
+      'folder',
+      copy === 'deviceSyncTest' ? 'deviceSyncFolderTest' : 'deviceSyncFolderSync',
+      task
+    )
+  }
+  const endpoint = secrets.webdav?.url ?? secrets.libsql?.databaseUrl ?? ''
+  return withLocalNetworkUrlPermission('deviceSyncNetwork', endpoint, task)
+}
+
+let activeRound: Promise<void> | null = null
 let queued = false
 
 /**
@@ -51,13 +75,12 @@ let queued = false
  * user is waiting on (Connect & sync) can surface it. Fire-and-forget
  * callers catch it themselves.
  */
-export async function syncDeviceNow(): Promise<void> {
-  if (syncing) {
+export function syncDeviceNow(): Promise<void> {
+  if (activeRound) {
     queued = true
-    return
+    return activeRound
   }
-  syncing = true
-  try {
+  activeRound = (async () => {
     do {
       queued = false
       try {
@@ -70,9 +93,12 @@ export async function syncDeviceNow(): Promise<void> {
         throw err
       }
     } while (queued)
-  } finally {
-    syncing = false
-  }
+  })().finally(() => {
+    activeRound = null
+    broadcastStatus()
+  })
+  broadcastStatus()
+  return activeRound
 }
 
 async function runOnce(): Promise<void> {
@@ -80,19 +106,24 @@ async function runOnce(): Promise<void> {
   if (!secrets) return
   const config = await getDeviceSyncConfig()
   const internal = await getDeviceSyncInternalState()
-  const result = await runSyncRound({
-    transport: transportForSecrets(secrets),
-    device: {
-      id: config.deviceId,
-      name: config.deviceName,
-      appVersion: app.getVersion()
-    },
-    passphrase: secrets.passphrase,
-    lastPushedHash: internal.lastPushedHash,
-    remoteEtags: internal.remoteEtags,
-    decrypt: decryptSnapshot,
-    encrypt: encryptSnapshot
-  })
+  const result = await withTransportAccess(
+    secrets,
+    () =>
+      runSyncRound({
+        transport: transportForSecrets(secrets),
+        device: {
+          id: config.deviceId,
+          name: config.deviceName,
+          appVersion: app.getVersion()
+        },
+        passphrase: secrets.passphrase,
+        lastPushedHash: internal.lastPushedHash,
+        remoteEtags: internal.remoteEtags,
+        decrypt: decryptSnapshot,
+        encrypt: encryptSnapshot
+      }),
+    'deviceSyncSync'
+  )
   await patchDeviceSyncStatus({
     lastSyncedAt: Date.now(),
     lastError: null,
@@ -102,12 +133,11 @@ async function runOnce(): Promise<void> {
     lastPushedHash: result.pushedHash ?? internal.lastPushedHash,
     remoteEtags: result.remoteEtags
   })
-  broadcastStatus()
 }
 
 /** Push the fresh status to the Settings page while it's open. */
 function broadcastStatus(): void {
-  getDeviceSyncConfig()
+  getDeviceSyncStatus()
     .then((config) => {
       for (const win of BrowserWindow.getAllWindows()) {
         win.webContents.send('deviceSync:changed', config)
@@ -126,7 +156,9 @@ export function requestDeviceSyncSoon(): void {
   if (debounceTimer) clearTimeout(debounceTimer)
   debounceTimer = setTimeout(() => {
     debounceTimer = null
-    syncDeviceNow().catch((err) => console.error('[device-sync] push failed:', err))
+    runAsBackground(() => syncDeviceNow()).catch((err) =>
+      console.error('[device-sync] push failed:', err)
+    )
   }, 3_000)
 }
 
@@ -148,31 +180,40 @@ export async function connectDeviceSync(setup: DeviceSyncSetup): Promise<void> {
 /** Folder picker for the local-folder transport (main window dialog). */
 export async function showSyncFolderDialog(): Promise<string | null> {
   const window = BrowserWindow.getAllWindows()[0]
-  const result = await dialog.showOpenDialog(window, {
-    properties: ['openDirectory', 'createDirectory']
-  })
-  if (result.canceled || result.filePaths.length === 0) return null
-  return result.filePaths[0]
+  try {
+    const result = await withOneTimePermission('folder', 'deviceSyncFolder', () =>
+      dialog.showOpenDialog(window, {
+        properties: ['openDirectory', 'createDirectory']
+      })
+    )
+    if (result.canceled || result.filePaths.length === 0) return null
+    setPermissionStatus('folder', 'allowed')
+    return result.filePaths[0]
+  } catch (error) {
+    if (isPermissionDeniedError(error)) return null
+    throw error
+  }
 }
 
 /** Renderer-facing status after a mutation. */
 export async function getDeviceSyncStatus(): Promise<DeviceSyncConfig> {
-  return getDeviceSyncConfig()
+  const config = await getDeviceSyncConfig()
+  return { ...config, syncing: config.enabled && activeRound !== null }
 }
 
 export async function disconnectDeviceSyncAndClear(): Promise<DeviceSyncConfig> {
   await disconnectDeviceSync()
-  return getDeviceSyncConfig()
+  return getDeviceSyncStatus()
 }
 
 /** Toggle "receive categories only"; returns the fresh status. */
 export async function setListenOnly(enabled: boolean): Promise<DeviceSyncConfig> {
   await setDeviceSyncListenOnly(enabled)
-  return getDeviceSyncConfig()
+  return getDeviceSyncStatus()
 }
 
 /** Rename this device; returns the fresh status. */
 export async function renameDevice(name: string): Promise<DeviceSyncConfig> {
   await setDeviceSyncDeviceName(name)
-  return getDeviceSyncConfig()
+  return getDeviceSyncStatus()
 }

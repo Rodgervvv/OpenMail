@@ -46,7 +46,9 @@ export function useSmartBoardQuery<T>(
       }
     }
     const offBoards = window.api.smartBoards.onChanged(schedule)
-    const offMessages = window.api.messages.onChanged(schedule)
+    const offMessages = window.api.messages.onChanged((change) => {
+      if (!change.folder || change.folder === 'inbox') schedule()
+    })
     const interval = refreshInterval ? window.setInterval(schedule, refreshInterval) : undefined
     void read()
     return () => {

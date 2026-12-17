@@ -15,7 +15,9 @@
  * the view instead of re-implementing the logic.
  */
 
+import { BrowserWindow } from 'electron'
 import {
+  type MailMoveFailure,
   PENDING_ARCHIVE_DEFER_MS,
   PENDING_ARCHIVE_STALE_MS,
   type PendingArchiveBatch
@@ -24,6 +26,7 @@ import { list as listAccounts } from './accounts-store'
 import { getDb } from './db'
 import { archiveMessage, unarchiveMessage } from './imap-sync'
 import { clearArchivedLocal, deleteMessage, getMessageId, setArchivedLocal } from './messages-store'
+import { runAsBackground } from './permission-gate'
 import { notifyChanged, triggerSync } from './sync-scheduler'
 
 /** How long the UI holds a batch before the real IMAP call fires. */
@@ -192,7 +195,7 @@ function scheduleBatch(batchId: number, delayMs: number): void {
   if (existing) clearTimeout(existing)
   const timer = setTimeout(() => {
     timers.delete(batchId)
-    void commitBatch(batchId)
+    void runAsBackground(() => commitBatch(batchId))
   }, delayMs)
   timers.set(batchId, timer)
 }
@@ -278,6 +281,7 @@ async function commitArchiveBatch(batch: PendingArchiveBatch): Promise<void> {
   const accountList = await listAccounts()
   const accountById = new Map(accountList.map((a) => [a.id, a]))
   const movedEntries: typeof batch.entries = []
+  const failed: typeof batch.entries = []
   const affectedAccounts = new Set<string>()
 
   for (const entry of batch.entries) {
@@ -288,6 +292,7 @@ async function commitArchiveBatch(batch: PendingArchiveBatch): Promise<void> {
       await archiveMessage(account, entry.uid)
       movedEntries.push(entry)
     } catch (err) {
+      failed.push(entry)
       console.error(`[pending] archive uid=${entry.uid} failed:`, err)
     }
   }
@@ -316,12 +321,15 @@ async function commitArchiveBatch(batch: PendingArchiveBatch): Promise<void> {
 
   deleteBatch(batch.id)
   notifyChanged()
+  reportMoveFailure({ id: batch.id, mode: batch.mode, entries: failed, retryable: failed })
 }
 
 async function commitUnarchiveBatch(batch: PendingArchiveBatch): Promise<void> {
   const accountList = await listAccounts()
   const accountById = new Map(accountList.map((a) => [a.id, a]))
   const now = Date.now()
+  const failed: typeof batch.entries = []
+  const retryable: typeof batch.entries = []
 
   // Snapshot message-ids for unarchive *before* the IMAP round-trip. The
   // post-move cleanup deletes the local row (its UID is stale), so reading
@@ -344,6 +352,9 @@ async function commitUnarchiveBatch(batch: PendingArchiveBatch): Promise<void> {
       const messageId = unarchiveMessageIds.get(`${entry.accountId}:${entry.uid}`)
       if (!messageId) {
         console.error(`[pending] unarchive skipped — no message-id for uid=${entry.uid}`)
+        failed.push(entry)
+        setArchivedLocal(entry.accountId, entry.uid, now)
+        notifyChanged(entry.accountId)
         continue
       }
       await unarchiveMessage(account, messageId)
@@ -353,6 +364,8 @@ async function commitUnarchiveBatch(batch: PendingArchiveBatch): Promise<void> {
       deleteMessage(entry.accountId, entry.uid)
       affectedAccounts.add(entry.accountId)
     } catch (err) {
+      failed.push(entry)
+      retryable.push(entry)
       console.error(`[pending] unarchive uid=${entry.uid} failed — reverting local:`, err)
       setArchivedLocal(entry.accountId, entry.uid, now)
       notifyChanged(entry.accountId)
@@ -363,6 +376,14 @@ async function commitUnarchiveBatch(batch: PendingArchiveBatch): Promise<void> {
     triggerSync(accountId).catch((err) =>
       console.error('[pending] post-unarchive sync failed:', err)
     )
+  }
+  reportMoveFailure({ id: batch.id, mode: batch.mode, entries: failed, retryable })
+}
+
+function reportMoveFailure(failure: MailMoveFailure): void {
+  if (failure.entries.length === 0) return
+  for (const window of BrowserWindow.getAllWindows()) {
+    window.webContents.send('messages:moveFailed', failure)
   }
 }
 

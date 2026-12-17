@@ -1,0 +1,1963 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenMail · AI 面板插件方案</title>
+  <style>
+    :root {
+      --paper: #f3f0e8;
+      --paper-deep: #ebe6da;
+      --surface: #fffdf8;
+      --surface-2: #f8f5ee;
+      --ink: #17221d;
+      --ink-2: #33433b;
+      --muted: #68766e;
+      --faint: #8f9a93;
+      --line: #d9d5c8;
+      --line-soft: #e9e5da;
+      --forest: #123a30;
+      --forest-2: #1d5546;
+      --green: #1e775d;
+      --mint: #c9e8d0;
+      --mint-soft: #e6f3e8;
+      --lime: #c7ec79;
+      --amber: #bd7024;
+      --amber-soft: #fff0d9;
+      --blue: #3f6fc7;
+      --blue-soft: #e9f0ff;
+      --red: #bb4a43;
+      --red-soft: #fbeae7;
+      --shadow-sm: 0 2px 8px rgba(22, 38, 31, .06), 0 1px 2px rgba(22, 38, 31, .05);
+      --shadow-md: 0 18px 50px rgba(22, 38, 31, .10), 0 3px 10px rgba(22, 38, 31, .06);
+      --shadow-lg: 0 32px 90px rgba(15, 35, 28, .16), 0 8px 24px rgba(15, 35, 28, .08);
+      --radius: 18px;
+      --radius-sm: 12px;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --serif: "Songti SC", "STSong", "Noto Serif CJK SC", Georgia, serif;
+      --mono: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 15% 3%, rgba(199, 236, 121, .24), transparent 28rem),
+        radial-gradient(circle at 90% 12%, rgba(143, 195, 178, .17), transparent 32rem),
+        var(--paper);
+      font-family: var(--sans);
+      font-size: 15px;
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input { font: inherit; }
+    a { color: inherit; }
+    code, pre { font-family: var(--mono); }
+    ::selection { background: var(--lime); color: var(--forest); }
+
+    .progress {
+      position: fixed;
+      inset: 0 auto auto 0;
+      height: 3px;
+      width: 0;
+      z-index: 100;
+      background: linear-gradient(90deg, var(--green), #74b96e, var(--lime));
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 90;
+      height: 58px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 max(24px, calc((100vw - 1240px) / 2));
+      border-bottom: 1px solid rgba(23, 34, 29, .09);
+      background: rgba(243, 240, 232, .82);
+      backdrop-filter: blur(18px) saturate(140%);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 650; letter-spacing: -.01em; }
+    .brand-mark {
+      width: 27px; height: 27px; display: grid; place-items: center;
+      border-radius: 9px; color: #fff; background: var(--forest); font-size: 10px; font-weight: 800; letter-spacing: -.04em;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14);
+    }
+    .brand .slash { color: var(--faint); font-weight: 400; }
+    .brand .sub { color: var(--muted); font-weight: 500; }
+    .top-actions { display: flex; align-items: center; gap: 8px; }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border: 1px solid var(--line);
+      border-radius: 99px; color: var(--muted); background: rgba(255, 253, 248, .62); font-size: 11px; font-weight: 650; letter-spacing: .02em;
+    }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #6cab68; box-shadow: 0 0 0 3px rgba(108, 171, 104, .15); }
+    .print-btn {
+      border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); border-radius: 99px;
+      padding: 6px 12px; cursor: pointer; font-size: 12px; font-weight: 600;
+    }
+    .print-btn:hover { border-color: #b9b5a8; background: #fff; }
+
+    .hero {
+      position: relative;
+      overflow: hidden;
+      padding: 74px 24px 58px;
+    }
+    .hero-inner {
+      max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(390px, .92fr); gap: 64px; align-items: center;
+    }
+    .eyebrow {
+      display: flex; align-items: center; gap: 9px; margin: 0 0 20px; color: var(--green);
+      font-size: 12px; line-height: 1.4; font-weight: 750; letter-spacing: .114em; text-transform: uppercase;
+    }
+    .eyebrow::before { content: ""; width: 26px; height: 1px; background: currentColor; opacity: .65; }
+    .hero h1 {
+      margin: 0; max-width: 760px;
+      font-size: clamp(42px, 5.8vw, 76px); line-height: 1.06; letter-spacing: -.055em; font-weight: 680;
+    }
+    .hero h1 .accent {
+      position: relative; display: inline; color: var(--forest); white-space: nowrap;
+      background: linear-gradient(transparent 68%, rgba(199, 236, 121, .72) 68%, rgba(199, 236, 121, .72) 91%, transparent 91%);
+    }
+    .hero-lead { max-width: 700px; margin: 26px 0 0; color: var(--ink-2); font-size: 18px; line-height: 1.72; }
+    .principle-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
+    .principle {
+      display: inline-flex; align-items: center; gap: 7px; border: 1px solid rgba(23, 34, 29, .12); border-radius: 99px;
+      padding: 7px 12px; background: rgba(255, 253, 248, .6); color: var(--ink-2); font-size: 12px; font-weight: 600;
+    }
+    .principle b { color: var(--green); font-weight: 800; }
+
+    .hero-board {
+      position: relative; min-height: 510px; padding: 28px; border-radius: 30px; color: #f7fbf7; overflow: hidden;
+      background:
+        radial-gradient(circle at 80% 15%, rgba(199, 236, 121, .18), transparent 14rem),
+        linear-gradient(145deg, #0f332a, #1b5141 65%, #174638);
+      box-shadow: var(--shadow-lg);
+    }
+    .hero-board::before {
+      content: ""; position: absolute; inset: 0; opacity: .14;
+      background-image: linear-gradient(rgba(255,255,255,.22) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.22) 1px, transparent 1px);
+      background-size: 28px 28px;
+      mask-image: linear-gradient(to bottom, black, transparent 82%);
+    }
+    .hero-board > * { position: relative; }
+    .board-kicker { display: flex; justify-content: space-between; align-items: center; color: rgba(247, 251, 247, .62); font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+    .board-stack { display: grid; gap: 12px; margin-top: 32px; }
+    .board-layer {
+      position: relative; display: grid; grid-template-columns: 46px 1fr auto; align-items: center; gap: 14px;
+      padding: 17px 18px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 16px;
+      background: rgba(255, 255, 255, .075); box-shadow: inset 0 1px rgba(255,255,255,.06);
+      backdrop-filter: blur(10px);
+    }
+    .board-layer:nth-child(2) { margin-left: 18px; background: rgba(255, 255, 255, .11); }
+    .board-layer:nth-child(3) { margin-left: 36px; background: rgba(199, 236, 121, .14); border-color: rgba(199, 236, 121, .32); }
+    .layer-no {
+      width: 42px; height: 42px; display: grid; place-items: center; border-radius: 13px;
+      background: rgba(255, 255, 255, .1); color: var(--lime); font: 700 12px/1 var(--mono);
+    }
+    .board-layer h3 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
+    .board-layer p { margin: 3px 0 0; color: rgba(247, 251, 247, .65); font-size: 12px; line-height: 1.45; }
+    .board-tag { padding: 5px 8px; border-radius: 8px; background: rgba(255,255,255,.1); color: rgba(247,251,247,.8); font: 600 10px/1 var(--mono); white-space: nowrap; }
+    .board-formula {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 23px; padding: 14px 16px;
+      border-top: 1px solid rgba(255,255,255,.12); color: rgba(247,251,247,.74); font-size: 12px;
+    }
+    .formula-main { color: var(--lime); font-weight: 700; letter-spacing: .01em; }
+
+    .doc-shell {
+      display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 44px; max-width: 1240px; margin: 0 auto; padding: 0 24px 100px;
+    }
+    .toc { position: sticky; top: 88px; align-self: start; padding-top: 58px; }
+    .toc-label { margin: 0 0 12px 13px; color: var(--faint); font-size: 10px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
+    .toc a {
+      display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; color: var(--muted);
+      text-decoration: none; font-size: 12px; font-weight: 600; transition: .18s ease;
+    }
+    .toc a::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: #b9c0b9; transition: .18s ease; }
+    .toc a:hover { color: var(--ink); background: rgba(255, 253, 248, .6); }
+    .toc a.active { color: var(--forest); background: var(--mint-soft); }
+    .toc a.active::before { background: var(--green); box-shadow: 0 0 0 3px rgba(30, 119, 93, .14); }
+    .doc-content { min-width: 0; }
+    .section { padding: 66px 0 8px; scroll-margin-top: 70px; }
+    .section + .section { margin-top: 54px; border-top: 1px solid rgba(23, 34, 29, .13); }
+    .section-no { color: var(--green); font: 700 11px/1 var(--mono); letter-spacing: .08em; }
+    .section h2 { margin: 12px 0 13px; font-size: clamp(29px, 3.6vw, 44px); line-height: 1.18; letter-spacing: -.04em; font-weight: 680; }
+    .section-lead { max-width: 790px; margin: 0; color: var(--muted); font-size: 16px; line-height: 1.75; }
+    .section-lead strong { color: var(--ink-2); font-weight: 650; }
+    .subhead { margin: 36px 0 14px; font-size: 17px; letter-spacing: -.015em; }
+    .subhead-row { display: flex; align-items: end; justify-content: space-between; gap: 20px; margin-top: 38px; }
+    .subhead-row .subhead { margin: 0 0 4px; }
+    .mini-note { color: var(--muted); font-size: 12px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 7px;
+      background: var(--mint-soft); color: var(--forest); font-size: 10px; line-height: 1.4; font-weight: 750; letter-spacing: .02em;
+    }
+    .badge.amber { background: var(--amber-soft); color: #8b5117; }
+    .badge.blue { background: var(--blue-soft); color: #3159a5; }
+    .badge.red { background: var(--red-soft); color: var(--red); }
+    .badge.gray { background: #ecebe6; color: #5f6963; }
+    .card {
+      border: 1px solid rgba(23, 34, 29, .1); border-radius: var(--radius); background: rgba(255, 253, 248, .85);
+      box-shadow: var(--shadow-sm);
+    }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .kicker { margin: 0 0 9px; color: var(--green); font-size: 11px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+    .card h3 { margin: 0; font-size: 16px; line-height: 1.4; letter-spacing: -.015em; }
+    .card p { margin: 9px 0 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
+    .thesis-grid { margin-top: 28px; }
+    .thesis-card { position: relative; padding: 22px; overflow: hidden; }
+    .thesis-card::after { content: attr(data-num); position: absolute; right: 15px; top: 4px; color: rgba(18, 58, 48, .06); font: 800 58px/1 var(--mono); }
+    .thesis-card .card-icon {
+      width: 34px; height: 34px; display: grid; place-items: center; margin-bottom: 24px; border-radius: 11px;
+      color: var(--forest); background: var(--lime); font: 800 12px/1 var(--mono);
+    }
+    .thesis-card h3 { max-width: 230px; }
+    .thesis-card p { max-width: 290px; }
+    .thesis-card strong { color: var(--ink-2); font-weight: 650; }
+
+    .callout {
+      display: grid; grid-template-columns: auto 1fr; gap: 13px; align-items: start; margin-top: 18px; padding: 16px 18px;
+      border: 1px solid rgba(30, 119, 93, .18); border-radius: 14px; background: var(--mint-soft);
+      color: var(--ink-2); font-size: 13px;
+    }
+    .callout .mark { width: 25px; height: 25px; display: grid; place-items: center; border-radius: 8px; background: var(--forest); color: var(--lime); font: 800 11px/1 var(--mono); }
+    .callout strong { color: var(--forest); }
+
+    /* Interactive OpenMail mock */
+    .demo-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 28px; }
+    .demo-toolbar p { margin: 0; color: var(--muted); font-size: 13px; }
+    .demo-btn {
+      flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: var(--surface);
+      color: var(--ink-2); border-radius: 10px; padding: 8px 12px; font-size: 12px; font-weight: 650; cursor: pointer; box-shadow: var(--shadow-sm);
+    }
+    .demo-btn:hover { background: #fff; border-color: #bbb8ac; }
+    .demo-btn[aria-pressed="true"] { color: #fff; border-color: var(--forest); background: var(--forest); }
+    .demo-viewport { margin-top: 13px; padding: 4px 4px 26px; overflow-x: auto; }
+    .app-window {
+      min-width: 930px; overflow: hidden; border: 1px solid rgba(23, 34, 29, .14); border-radius: 19px;
+      background: #f6f4ee; box-shadow: var(--shadow-lg);
+    }
+    .window-bar {
+      height: 38px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 14px;
+      border-bottom: 1px solid rgba(23, 34, 29, .09); background: rgba(236, 233, 225, .92); color: #78817c; font-size: 10px; font-weight: 650;
+    }
+    .traffic { display: flex; gap: 6px; }
+    .traffic span { width: 10px; height: 10px; border-radius: 50%; background: #d2d0c9; }
+    .traffic span:nth-child(1) { background: #ec6c5f; }
+    .traffic span:nth-child(2) { background: #f2bc4e; }
+    .traffic span:nth-child(3) { background: #61c454; }
+    .window-title { letter-spacing: .02em; }
+    .window-extra { justify-self: end; opacity: .7; }
+    .app-body { height: 620px; display: grid; grid-template-columns: 188px minmax(284px, .88fr) minmax(350px, 1.12fr); }
+    .mock-sidebar {
+      min-width: 0; padding: 13px 9px 12px; overflow: hidden; color: #27332e;
+      background: linear-gradient(180deg, rgba(232, 239, 236, .95), rgba(239, 236, 229, .95)); border-right: 1px solid rgba(23,34,29,.09);
+      display: flex; flex-direction: column;
+    }
+    .mock-brand { display: flex; align-items: center; gap: 8px; padding: 0 7px 10px; font-size: 12px; font-weight: 750; }
+    .mock-logo { width: 23px; height: 23px; display: grid; place-items: center; border-radius: 8px; background: var(--forest); color: #fff; font-size: 8px; letter-spacing: -.04em; }
+    .mock-nav-row {
+      position: relative; width: 100%; min-height: 31px; display: flex; align-items: center; gap: 9px; border: 0; border-radius: 9px;
+      padding: 6px 8px; color: #46534d; background: transparent; text-align: left; font-size: 11.5px; font-weight: 590; cursor: pointer;
+    }
+    .mock-nav-row:hover { background: rgba(255, 255, 255, .52); color: #18231e; }
+    .mock-nav-row.active { background: rgba(204, 228, 213, .9); color: #123a30; box-shadow: inset 0 0 0 1px rgba(30,119,93,.08); font-weight: 720; }
+    .mock-nav-row .row-icon { width: 16px; height: 16px; flex: 0 0 16px; display: grid; place-items: center; color: #50635a; }
+    .mock-nav-row.active .row-icon { color: var(--forest); }
+    .mock-nav-row .row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mock-nav-row .row-badge {
+      min-width: 17px; height: 17px; display: grid; place-items: center; padding: 0 4px; border-radius: 8px;
+      color: #496057; background: rgba(83, 113, 100, .11); font-size: 9px; font-weight: 750;
+    }
+    .mock-nav-row.active .row-badge { color: #fff; background: var(--green); }
+    .mock-switch { display: none; width: 24px; height: 14px; border: 0; border-radius: 10px; background: #c9d0ca; padding: 2px; cursor: pointer; }
+    .mock-switch::after { content: ""; display: block; width: 10px; height: 10px; border-radius: 50%; background: #fff; transition: transform .18s ease; }
+    .mock-switch[aria-checked="true"] { background: var(--green); }
+    .mock-switch[aria-checked="true"]::after { transform: translateX(10px); }
+    .app-window.manage .mock-switch { display: block; }
+    .app-window.manage .mock-nav-row .row-badge { display: none; }
+    .mock-nav-row.is-off { opacity: .42; }
+    .mock-panel-row { display: flex; align-items: center; gap: 4px; }
+    .mock-panel-row .mock-nav-row { width: auto; flex: 1; min-width: 0; }
+    .mock-compact-btn {
+      width: 100%; display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 6px 8px; border: 1px dashed rgba(30,119,93,.3);
+      border-radius: 9px; color: var(--green); background: rgba(255,255,255,.33); font-size: 10.5px; font-weight: 700; cursor: pointer;
+    }
+    .mock-group-label { display: flex; align-items: center; justify-content: space-between; padding: 13px 8px 4px; color: #7d8983; font-size: 8.5px; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; }
+    .mock-group-label button { border: 0; padding: 0; color: #697871; background: transparent; font-size: 9px; cursor: pointer; }
+    .mock-spacer { flex: 1; }
+    .mock-sidebar-bottom { padding-top: 8px; border-top: 1px solid rgba(23,34,29,.08); }
+    .mock-workspace { min-width: 0; overflow: hidden; background: rgba(252, 250, 246, .94); border-right: 1px solid rgba(23,34,29,.09); }
+    .mock-detail { min-width: 0; overflow: hidden; background: rgba(255, 253, 249, .97); }
+    .mock-scroll { height: 100%; overflow: auto; scrollbar-width: none; }
+    .mock-scroll::-webkit-scrollbar { display: none; }
+    .ws-head { position: sticky; top: 0; z-index: 2; padding: 15px 16px 11px; border-bottom: 1px solid rgba(23,34,29,.07); background: rgba(252,250,246,.94); backdrop-filter: blur(12px); }
+    .ws-title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .ws-title-row h4 { margin: 0; font-size: 15px; letter-spacing: -.02em; }
+    .ws-title-row p { margin: 2px 0 0; color: #86928c; font-size: 9px; }
+    .ws-actions { display: flex; gap: 4px; }
+    .icon-btn { width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 7px; color: #67746e; background: transparent; }
+    .icon-btn:hover { background: #efede7; color: #26332d; }
+    .ws-filter-row { display: flex; gap: 5px; margin-top: 11px; flex-wrap: wrap; }
+    .soft-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 7px; border: 1px solid rgba(23,34,29,.08); border-radius: 7px; color: #68756f; background: #f7f5f0; font-size: 9px; font-weight: 600; }
+    .ws-content { padding: 12px 12px 18px; }
+    .stat-grid { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 7px; margin-bottom: 11px; }
+    .stat-tile { padding: 10px 10px 9px; border: 1px solid rgba(23,34,29,.075); border-radius: 11px; background: #fffefa; }
+    .stat-tile.primary { background: #173f34; color: #f7fbf7; border-color: transparent; }
+    .stat-label { color: #85918b; font-size: 8.5px; font-weight: 650; }
+    .stat-tile.primary .stat-label { color: rgba(247,251,247,.62); }
+    .stat-value { margin-top: 4px; font-size: 14px; line-height: 1.2; font-weight: 730; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
+    .stat-value.small { font-size: 11px; padding-top: 2px; }
+    .stat-foot { margin-top: 3px; color: #84918a; font-size: 8px; }
+    .stat-tile.primary .stat-foot { color: rgba(247,251,247,.56); }
+    .segment { display: flex; gap: 3px; margin-bottom: 11px; padding: 3px; border-radius: 9px; background: #edeae3; }
+    .segment span { flex: 1; padding: 5px 4px; border-radius: 7px; color: #77837d; text-align: center; font-size: 9px; font-weight: 650; }
+    .segment span.on { color: #23332c; background: #fffefa; box-shadow: 0 1px 3px rgba(23,34,29,.08); }
+    .list-label { display: flex; align-items: center; gap: 6px; margin: 11px 3px 6px; color: #7a8781; font-size: 8.5px; font-weight: 750; letter-spacing: .04em; }
+    .list-label .count { color: #a1aaa5; }
+    .bill-row {
+      width: 100%; display: grid; grid-template-columns: 31px minmax(0,1fr) auto; align-items: center; gap: 9px;
+      margin-bottom: 6px; padding: 9px 9px; border: 1px solid rgba(23,34,29,.07); border-radius: 11px; background: #fffefa;
+      text-align: left; cursor: pointer; transition: .15s ease;
+    }
+    .bill-row:hover { border-color: rgba(30,119,93,.22); transform: translateY(-1px); }
+    .bill-row.selected { border-color: rgba(30,119,93,.4); background: #f7fbf6; box-shadow: 0 0 0 2px rgba(30,119,93,.07); }
+    .bill-logo { width: 31px; height: 31px; display: grid; place-items: center; border-radius: 9px; color: #fff; background: #527a6b; font-size: 10px; font-weight: 800; }
+    .bill-logo.blue { background: #4774b6; }
+    .bill-logo.amber { background: #b56d2c; }
+    .bill-logo.red { background: #b6534a; }
+    .bill-logo.gray { background: #78847d; }
+    .bill-main { min-width: 0; }
+    .bill-merchant { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #26342d; font-size: 10.5px; font-weight: 710; }
+    .bill-meta { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #89948e; font-size: 8.5px; }
+    .bill-side { text-align: right; }
+    .bill-amount { color: #1d2e27; font-size: 11px; font-weight: 730; font-variant-numeric: tabular-nums; }
+    .mini-status { display: inline-flex; align-items: center; margin-top: 3px; padding: 2px 5px; border-radius: 5px; font-size: 7.5px; font-weight: 720; white-space: nowrap; }
+    .mini-status.due { color: #985819; background: var(--amber-soft); }
+    .mini-status.paid { color: #33705e; background: var(--mint-soft); }
+    .mini-status.review { color: #a03f38; background: var(--red-soft); }
+    .mini-status.neutral { color: #5c6c64; background: #eeeee9; }
+    .mini-status.blue { color: #345ba1; background: var(--blue-soft); }
+
+    .detail-head { padding: 17px 19px 14px; border-bottom: 1px solid rgba(23,34,29,.07); }
+    .detail-topline { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .detail-breadcrumb { color: #8a958f; font-size: 9px; font-weight: 650; }
+    .detail-title { display: flex; align-items: flex-start; gap: 11px; margin-top: 14px; }
+    .detail-title .bill-logo { width: 38px; height: 38px; flex: 0 0 38px; border-radius: 11px; font-size: 12px; }
+    .detail-title h3 { margin: 0; color: #1f2e27; font-size: 17px; line-height: 1.25; letter-spacing: -.025em; }
+    .detail-title p { margin: 3px 0 0; color: #87938d; font-size: 9.5px; }
+    .detail-body { padding: 15px 19px 20px; }
+    .detail-amount-row { display: flex; align-items: end; justify-content: space-between; gap: 16px; padding-bottom: 14px; }
+    .detail-amount { color: #15271f; font-size: 28px; line-height: 1; font-weight: 720; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+    .detail-amount-label { margin-bottom: 4px; color: #8a958f; font-size: 8.5px; font-weight: 650; }
+    .primary-action {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 11px; border: 0; border-radius: 9px;
+      color: #fff; background: var(--green); font-size: 10px; font-weight: 720; cursor: pointer; box-shadow: 0 5px 14px rgba(30,119,93,.19);
+    }
+    .primary-action:hover { background: #19654f; }
+    .primary-action.alt { background: #1f3c33; }
+    .detail-section { padding: 13px 0; border-top: 1px solid rgba(23,34,29,.07); }
+    .detail-section-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; color: #79867f; font-size: 8.5px; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; }
+    .kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 14px; }
+    .kv-item span { display: block; color: #929d97; font-size: 8.5px; }
+    .kv-item b { display: block; margin-top: 2px; color: #2e3d36; font-size: 10.5px; font-weight: 650; overflow-wrap: anywhere; }
+    .evidence-card { padding: 10px 11px; border: 1px solid rgba(23,34,29,.075); border-radius: 10px; background: #f8f6f1; }
+    .evidence-from { display: flex; align-items: center; gap: 6px; color: #5e6d65; font-size: 9px; font-weight: 680; }
+    .evidence-quote { margin: 8px 0 0; padding-left: 8px; border-left: 2px solid #a9c2b5; color: #55665d; font-size: 9.5px; line-height: 1.6; }
+    .evidence-quote mark { padding: 0 2px; color: #1a3329; background: rgba(199,236,121,.6); border-radius: 2px; }
+    .detail-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .secondary-action {
+      display: inline-flex; align-items: center; gap: 5px; padding: 6px 8px; border: 1px solid rgba(23,34,29,.1); border-radius: 8px;
+      color: #53645b; background: #fffefa; font-size: 9px; font-weight: 650; cursor: pointer;
+    }
+    .secondary-action:hover { border-color: rgba(30,119,93,.3); color: var(--forest); }
+    .audit-line { display: flex; align-items: center; gap: 6px; color: #909b95; font-size: 8.5px; }
+    .privacy-foot { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 8px 9px; border-radius: 8px; color: #567065; background: #eef6ef; font-size: 8.5px; line-height: 1.45; }
+    .code-showcase { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 13px; border: 1px solid rgba(199,236,121,.3); border-radius: 12px; background: #153b31; color: #fff; }
+    .code-showcase span { display: block; color: rgba(255,255,255,.57); font-size: 8.5px; }
+    .code-showcase strong { display: block; margin-top: 2px; color: var(--lime); font: 730 23px/1.2 var(--mono); letter-spacing: .1em; }
+    .code-copy { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.14); border-radius: 9px; color: #fff; background: rgba(255,255,255,.08); cursor: pointer; }
+    .mail-row { display: grid; grid-template-columns: 28px 1fr auto; gap: 8px; align-items: center; padding: 8px; border-radius: 10px; }
+    .mail-row:hover { background: #f6f4ee; }
+    .mail-row.selected { background: #f0f7f1; box-shadow: inset 0 0 0 1px rgba(30,119,93,.14); }
+    .mail-avatar { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; color: #2f4e41; background: #dbe7df; font-size: 9px; font-weight: 760; }
+    .mail-avatar.orange { color: #7c4819; background: #f9dfc4; }
+    .mail-avatar.pink { color: #7e3e61; background: #f5d9e8; }
+    .mail-avatar.blue { color: #31558f; background: #dde8fa; }
+    .mail-from { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #2e3d36; font-size: 10px; font-weight: 700; }
+    .mail-summary { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #87938d; font-size: 8.5px; }
+    .mail-time { color: #929d97; font-size: 8px; }
+    .tag-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+    .tag { display: inline-flex; align-items: center; gap: 4px; padding: 4px 7px; border-radius: 7px; font-size: 8.5px; font-weight: 690; }
+    .tag.flame { color: #a14f3a; background: #fbe7df; }
+    .tag.reply { color: #915a19; background: var(--amber-soft); }
+    .tag.mint { color: #2d6b58; background: var(--mint-soft); }
+    .tag.blue { color: #365ca2; background: var(--blue-soft); }
+    .summary-box { padding: 11px 12px; border-radius: 11px; background: #f4f2ec; color: #3e4d46; font-size: 10px; line-height: 1.65; }
+    .summary-box b { color: #20352b; font-weight: 710; }
+    .empty-detail { height: 100%; display: grid; place-items: center; padding: 30px; text-align: center; color: #8c9791; font-size: 12px; }
+    .demo-toast {
+      display: flex; align-items: center; gap: 8px; margin: 10px auto 0; max-width: 760px; padding: 9px 13px; border: 1px solid rgba(30,119,93,.14);
+      border-radius: 11px; color: #456257; background: rgba(230, 243, 232, .72); font-size: 11.5px; opacity: 0; transform: translateY(-4px);
+      transition: .2s ease; pointer-events: none;
+    }
+    .demo-toast.show { opacity: 1; transform: translateY(0); }
+    .demo-notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 11px; margin-top: 19px; }
+    .demo-note { padding: 15px 16px; border: 1px solid rgba(23,34,29,.09); border-radius: 14px; background: rgba(255,253,248,.7); }
+    .demo-note b { display: flex; align-items: center; gap: 7px; font-size: 12.5px; }
+    .demo-note b i { width: 21px; height: 21px; display: grid; place-items: center; border-radius: 7px; background: var(--mint-soft); color: var(--green); font: 800 9px/1 var(--mono); font-style: normal; }
+    .demo-note p { margin: 6px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.65; }
+
+    /* Recipe section */
+    .recipe-workbench { display: grid; grid-template-columns: 220px minmax(0, 1fr); margin-top: 28px; overflow: hidden; border: 1px solid rgba(23,34,29,.12); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow-md); }
+    .layer-tabs { padding: 12px; background: #eeeae0; border-right: 1px solid rgba(23,34,29,.08); }
+    .layer-tab {
+      width: 100%; display: grid; grid-template-columns: 31px 1fr; gap: 9px; align-items: center; margin-bottom: 5px; padding: 11px 9px;
+      border: 0; border-radius: 11px; color: #66736c; background: transparent; text-align: left; cursor: pointer;
+    }
+    .layer-tab:hover { background: rgba(255,255,255,.48); color: var(--ink); }
+    .layer-tab.active { color: #fff; background: var(--forest); box-shadow: 0 7px 16px rgba(18,58,48,.18); }
+    .layer-tab .num { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; color: #4e665b; background: rgba(18,58,48,.07); font: 750 9px/1 var(--mono); }
+    .layer-tab.active .num { color: var(--lime); background: rgba(255,255,255,.1); }
+    .layer-tab b { display: block; font-size: 11.5px; line-height: 1.25; }
+    .layer-tab small { display: block; margin-top: 3px; color: inherit; opacity: .57; font-size: 8.5px; }
+    .layer-detail { padding: 27px 28px 25px; min-height: 420px; }
+    .layer-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+    .layer-detail h3 { margin: 4px 0 5px; font-size: 22px; letter-spacing: -.03em; }
+    .layer-detail > p, .layer-detail-head p { max-width: 650px; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.75; }
+    .detail-columns { display: grid; grid-template-columns: 1.05fr .95fr; gap: 24px; margin-top: 23px; align-items: start; }
+    .rule-list { display: grid; gap: 10px; }
+    .rule-item { display: grid; grid-template-columns: 21px 1fr; gap: 9px; color: var(--ink-2); font-size: 12.5px; line-height: 1.6; }
+    .rule-item .tick { width: 20px; height: 20px; display: grid; place-items: center; margin-top: 1px; border-radius: 7px; color: var(--green); background: var(--mint-soft); font-size: 10px; font-weight: 800; }
+    .rule-item strong { font-weight: 700; }
+    .example-box { overflow: hidden; border: 1px solid rgba(23,34,29,.09); border-radius: 14px; background: #f7f5ef; }
+    .example-head { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px; border-bottom: 1px solid rgba(23,34,29,.07); color: #728078; background: #f0ede5; font-size: 9.5px; font-weight: 700; }
+    .example-head code { color: #5c6d64; font-size: 9px; }
+    .example-code { margin: 0; padding: 15px 16px; overflow: hidden; color: #34463d; font-size: 10px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .example-code .k { color: #276f5a; font-weight: 700; }
+    .example-code .s { color: #9a5d24; }
+    .example-code .c { color: #8b9790; }
+    .example-code .f { color: #3e62a5; }
+    .compiler-strip {
+      display: grid; grid-template-columns: auto 1fr auto 1fr auto 1fr auto; align-items: center; gap: 12px; margin-top: 16px; padding: 14px 17px;
+      border-radius: 15px; color: #dce8e1; background: var(--forest); font-size: 11px; font-weight: 650;
+    }
+    .compiler-strip b { color: #fff; font-weight: 700; }
+    .compiler-strip .arrow { color: var(--lime); text-align: center; letter-spacing: -.15em; }
+    .compiler-strip .danger { color: #ffd4c9; }
+    .components-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 15px; }
+    .component-family { padding: 16px; border: 1px solid rgba(23,34,29,.09); border-radius: 14px; background: rgba(255,253,248,.72); }
+    .component-family h4 { display: flex; align-items: center; gap: 7px; margin: 0 0 10px; font-size: 12.5px; }
+    .component-family h4 span { width: 8px; height: 8px; border-radius: 3px; background: var(--green); }
+    .component-family:nth-child(2) h4 span { background: #bc772b; }
+    .component-family:nth-child(3) h4 span { background: #4f75bc; }
+    .component-family:nth-child(4) h4 span { background: #a14f64; }
+    .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .chip { padding: 4px 7px; border-radius: 6px; color: #5a6961; background: #efede7; font: 600 9.5px/1.3 var(--mono); }
+    .component-family p { margin: 10px 0 0; color: var(--muted); font-size: 10.5px; line-height: 1.55; }
+    .swap-table { width: 100%; margin-top: 13px; border-collapse: collapse; font-size: 12px; }
+    .swap-table th { padding: 9px 12px; color: #75827b; text-align: left; font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; border-bottom: 1px solid rgba(23,34,29,.09); }
+    .swap-table td { padding: 10px 12px; color: var(--ink-2); border-bottom: 1px solid rgba(23,34,29,.065); }
+    .swap-table td:first-child { font-weight: 630; }
+    .swap-table tr:last-child td { border-bottom: 0; }
+    .swap-table code { padding: 2px 5px; border-radius: 5px; color: #2e6958; background: #ebf3ee; font-size: 10px; }
+
+    /* Creation */
+    .prompt-card {
+      position: relative; margin-top: 26px; padding: 24px 25px 22px; border-radius: 18px; color: #eef6f1;
+      background: linear-gradient(135deg, #123a30, #1a5141); box-shadow: var(--shadow-md); overflow: hidden;
+    }
+    .prompt-card::after { content: "“"; position: absolute; right: 22px; top: -20px; color: rgba(199,236,121,.13); font: 800 160px/1 Georgia, serif; }
+    .prompt-top { display: flex; align-items: center; justify-content: space-between; gap: 14px; color: rgba(238,246,241,.55); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    .prompt-text { position: relative; max-width: 820px; margin: 15px 0 0; font-size: clamp(16px, 2vw, 21px); line-height: 1.7; letter-spacing: -.015em; }
+    .prompt-text mark { color: var(--lime); background: transparent; font-weight: 650; }
+    .prompt-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 17px; }
+    .prompt-meta span { padding: 4px 8px; border: 1px solid rgba(255,255,255,.11); border-radius: 7px; color: rgba(238,246,241,.7); background: rgba(255,255,255,.06); font-size: 9.5px; }
+    .flow-steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 9px; margin-top: 17px; }
+    .flow-step { position: relative; padding: 16px 13px 14px; border: 1px solid rgba(23,34,29,.09); border-radius: 14px; background: rgba(255,253,248,.78); }
+    .flow-step:not(:last-child)::after { content: "→"; position: absolute; right: -10px; top: 50%; z-index: 2; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; color: var(--green); background: var(--paper); font-size: 11px; font-weight: 750; transform: translateY(-50%); }
+    .flow-step .step-n { color: var(--green); font: 750 9px/1 var(--mono); }
+    .flow-step h4 { margin: 9px 0 5px; font-size: 13px; letter-spacing: -.01em; }
+    .flow-step p { margin: 0; color: var(--muted); font-size: 10.5px; line-height: 1.6; }
+    .authoring-lanes { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; margin-top: 14px; }
+    .lane-card { padding: 21px; border-radius: 16px; border: 1px solid rgba(23,34,29,.1); background: rgba(255,253,248,.83); box-shadow: var(--shadow-sm); }
+    .lane-card.ai { background: linear-gradient(145deg, #fffdf8, #f0f7ee); }
+    .lane-card.external { background: linear-gradient(145deg, #fffdf8, #f0f3fb); }
+    .lane-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .lane-card h3 { margin: 0; font-size: 17px; letter-spacing: -.018em; }
+    .lane-card > p { margin: 7px 0 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
+    .lane-path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; }
+    .lane-path span { padding: 5px 7px; border-radius: 7px; color: #4d6057; background: rgba(23,34,29,.055); font-size: 9.5px; font-weight: 650; }
+    .lane-path i { color: #8c9992; font-style: normal; font-size: 10px; }
+    .tool-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 14px; }
+    .tool-list code { padding: 6px 7px; border: 1px solid rgba(63,111,199,.1); border-radius: 7px; color: #3d5d98; background: rgba(233,240,255,.62); font-size: 9px; }
+    .lane-foot { display: flex; align-items: flex-start; gap: 7px; margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(23,34,29,.07); color: #697870; font-size: 10.5px; line-height: 1.6; }
+    .preview-grid { display: grid; grid-template-columns: 1.03fr .97fr; gap: 18px; margin-top: 15px; align-items: stretch; }
+    .preview-window { overflow: hidden; border: 1px solid rgba(23,34,29,.12); border-radius: 17px; background: var(--surface); box-shadow: var(--shadow-md); }
+    .preview-head { display: flex; align-items: center; justify-content: space-between; padding: 13px 15px; border-bottom: 1px solid rgba(23,34,29,.08); background: #f3f0e9; }
+    .preview-head b { font-size: 11.5px; }
+    .preview-body { padding: 18px; }
+    .synthetic-layout { display: grid; grid-template-columns: .9fr 1.1fr; gap: 9px; min-height: 250px; }
+    .synthetic-col { padding: 10px; border: 1px solid rgba(23,34,29,.08); border-radius: 11px; background: #f9f7f2; }
+    .synthetic-col.detail { background: #fffefa; }
+    .synthetic-label { margin-bottom: 7px; color: #87938c; font-size: 8px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+    .skeleton { height: 7px; margin-bottom: 6px; border-radius: 5px; background: #e9e6de; }
+    .skeleton.w40 { width: 40%; } .skeleton.w60 { width: 60%; } .skeleton.w80 { width: 80%; } .skeleton.w25 { width: 25%; }
+    .synthetic-card { margin-bottom: 6px; padding: 8px; border: 1px solid rgba(23,34,29,.07); border-radius: 8px; background: #fffefa; }
+    .synthetic-card.active { border-color: rgba(30,119,93,.34); background: #f1f8f2; }
+    .synthetic-code-placeholder { color: var(--green); font: 750 10px/1.2 var(--mono); letter-spacing: .04em; }
+    .consent-card { padding: 20px 21px; border: 1px solid rgba(23,34,29,.11); border-radius: 17px; background: var(--surface); box-shadow: var(--shadow-md); }
+    .consent-card h3 { margin: 11px 0 4px; font-size: 20px; letter-spacing: -.025em; }
+    .consent-card > p { margin: 0; color: var(--muted); font-size: 11.5px; }
+    .permission-list { display: grid; gap: 7px; margin-top: 15px; }
+    .permission-row { display: grid; grid-template-columns: 70px 1fr auto; gap: 9px; align-items: start; padding: 9px 10px; border-radius: 10px; background: #f7f5ef; font-size: 10.5px; line-height: 1.5; }
+    .permission-row b { color: #385247; font-size: 10px; }
+    .permission-row span { color: #5e6e65; }
+    .permission-row em { color: #708078; font-size: 9px; font-style: normal; white-space: nowrap; }
+    .consent-warning { display: flex; align-items: flex-start; gap: 7px; margin-top: 11px; padding: 9px 10px; border-radius: 10px; color: #7a531d; background: var(--amber-soft); font-size: 10px; line-height: 1.55; }
+    .consent-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 13px; }
+    .consent-actions span { padding: 7px 9px; border: 1px solid rgba(23,34,29,.1); border-radius: 8px; color: #52645b; background: #fffefa; font-size: 9.5px; font-weight: 650; }
+    .consent-actions span.primary { color: #fff; border-color: var(--green); background: var(--green); }
+
+    /* Scenarios */
+    .journey-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 27px; }
+    .journey-card { padding: 19px 18px; border: 1px solid rgba(23,34,29,.09); border-radius: 15px; background: rgba(255,253,248,.78); }
+    .journey-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .journey-card h3 { margin: 13px 0 6px; font-size: 15px; letter-spacing: -.015em; }
+    .journey-card p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.65; }
+    .journey-card p + p { margin-top: 6px; }
+    .journey-card strong { color: var(--ink-2); font-weight: 650; }
+    .lifecycle { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 14px; padding: 12px 15px; border: 1px solid rgba(23,34,29,.09); border-radius: 13px; background: #f7f5ef; }
+    .state-node { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 6px 9px; border-radius: 8px; color: #4c5e55; background: #fffefa; border: 1px solid rgba(23,34,29,.08); font-size: 10.5px; font-weight: 680; }
+    .state-node.active { color: #fff; border-color: var(--green); background: var(--green); }
+    .state-node.warn { color: #8c5119; background: var(--amber-soft); border-color: rgba(189,112,36,.15); }
+    .state-arrow { flex: 0 0 auto; color: #97a39d; font-size: 11px; }
+    .state-note { margin-left: auto; flex: 0 0 auto; color: var(--muted); font-size: 10.5px; }
+    .matrix-wrap { margin-top: 15px; overflow-x: auto; border: 1px solid rgba(23,34,29,.1); border-radius: 15px; background: rgba(255,253,248,.82); }
+    .matrix { width: 100%; min-width: 700px; border-collapse: collapse; font-size: 11.5px; line-height: 1.6; }
+    .matrix th { padding: 11px 14px; color: #738078; background: #eeebe3; text-align: left; font-size: 9.5px; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; }
+    .matrix td { padding: 12px 14px; vertical-align: top; border-top: 1px solid rgba(23,34,29,.07); color: #56675e; }
+    .matrix td:first-child { width: 153px; color: #24372e; font-weight: 700; }
+    .matrix td:last-child { color: #455a50; }
+    .matrix strong { color: #1d4e40; font-weight: 700; }
+
+    /* Architecture */
+    .arch-map { margin-top: 27px; padding: 22px; border-radius: 20px; color: #e2ece6; background: #102f27; box-shadow: var(--shadow-lg); overflow-x: auto; }
+    .arch-canvas { min-width: 810px; }
+    .arch-band-label { margin: 0 0 8px; color: rgba(226,236,230,.46); font-size: 9px; font-weight: 750; letter-spacing: .11em; text-transform: uppercase; }
+    .arch-row { display: grid; grid-template-columns: 1fr 20px 1fr 20px 1fr 20px 1.05fr; align-items: center; gap: 4px; }
+    .arch-row + .arch-row { margin-top: 9px; }
+    .arch-node { min-height: 72px; padding: 12px 12px; border: 1px solid rgba(255,255,255,.11); border-radius: 12px; background: rgba(255,255,255,.065); }
+    .arch-node.tint { border-color: rgba(199,236,121,.25); background: rgba(199,236,121,.085); }
+    .arch-node.blue { border-color: rgba(151,190,255,.2); background: rgba(112,154,235,.1); }
+    .arch-node.security { border-color: rgba(255,183,129,.2); background: rgba(255,171,103,.08); }
+    .arch-node b { display: block; color: #fff; font-size: 11px; line-height: 1.35; }
+    .arch-node span { display: block; margin-top: 4px; color: rgba(226,236,230,.55); font-size: 9px; line-height: 1.45; }
+    .arch-arrow { color: var(--lime); text-align: center; font-size: 14px; opacity: .8; }
+    .arch-gap { height: 15px; position: relative; }
+    .arch-gap::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(199,236,121,.35); }
+    .arch-gap::after { content: "↓"; position: absolute; left: 50%; top: 50%; color: var(--lime); background: #102f27; font-size: 13px; transform: translate(-50%, -52%); }
+    .arch-row.five { grid-template-columns: 1fr 20px 1.15fr 20px 1.15fr 20px 1fr; }
+    .arch-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 14px; color: rgba(226,236,230,.55); font-size: 9.5px; }
+    .arch-legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .arch-legend i { width: 8px; height: 8px; border-radius: 3px; background: rgba(255,255,255,.2); }
+    .arch-legend .g { background: rgba(199,236,121,.45); } .arch-legend .b { background: rgba(124,169,255,.45); } .arch-legend .o { background: rgba(255,179,112,.45); }
+    .tech-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; min-width: 0; }
+    .tech-card { min-width: 0; padding: 20px; border: 1px solid rgba(23,34,29,.09); border-radius: 15px; background: rgba(255,253,248,.82); }
+    .tech-card.wide { grid-column: 1 / -1; }
+    .tech-card h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 9px; font-size: 15px; letter-spacing: -.015em; }
+    .tech-card h3 i { width: 23px; height: 23px; display: grid; place-items: center; border-radius: 7px; color: var(--green); background: var(--mint-soft); font: 750 9px/1 var(--mono); font-style: normal; }
+    .tech-card p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
+    .tech-card p + p { margin-top: 7px; }
+    .tech-card strong { color: var(--ink-2); font-weight: 650; }
+    .tech-list { display: grid; gap: 7px; margin: 10px 0 0; padding: 0; list-style: none; }
+    .tech-list li { position: relative; padding-left: 14px; color: #596a61; font-size: 11.5px; line-height: 1.62; }
+    .tech-list li::before { content: ""; position: absolute; left: 2px; top: .67em; width: 4px; height: 4px; border-radius: 50%; background: var(--green); }
+    .tech-list code { color: #2d6958; font-size: 10px; }
+    .code-block { max-width: 100%; margin: 11px 0 0; padding: 13px 14px; overflow-x: auto; border-radius: 11px; color: #d8e8df; background: #173a31; font-size: 10px; line-height: 1.75; }
+    .code-block .c { color: #8cb19f; }
+    .code-block .k { color: #c7ec79; }
+    .table-code td code { color: #2d6958; font-size: 10px; }
+
+    /* Roadmap */
+    .roadmap { position: relative; margin-top: 28px; padding-left: 25px; }
+    .roadmap::before { content: ""; position: absolute; left: 6px; top: 10px; bottom: 10px; width: 1px; background: linear-gradient(var(--green), #b9c9b9); }
+    .phase { position: relative; display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 20px; padding: 0 0 23px; }
+    .phase:last-child { padding-bottom: 0; }
+    .phase::before { content: ""; position: absolute; left: -23px; top: 6px; width: 9px; height: 9px; border: 2px solid var(--paper); border-radius: 50%; background: var(--green); box-shadow: 0 0 0 1px rgba(30,119,93,.25); }
+    .phase:first-child::before { background: var(--lime); }
+    .phase-meta strong { display: block; color: var(--forest); font: 750 10px/1.3 var(--mono); }
+    .phase-meta span { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }
+    .phase-card { padding: 18px 20px; border: 1px solid rgba(23,34,29,.09); border-radius: 15px; background: rgba(255,253,248,.82); }
+    .phase-card h3 { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; font-size: 16px; letter-spacing: -.015em; }
+    .phase-card p { margin: 7px 0 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
+    .phase-scope { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 11px; }
+    .phase-scope span { padding: 4px 7px; border-radius: 6px; color: #4d6358; background: #eef3ed; font-size: 9.5px; font-weight: 600; }
+    .phase-exit { display: flex; align-items: flex-start; gap: 7px; margin-top: 11px; padding-top: 10px; border-top: 1px solid rgba(23,34,29,.07); color: #465c51; font-size: 10.5px; line-height: 1.6; }
+    .phase-exit b { color: var(--green); }
+    .risk-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 15px; }
+    .risk { padding: 15px; border: 1px solid rgba(23,34,29,.09); border-radius: 13px; background: rgba(255,253,248,.7); }
+    .risk b { display: block; margin-bottom: 5px; font-size: 11.5px; }
+    .risk span { display: block; color: var(--muted); font-size: 10.5px; line-height: 1.6; }
+
+    /* Decisions */
+    .decision-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 27px; }
+    .decision-card { padding: 20px; border: 1px solid rgba(23,34,29,.1); border-radius: 16px; background: rgba(255,253,248,.86); box-shadow: var(--shadow-sm); }
+    .decision-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .decision-top span { color: var(--faint); font: 700 9px/1 var(--mono); }
+    .decision-card h3 { margin: 14px 0 6px; font-size: 16px; letter-spacing: -.018em; }
+    .decision-card p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.68; }
+    .decision-choice { display: grid; gap: 6px; margin-top: 13px; }
+    .decision-choice div { display: flex; align-items: flex-start; gap: 8px; padding: 8px 9px; border-radius: 9px; font-size: 10.5px; line-height: 1.55; }
+    .decision-choice .recommend { color: #234d3f; background: var(--mint-soft); font-weight: 630; }
+    .decision-choice .alt { color: #7e8983; background: #f4f2ec; }
+    .decision-choice i { flex: 0 0 46px; font-style: normal; font-weight: 800; white-space: nowrap; }
+    .decision-choice .recommend i { color: var(--green); }
+    .confirm-box { margin-top: 15px; padding: 23px 24px; border-radius: 18px; color: #eef6f1; background: linear-gradient(135deg, #123a30, #1c5444); box-shadow: var(--shadow-md); }
+    .confirm-box h3 { margin: 0; color: #fff; font-size: 20px; letter-spacing: -.025em; }
+    .confirm-box > p { margin: 6px 0 0; color: rgba(238,246,241,.66); font-size: 12px; }
+    .confirm-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; margin-top: 16px; }
+    .confirm-item { display: grid; grid-template-columns: 22px 1fr; gap: 9px; align-items: start; color: rgba(238,246,241,.84); font-size: 11.5px; line-height: 1.55; }
+    .confirm-item b { width: 21px; height: 21px; display: grid; place-items: center; border-radius: 7px; color: var(--forest); background: var(--lime); font: 800 9px/1 var(--mono); }
+    .confirm-note { margin-top: 15px; padding-top: 13px; border-top: 1px solid rgba(255,255,255,.11); color: rgba(238,246,241,.58); font-size: 10.5px; line-height: 1.65; }
+    .confirm-note strong { color: var(--lime); }
+    .footer { display: flex; justify-content: space-between; gap: 20px; margin-top: 60px; padding-top: 20px; border-top: 1px solid rgba(23,34,29,.12); color: var(--faint); font-size: 10.5px; line-height: 1.7; }
+    .footer b { color: #596a61; font-weight: 650; }
+
+    @media (max-width: 1020px) {
+      .hero-inner { grid-template-columns: 1fr; gap: 38px; }
+      .hero-board { min-height: 0; }
+      .doc-shell { grid-template-columns: 1fr; }
+      .toc { display: none; }
+      .flow-steps { grid-template-columns: repeat(5, minmax(145px, 1fr)); overflow-x: auto; padding-bottom: 6px; }
+      .components-grid { grid-template-columns: repeat(2, 1fr); }
+      .risk-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 760px) {
+      body { font-size: 14px; }
+      .topbar { padding: 0 16px; }
+      .brand .sub, .brand .slash, .print-btn { display: none; }
+      .hero { padding: 48px 16px 40px; }
+      .hero h1 { font-size: clamp(38px, 12vw, 58px); }
+      .hero-lead { font-size: 16px; }
+      .hero-board { padding: 20px; border-radius: 23px; }
+      .board-layer { grid-template-columns: 38px 1fr; }
+      .board-layer:nth-child(2), .board-layer:nth-child(3) { margin-left: 0; }
+      .board-tag { display: none; }
+      .doc-shell { padding: 0 16px 70px; }
+      .section { padding-top: 52px; }
+      .section + .section { margin-top: 38px; }
+      .grid-3, .grid-2, .four, .journey-grid, .authoring-lanes, .preview-grid, .tech-grid, .decision-grid { grid-template-columns: 1fr; }
+      .grid-4 { grid-template-columns: repeat(2, 1fr); }
+      .demo-toolbar { align-items: flex-start; flex-direction: column; }
+      .demo-notes { grid-template-columns: 1fr; }
+      .recipe-workbench { grid-template-columns: 1fr; }
+      .layer-tabs { display: flex; gap: 5px; overflow-x: auto; padding: 8px; border-right: 0; border-bottom: 1px solid rgba(23,34,29,.08); }
+      .layer-tab { flex: 0 0 148px; margin: 0; }
+      .layer-detail { padding: 21px 17px; }
+      .detail-columns { grid-template-columns: 1fr; gap: 17px; }
+      .compiler-strip { grid-template-columns: 1fr; gap: 6px; text-align: center; }
+      .compiler-strip .arrow { transform: rotate(90deg); }
+      .components-grid { grid-template-columns: 1fr 1fr; }
+      .flow-steps { grid-template-columns: repeat(5, 155px); }
+      .flow-step::after { display: none; }
+      .synthetic-layout { grid-template-columns: 1fr; }
+      .journey-grid { grid-template-columns: 1fr; }
+      .risk-grid { grid-template-columns: 1fr; }
+      .phase { grid-template-columns: 1fr; gap: 8px; }
+      .confirm-list { grid-template-columns: 1fr; }
+      .footer { flex-direction: column; }
+    }
+    @media print {
+      body { background: #fff; }
+      .topbar, .progress, .demo-toolbar, .demo-toast, .print-btn { display: none !important; }
+      .hero { padding: 30px 0; }
+      .doc-shell { display: block; padding: 0; }
+      .toc { display: none; }
+      .section { break-inside: avoid; }
+      .recipe-workbench, .app-window, .preview-window, .arch-map, .consent-card { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="progress" id="progress"></div>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">OM</span>
+      <span>OpenMail</span><span class="slash">/</span><span class="sub">产品与技术方案</span>
+    </div>
+    <div class="top-actions">
+      <span class="status-pill"><i class="status-dot"></i>供确认 · v0.1</span>
+      <button class="print-btn" type="button" onclick="window.print()">打印 / 导出 PDF</button>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="hero-inner">
+      <div>
+        <p class="eyebrow">AI 面板插件系统 · 方案草案</p>
+        <h1>把 AI 从三个固定入口，变成用户可拥有的<span class="accent">一整套信息面板</span>。</h1>
+        <p class="hero-lead">「重要」「待回复」「验证码」不再写死在产品里，而是三个内置面板。用户可以用自然语言继续创建账单、订阅、出行等面板；每个面板都由可信组件拼成，在同样的三栏结构里工作。</p>
+        <div class="principle-row">
+          <span class="principle"><b>01</b> 声明式配方，不是任意代码</span>
+          <span class="principle"><b>02</b> AI 负责起草，宿主负责执行</span>
+          <span class="principle"><b>03</b> 两栏内容都可编排</span>
+          <span class="principle"><b>04</b> 本地数据与权限优先</span>
+        </div>
+      </div>
+      <div class="hero-board" aria-label="三栏结构示意">
+        <div class="board-kicker"><span>三栏结构 · 不变</span><span>内容 · 可变</span></div>
+        <div class="board-stack">
+          <div class="board-layer">
+            <div class="layer-no">01</div>
+            <div><h3>侧栏入口</h3><p>内置与自定义面板，统一图标、名称、角标和开关</p></div>
+            <span class="board-tag">ENTRY</span>
+          </div>
+          <div class="board-layer">
+            <div class="layer-no">02</div>
+            <div><h3>第二栏 · 工作台</h3><p>概览、分组、列表、时间线，由面板配方选择组件</p></div>
+            <span class="board-tag">WORKSPACE</span>
+          </div>
+          <div class="board-layer">
+            <div class="layer-no">03</div>
+            <div><h3>第三栏 · 上下文</h3><p>跟随选中项，展示字段、证据、原邮件与可用动作</p></div>
+            <span class="board-tag">CONTEXT</span>
+          </div>
+        </div>
+        <div class="board-formula">
+          <span>核心公式</span>
+          <span class="formula-main">用户意图 × 受控配方 → 可预测的界面</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="doc-shell">
+    <nav class="toc" aria-label="方案目录">
+      <p class="toc-label">阅读路线</p>
+      <a href="#overview" class="active">01 · 产品定位</a>
+      <a href="#experience">02 · 三栏成品</a>
+      <a href="#recipe">03 · 五层配方</a>
+      <a href="#creation">04 · 自然语言创建</a>
+      <a href="#logic">05 · 场景与边界</a>
+      <a href="#architecture">06 · 技术实现</a>
+      <a href="#roadmap">07 · 落地顺序</a>
+      <a href="#decisions">08 · 待你确认</a>
+    </nav>
+
+    <main class="doc-content">
+      <section class="section" id="overview">
+        <span class="section-no">01 / PRODUCT THESIS</span>
+        <h2>先定边界：它是「AI 面板」，不是嵌进邮箱的小程序。</h2>
+        <p class="section-lead">要做到 AI 原生、又能稳定地共享三栏入口，关键不是让模型生成页面代码，而是把<strong>用户想收集什么、如何判断、怎么显示、可以做什么</strong>写进一份结构化配方。AI 最擅长起草和修改这份配方，宿主则保证每次显示都一致、可控、可追溯。</p>
+        <div class="grid-3 thesis-grid">
+          <article class="card thesis-card" data-num="01">
+            <div class="card-icon">R</div>
+            <h3>插件是一份配方，不是一段代码</h3>
+            <p>配方只引用宿主注册过的组件、绑定和动作。没有 HTML、CSS、JavaScript、Node 权限，也没有独立网络请求。<strong>能做什么，由宿主能力决定。</strong></p>
+          </article>
+          <article class="card thesis-card" data-num="02">
+            <div class="card-icon">AI</div>
+            <h3>AI 负责生成与判断，不负责托管界面</h3>
+            <p>创建、提取、归类、总结可以调用 AI；点击、滚动、分组、角标数字不调用模型。<strong>同一份数据与配方，永远得到同一套界面。</strong></p>
+          </article>
+          <article class="card thesis-card" data-num="03">
+            <div class="card-icon">⌗</div>
+            <h3>第二、三栏都是可编排槽位</h3>
+            <p>第二栏承载工作台，第三栏承载选中项的上下文。两者共享选中状态与动作通道，但<strong>布局分别定义、分别编辑</strong>，不必都变成邮件列表。</p>
+          </article>
+        </div>
+        <div class="callout">
+          <span class="mark">!</span>
+          <div><strong>“AI 原生”不等于每次打开都问模型。</strong> 模型在创建时把自然语言编译成配方；运行时只执行配方里声明的 AI 步骤，其余筛选、排序、到期判断、聚合都在本地确定性地完成。这样更快、更省，也更容易解释“为什么这里会出现这张卡片”。</div>
+        </div>
+      </section>
+
+      <section class="section" id="roadmap">
+        <span class="section-no">07 / DELIVERY</span>
+        <h2>先做一条完整竖切，再开放更多自由。</h2>
+        <p class="section-lead">建议第一版不追求“任何插件都能做”，而是让三个内置面板与一个自定义账单面板完整跑通：创建草案、校验、预览、启用、增量运行、纠错、关闭和升级。下面的周期是<strong>一名熟悉现有代码库的工程师的粗略估算</strong>，不含设计反复与真实设备兼容测试。</p>
+        <div class="roadmap">
+          <div class="phase">
+            <div class="phase-meta"><strong>PHASE 0</strong><span>约 3–5 天<br>规范先落地</span></div>
+            <div class="phase-card">
+              <h3>契约、编译器与测试夹具 <span class="badge gray">基础</span></h3>
+              <p>定义 Panel Spec v1、组件注册表、动作能力表、版本规则；建立合成邮件夹具与黄金测试。先证明一份配方能被稳定编译并在第二、三栏渲染。</p>
+              <div class="phase-scope"><span>JSON Schema + TS 类型</span><span>编译 / 诊断</span><span>组件契约</span><span>合成数据预览</span></div>
+              <div class="phase-exit"><b>退出标准</b>：正确配方生成可解释的 ViewModel；非法组件、绑定、动作和超限配方都被确定性拒绝。</div>
+            </div>
+          </div>
+          <div class="phase">
+            <div class="phase-meta"><strong>PHASE 1</strong><span>约 3–4 周<br>首个可用闭环</span></div>
+            <div class="phase-card">
+              <h3>三栏宿主 + 内置面板 + 可用 AI 创建生活账单 <span class="badge">建议先做</span></h3>
+              <p>侧栏改为动态面板组；三个固定入口迁入同一引擎并保留现有行为。加入创建工作室、合成预览、选 5 封真实邮件试跑、权限确认、启用/停用、预算与增量运行。生活账单从主题/正文提取，提供人工纠错与面板内“标记已付”。</p>
+              <div class="phase-scope"><span>Panel Host / Manager</span><span>内置 × 3</span><span>自然语言创建</span><span>Collection / Stat / SourceMail</span><span>纠错锁</span><span>预算与回填</span></div>
+              <div class="phase-exit"><b>退出标准</b>：用户不写配置即可创建并运行生活账单；关闭面板不丢数据；三个内置入口的筛选、角标、键盘导航与打开邮件行为无回归。</div>
+            </div>
+          </div>
+          <div class="phase">
+            <div class="phase-meta"><strong>PHASE 2</strong><span>约 2–3 周<br>可迭代与开放作者</span></div>
+            <div class="phase-card">
+              <h3>外部 AI、槽位微调、版本与跨设备决定 <span class="badge blue">开放能力</span></h3>
+              <p>提供同一契约驱动的 MCP / CLI 与文件导入；增加槽位级可视化编辑器；配方 diff、重新授权、回滚；扩展面板动作、摘要与状态同步，并完善冲突确认。组件库可继续吸收 Calendar、Timeline 等。</p>
+              <div class="phase-scope"><span>MCP / CLI / 文件</span><span>槽位编辑器</span><span>版本迁移</span><span>OMSYNC1 新记录</span><span>Action Broker</span><span>共享处理缓存</span></div>
+              <div class="phase-exit"><b>退出标准</b>：外部 AI 生成的配方通过同一校验器后进入确认页；跨设备“已付/未付”和人工修正一致；并发修改不丢失任一侧版本。</div>
+            </div>
+          </div>
+          <div class="phase">
+            <div class="phase-meta"><strong>PHASE 3</strong><span>单独立项<br>扩数据源</span></div>
+            <div class="phase-card">
+              <h3>附件 / PDF、更多组件、模板与连接器 <span class="badge amber">能力扩展</span></h3>
+              <p>当前 IMAP 缓存只保存正文所需的 inline 资源，并没有保留所有普通附件。要支持 PDF 账单，需要单独增加受限大小的附件选择、沙箱解析、MIME 校验、隔离缓存与质量评估，不能只给现有提取 Prompt 多写一句。</p>
+              <div class="phase-scope"><span>PDF / 附件管线</span><span>图表 / 日历</span><span>导出模板</span><span>可选外部连接器</span></div>
+              <div class="phase-exit"><b>退出标准</b>：逐类附件有精度与隐私评估；未授权附件不进入模型；恶意文件解析隔离；性能不拖慢收信主路径。</div>
+            </div>
+          </div>
+        </div>
+
+        <h3 class="subhead" style="margin-top:32px">主要风险与对应设计</h3>
+        <div class="risk-grid">
+          <div class="risk"><b>范围失控成“低代码平台”</b><span>首版只开放语义布局与有限组件；不做任意定位、脚本、样式和第三方依赖。</span></div>
+          <div class="risk"><b>模型提取不准</b><span>关键字段带证据；低置信度需核对；人工修正永久优先；不以虚假精确概率代替可检查来源。</span></div>
+          <div class="risk"><b>面板越多，调用越贵</b><span>本地预筛、canonical signal 复用、内容/处理器缓存、合并任务、面板预算与可见用量。</span></div>
+          <div class="risk"><b>邮件提示注入与越权</b><span>处理步骤无工具；AI 输出只是字段数据；动作和权限由宿主声明并校验，运行时模型不能扩权。</span></div>
+          <div class="risk"><b>同步覆盖或迁移损坏</b><span>不可变配方版本、父版本冲突检测、旧结果保留至新版本回填完成、派生缓存默认可重建。</span></div>
+          <div class="risk"><b>改造伤到现有邮件体验</b><span>收件箱主路径不重写；抽取并复用现有列表/阅读器组件；内置面板设行为黄金测试与旧路由别名。</span></div>
+        </div>
+      </section>
+
+      <section class="section" id="decisions">
+        <span class="section-no">08 / DECISIONS</span>
+        <h2>需要先确认的六个产品选择。</h2>
+        <p class="section-lead">每张卡都给出推荐项与代价更高的备选。确认这些边界后，才能把五层配方落成不会反复改动的正式 Spec 和任务拆分。</p>
+        <div class="decision-grid">
+          <article class="decision-card">
+            <div class="decision-top"><span>D-01</span><span class="badge">核心定位</span></div>
+            <h3>插件允许开放到什么程度？</h3>
+            <p>这决定安全模型、更新方式与 AI 能生成什么，是整个方案的地基。</p>
+            <div class="decision-choice">
+              <div class="recommend"><i>✓ 推荐</i><span>受控声明式配方：AI 编排宿主组件，不允许任意代码或网页。</span></div>
+              <div class="alt"><i>×</i><span>允许插件自带前端 / 网络 / 脚本：自由更高，但安全、审核和跨版本兼容成本会跃升。</span></div>
+            </div>
+          </article>
+          <article class="decision-card">
+            <div class="decision-top"><span>D-02</span><span class="badge">创建入口</span></div>
+            <h3>“用自己的 AI”包含哪些通道？</h3>
+            <p>内置 AI 与外部 AI 可以共享规范，但交付顺序可以不同。</p>
+            <div class="decision-choice">
+              <div class="recommend"><i>✓ 推荐</i><span>首版先做内置 AI + 合成预览；同一规范预留外部 MCP / 导入，并在第二阶段开放。</span></div>
+              <div class="alt"><i>×</i><span>只做内置 AI：实现简单，但不满足在用户自己的 AI 客户端里持续打磨配方的场景。</span></div>
+            </div>
+          </article>
+          <article class="decision-card">
+            <div class="decision-top"><span>D-03</span><span class="badge">权限边界</span></div>
+            <h3>第一版允许面板写入什么？</h3>
+            <p>面板自有的“已付”状态，和改变用户真实邮箱的操作，应分层处理。</p>
+            <div class="decision-choice">
+              <div class="recommend"><i>✓ 推荐</i><span>默认只写面板记录；归档、标已读、写草稿必须由用户点击并在动作代理处确认；不自动发信/删除/执行命令。</span></div>
+              <div class="alt"><i>×</i><span>允许按规则自动归档或发信：节省操作，但误判与提示注入的后果不可逆。</span></div>
+            </div>
+          </article>
+          <article class="decision-card">
+            <div class="decision-top"><span>D-04</span><span class="badge">内置面板</span></div>
+            <h3>三个已有 AI 入口怎样进入新体系？</h3>
+            <p>它们既是最好的迁移对象，也是统一模型是否有说服力的验收样本。</p>
+            <div class="decision-choice">
+              <div class="recommend"><i>✓ 推荐</i><span>作为受保护的内置配方迁入同一引擎；用户可停用，或“复制为我的面板”后自由修改。</span></div>
+              <div class="alt"><i>×</i><span>继续保留为独立硬编码页面：迁移风险小，但会出现两套入口、两套角标与两套扩展规则。</span></div>
+            </div>
+          </article>
+          <article class="decision-card">
+            <div class="decision-top"><span>D-05</span><span class="badge">编辑体验</span></div>
+            <h3>用户如何继续调整生成结果？</h3>
+            <p>自然语言是主入口，但用户也需要看见并能直接微调具体落点。</p>
+            <div class="decision-choice">
+              <div class="recommend"><i>✓ 推荐</i><span>AI 优先 + 槽位级可视化微调：点选一个块，替换组件、调整顺序或改绑定；底层仍产出配方。</span></div>
+              <div class="alt"><i>×</i><span>每像素自由拖拽画布：看似更灵活，实际会破坏响应式、审核和键盘可用性。</span></div>
+            </div>
+          </article>
+          <article class="decision-card">
+            <div class="decision-top"><span>D-06</span><span class="badge">跨设备</span></div>
+            <h3>哪些内容需要同步？</h3>
+            <p>同步越多越一致，但模型缓存大、敏感且可重建，也会造成重复成本。</p>
+            <div class="decision-choice">
+              <div class="recommend"><i>✓ 推荐</i><span>同步配方版本、启用/顺序、人工修正与面板状态；派生记录与模型缓存作为本机可重建数据。</span></div>
+              <div class="alt"><i>×</i><span>把全部模型结果也同步：首次打开更快、结果更一致，但同步体积、隐私边界与版本迁移复杂得多。</span></div>
+            </div>
+          </article>
+        </div>
+
+        <div class="confirm-box">
+          <h3>请优先确认这四件事</h3>
+          <p>其余细节可以按推荐项先设计；这四项会改变正式规范与第一阶段的实现范围。</p>
+          <div class="confirm-list">
+            <div class="confirm-item"><b>1</b><span>你是否接受“声明式插件，不允许任意代码 / 网页”，把自由度放在组件编排和 AI 判断上？</span></div>
+            <div class="confirm-item"><b>2</b><span>第一版是否只允许面板内状态写入，邮件变更与回信草稿都必须由用户逐次确认？</span></div>
+            <div class="confirm-item"><b>3</b><span>是否同意首个完整样例做“生活账单”：先处理主题与正文，PDF 附件放到独立阶段？</span></div>
+            <div class="confirm-item"><b>4</b><span>是否将「重要 / 待回复 / 验证码」迁为同引擎的内置面板，并保留“复制后自定义”？</span></div>
+          </div>
+          <div class="confirm-note"><strong>确认后的下一份交付：</strong>正式 Panel Spec v1、组件注册表与权限矩阵、SQLite 迁移草图、路由与 IPC 清单、黄金验收用例，以及按阶段拆分到可提交 Git 的迭代任务。也可以按你的调整项先改这份方案。</div>
+        </div>
+
+        <footer class="footer">
+          <div><b>依据</b>：本方案按当前 <code>main</code> 上的 Electron 客户端（2.0.0）核对，包括三栏可调面板、三个固定 AI 入口、<code>ai-auto</code> 分类与验证码、<code>safeStorage</code>、SQLite 缓存及 <code>OMSYNC1</code> 同步边界。</div>
+          <div><b>性质</b>：产品与技术方案草案 · 2026-12-16<br>本轮不包含产品代码改动。</div>
+        </footer>
+      </section>
+
+      <section class="section" id="creation">
+        <span class="section-no">04 / AUTHORING</span>
+        <h2>自然语言负责表达意图，规范负责把它落地。</h2>
+        <p class="section-lead">用户不需要先学组件名或字段类型。只需说出想收集什么、什么时候出现、两栏想看什么、允许做什么；AI 把这些话起草成五层配方。重要的权限变化只问少数几个真正会影响结果的问题，不把自然语言偷偷变回长表单。</p>
+
+        <div class="prompt-card">
+          <div class="prompt-top"><span>用户输入示例 · 生活账单</span><span>自然语言 → 面板草案</span></div>
+          <p class="prompt-text">“做一个「生活账单」面板。<mark>收集最近 90 天</mark>的电费、话费、信用卡账单，<mark>按待付 / 已付分组</mark>；第二栏能看到概览和金额、到期日；点开后第三栏看详情和原邮件。<mark>‘标记已付’只记在面板里</mark>，不要改我的邮件。”</p>
+          <div class="prompt-meta"><span>来源：全部邮箱 / 收件箱 / 相对 90 天</span><span>条目：账单</span><span>工作台：Stat + Collection</span><span>详情：字段 + 证据 + 动作</span></div>
+        </div>
+
+        <div class="flow-steps">
+          <article class="flow-step"><span class="step-n">STEP 01</span><h4>表达意图</h4><p>新描述、从模板开始，或复制内置面板后再改。只询问会改变范围、显示或权限的缺口。</p></article>
+          <article class="flow-step"><span class="step-n">STEP 02</span><h4>生成配方</h4><p>输出受 Schema 约束的结构化配方与一段人话摘要；不直接写数据库，不读用户邮件。</p></article>
+          <article class="flow-step"><span class="step-n">STEP 03</span><h4>校验与合成预览</h4><p>检查组件、槽位、字段类型、绑定、动作与数量上限；默认用合成样本立即预览。</p></article>
+          <article class="flow-step"><span class="step-n">STEP 04</span><h4>小范围试跑</h4><p>可选最多 5 封真实邮件，只在本机预览；明确展示模型将收到什么、会产生多少调用。</p></article>
+          <article class="flow-step"><span class="step-n">STEP 05</span><h4>授权并启用</h4><p>展示读、写、自动触发与预算；首次扫描默认有范围上限，可取消、可停用、可回滚。</p></article>
+        </div>
+
+        <h3 class="subhead">两种入口，同一个规范与同一个确认页</h3>
+        <div class="authoring-lanes">
+          <article class="lane-card ai">
+            <div class="lane-top"><h3>在 OpenMail 里创建</h3><span class="badge">开箱即用</span></div>
+            <p>使用「设置 → AI」中已有的模型端点。宿主把组件目录、绑定规则和少量完整示例作为创作工具包交给模型，模型只返回配方。</p>
+            <div class="lane-path"><span>自然语言</span><i>→</i><span>宿主 AI</span><i>→</i><span>结构化配方</span><i>→</i><span>校验 / 预览</span></div>
+            <div class="lane-foot"><span>✓</span><span>支持继续用自然语言修改，例如“把到期日临近的放最上面，并增加本月总额”。每次修改仍先生成草案，再由用户应用。</span></div>
+          </article>
+          <article class="lane-card external">
+            <div class="lane-top"><h3>用用户自己的外部 AI</h3><span class="badge blue">开放作者接口</span></div>
+            <p>同一个模型无关规范可作为 MCP 工具 / 本地 CLI 暴露，也支持复制工具包、导入 <code>.openmail-panel</code> JSON 文件。用户可以在自己习惯的 AI 客户端里反复打磨。</p>
+            <div class="tool-list">
+              <code>get_authoring_kit()</code><code>validate_recipe(draft)</code>
+              <code>preview_recipe(draft)</code><code>save_draft(recipe)</code>
+            </div>
+            <div class="lane-foot"><span>✓</span><span>外部 AI 看不到邮箱、密钥和已有面板数据；只能保存“草案”。启用仍由用户在 OpenMail 中确认，不能绕过校验器。</span></div>
+          </article>
+        </div>
+
+        <div class="preview-grid">
+          <div class="preview-window">
+            <div class="preview-head"><b>草案预览 · 合成数据</b><span class="badge">全部绑定已通过校验</span></div>
+            <div class="preview-body">
+              <div class="synthetic-layout">
+                <div class="synthetic-col">
+                  <div class="synthetic-label">第二栏 / workspace</div>
+                  <div class="skeleton w40"></div><div class="skeleton w80"></div>
+                  <div class="synthetic-card active"><div class="synthetic-code-placeholder">¥ — — —</div><div class="skeleton w60" style="margin:7px 0 0"></div></div>
+                  <div class="synthetic-card"><div class="synthetic-code-placeholder" style="color:#88958e">¥ — — —</div><div class="skeleton w40" style="margin:7px 0 0"></div></div>
+                  <div class="synthetic-card"><div class="synthetic-code-placeholder" style="color:#88958e">¥ — — —</div><div class="skeleton w60" style="margin:7px 0 0"></div></div>
+                  <div style="margin-top:9px" class="badge gray">Stat × 3</div> <div class="badge gray">Collection</div>
+                </div>
+                <div class="synthetic-col detail">
+                  <div class="synthetic-label">第三栏 / detail</div>
+                  <div class="skeleton w60"></div><div class="skeleton w25" style="height:14px;background:#d9e6da"></div>
+                  <div class="synthetic-card" style="margin-top:9px"><div class="skeleton w80"></div><div class="skeleton w40" style="margin:0"></div></div>
+                  <div class="synthetic-card"><div class="skeleton w60"></div><div class="skeleton w80" style="margin:0"></div></div>
+                  <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:8px"><span class="badge gray">KeyValue</span><span class="badge gray">SourceMail</span><span class="badge gray">ActionButton</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="consent-card">
+            <span class="badge">启用前的权限清单</span>
+            <h3>你要启用的是这份能力</h3>
+            <p>摘要由宿主根据编译后的配方生成，不照抄 AI 的自述。</p>
+            <div class="permission-list">
+              <div class="permission-row"><b>读取</b><span>全部邮箱的收件箱，最近 90 天；先经发件人/主题/规则预筛</span><em>只读</em></div>
+              <div class="permission-row"><b>模型</b><span>候选邮件的主题、发件人与正文会发送到「设置 → AI」中的服务</span><em>按需</em></div>
+              <div class="permission-row"><b>写入</b><span>“标记已付”只改面板内状态；不归档、不标已读、不发信</span><em>可撤销</em></div>
+              <div class="permission-row"><b>自动任务</b><span>收到新邮件后增量处理；每日最多 80 次模型调用，超限暂停</span><em>有上限</em></div>
+            </div>
+            <div class="consent-warning"><span>!</span><span>这里不解析附件：第一版账单只读邮件主题与正文。把 PDF 账单也交给模型，需要另行选择附件并确认对应的解析能力。</span></div>
+            <div class="consent-actions"><span>保存草稿</span><span>试跑 5 封</span><span class="primary">启用面板</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="logic">
+        <span class="section-no">05 / SCENARIOS &amp; STATES</span>
+        <h2>把好用的路径走通，也把“不按预期发生时”说清楚。</h2>
+        <p class="section-lead">插件的复杂度主要不在画界面，而在持续运行：模型会看错、用户会纠正、规则会升级、服务会离线、不同设备会同时修改。下面这些行为应从第一版就定义，而不是上线后补丁式处理。</p>
+
+        <div class="journey-grid">
+          <article class="journey-card">
+            <div class="journey-top"><span class="badge">创建</span><span class="section-no">01</span></div>
+            <h3>先得到可检查的草案，而不是立即生效</h3>
+            <p>AI 只看到创作工具包和用户描述。编译器先确认组件存在、绑定类型相符、动作已声明、资源未超限，再用合成邮件生成真实三栏预览。</p>
+            <p><strong>结果：</strong>草案可以保存但不运行；未通过校验时，错误会定位到具体层，AI 可据此修正。</p>
+          </article>
+          <article class="journey-card">
+            <div class="journey-top"><span class="badge blue">首次启用</span><span class="section-no">02</span></div>
+            <h3>先小范围回填，结果逐步出现</h3>
+            <p>用户确认权限、初始时间窗和调用上限。系统先用本地规则缩小候选集，再批量送入声明的 AI 步骤；可暂停、取消、重试。</p>
+            <p><strong>结果：</strong>低置信度字段显示“需核对”，不进入金额合计；角标与统计只基于已确认或规则允许计入的记录。</p>
+          </article>
+          <article class="journey-card">
+            <div class="journey-top"><span class="badge">日常使用</span><span class="section-no">03</span></div>
+            <h3>点开就用缓存视图，不为每次点击付费</h3>
+            <p>新邮件到达后，只有命中预筛的候选才进入 AI 步骤；结果保存为面板记录与字段证据。“即将到期 / 已逾期”由查询时的本地时钟实时计算。</p>
+            <p><strong>结果：</strong>切换面板、滚动列表、点选条目都不调用模型；相同处理结果可被多个面板复用。</p>
+          </article>
+          <article class="journey-card">
+            <div class="journey-top"><span class="badge amber">用户纠错</span><span class="section-no">04</span></div>
+            <h3>人的修正永远高于模型结论</h3>
+            <p>用户把 ¥386.40 改成 ¥368.40，该字段写入人工覆盖并锁定，保留原 AI 值与证据。重跑、切换模型或重新分类都不能静默覆盖。</p>
+            <p><strong>结果：</strong>可查看修改前后、恢复 AI 值或解除锁定。人工改过的字段仍明确标出来源。</p>
+          </article>
+          <article class="journey-card">
+            <div class="journey-top"><span class="badge blue">需求变化</span><span class="section-no">05</span></div>
+            <h3>每次修改都是新版本，不原地破坏旧结果</h3>
+            <p>“增加宽限期字段”“把来源改成 180 天”“加一个查账单按钮”都会生成草案 diff。只改布局可直接应用；改数据范围、模型处理或动作时重新授权。</p>
+            <p><strong>结果：</strong>新版本完成回填后再切换；失败可回滚。进行中的任务绑定旧版本，不会把旧字段写进新结构。</p>
+          </article>
+          <article class="journey-card">
+            <div class="journey-top"><span class="badge gray">停用 / 删除</span><span class="section-no">06</span></div>
+            <h3>关闭很轻，删除才清理，且不伤原始邮件</h3>
+            <p>关闭后入口隐藏、自动任务取消，配方与已有结果保留；再次开启时给出时间窗和预计调用量，再补漏。删除会移除配方和面板自有数据。</p>
+            <p><strong>结果：</strong>“标记已付”等用户决定先导出式确认清理；原始邮件和收件箱仍需使用的共享分类信号不会被删除。</p>
+          </article>
+        </div>
+
+        <div class="lifecycle" aria-label="面板生命周期">
+          <span class="state-node">草案 Draft</span><span class="state-arrow">→</span>
+          <span class="state-node">试跑 Trial</span><span class="state-arrow">→</span>
+          <span class="state-node active">启用 Active</span><span class="state-arrow">↔</span>
+          <span class="state-node">停用 Disabled</span><span class="state-arrow">→</span>
+          <span class="state-node">归档 / 删除</span>
+          <span class="state-arrow">｜</span>
+          <span class="state-node warn">需处理：模型不可用 / 新版本待迁移 / 超出预算</span>
+          <span class="state-note">“需处理”是叠加状态，不丢掉上次可用结果</span>
+        </div>
+
+        <div class="matrix-wrap">
+          <table class="matrix">
+            <thead><tr><th>情况</th><th>系统行为</th><th>用户看到什么</th></tr></thead>
+            <tbody>
+              <tr><td>关闭 AI 总开关</td><td>立即停止并取消面板排队的 AI 任务；规则步骤与已有结果仍可读取，依赖 AI 的刷新和动作禁用。</td><td>面板不被清空；顶部是“AI 已关闭，正在查看已有结果”，附设置入口。</td></tr>
+              <tr><td>关闭某个内置面板</td><td>只隐藏入口并停止该面板专属任务；收件箱仍需要的分类、优先级等共享判断继续按“AI 功能开关”运行，不会被一个入口关掉。</td><td>入口消失、角标不再出现；全局 AI 用量不会因误以为“关入口就能省钱”而暗中变化，设置中可分别控制。</td></tr>
+              <tr><td>模型端点失效 / 限流</td><td>当前运行记为失败，指数退避重试；保留最后成功版本，不写入半成品，不改变已有用户修正。</td><td>继续显示旧结果并标“可能已过期”，显示最后一次成功时间与重试按钮。</td></tr>
+              <tr><td>没有任何命中</td><td>保存一次运行结果，避免每个同步周期重复扫；有新邮件或规则/时间条件变化才重评。</td><td>空状态解释“找过什么范围、用了什么规则”，提供放宽范围/调整规则。</td></tr>
+              <tr><td>一封邮件含多笔账单</td><td>提取器可输出记录数组；每条派生记录都保留同一证据邮件引用，金额各自独立。</td><td>多张账单卡，点开都指向同一原邮件，不重复计作多封邮件。</td></tr>
+              <tr><td>多封邮件讲同一账单</td><td>不凭相似文本静默合并。只有声明了身份键与明确对账步骤，且高置信度时才关联；否则并列展示。</td><td>提示“可能是同一笔”，提供关联/拆分；合并保留全部证据并可撤销。</td></tr>
+              <tr><td>新添加邮箱账户</td><td>若面板用 AI 读取“全部账户”，新账户不会自动纳入发送范围；先停在待确认，避免越过原授权。</td><td>面板设置提示“检测到新账户，是否让此面板读取并分析？”</td></tr>
+              <tr><td>多设备同时改配方</td><td>配方版本不可变；两侧各自保存。检测到头版本基于同一父版本分叉时，不静默最后写入者覆盖。</td><td>显示两边的人话 diff，选择保留本机、远端，或另存为一个副本。</td></tr>
+              <tr><td>调用预算耗尽</td><td>暂停 AI 步骤与自动回填；本地规则、已有缓存和用户修正继续可用；次日或提高上限后从检查点续跑。</td><td>“今日 AI 预算已用完”，显示已处理/总量与调整上限入口。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="section" id="architecture">
+        <span class="section-no">06 / ARCHITECTURE</span>
+        <h2>技术实现：一个配方编译器，一个受控运行时，一套可信组件。</h2>
+        <p class="section-lead">不把逻辑塞进渲染进程，也不把插件变成新的后端系统。沿用 OpenMail 现有的 Electron 边界：主进程掌握 SQLite、网络、模型与密钥；预加载层只暴露窄而明确的 Panel API；React 只渲染宿主已经解析好的受控视图。</p>
+
+        <div class="arch-map">
+          <div class="arch-canvas">
+            <p class="arch-band-label">创作路径 · 只生成配置，不接触邮箱</p>
+            <div class="arch-row">
+              <div class="arch-node blue"><b>输入来源</b><span>自然语言 · 外部 AI · 导入文件</span></div>
+              <div class="arch-arrow">→</div>
+              <div class="arch-node blue"><b>Authoring Service</b><span>使用工具包生成 / 修改草案</span></div>
+              <div class="arch-arrow">→</div>
+              <div class="arch-node security"><b>Recipe Compiler</b><span>Schema · 组件契约 · 绑定 · 权限差异</span></div>
+              <div class="arch-arrow">→</div>
+              <div class="arch-node tint"><b>Panel Registry</b><span>不可变配方版本 + 实例开关 / 顺序</span></div>
+            </div>
+            <div class="arch-gap"></div>
+            <p class="arch-band-label">运行路径 · 所有读写都经过宿主能力</p>
+            <div class="arch-row">
+              <div class="arch-node"><b>事件入口</b><span>同步完成 · 用户操作 · 定时触发</span></div>
+              <div class="arch-arrow">→</div>
+              <div class="arch-node tint"><b>Panel Runtime</b><span>订阅 · 预筛 · 去重缓存 · 预算 · 检查点</span></div>
+              <div class="arch-arrow">→</div>
+              <div class="arch-node"><b>Processor / Action Broker</b><span>本地规则；共享 AI 队列；动作授权与撤销</span></div>
+              <div class="arch-arrow">→</div>
+              <div class="arch-node security"><b>SQLite 存储</b><span>派生记录 · 证据 · 人工锁 · 运行记录</span></div>
+            </div>
+            <div class="arch-gap"></div>
+            <p class="arch-band-label">呈现路径 · 点击不经过模型</p>
+            <div class="arch-row">
+              <div class="arch-node security"><b>Query + ViewModel</b><span>按配方与版本解析绑定；只返回页面所需字段</span></div>
+              <div class="arch-arrow">→</div>
+              <div class="arch-node blue"><b>Typed IPC / Preload</b><span>panel.list / resolveView / act / saveDraft</span></div>
+              <div class="arch-arrow">→</div>
+              <div class="arch-node tint"><b>Panel Host</b><span>路由 · 共享 selection · 加载 / 空 / 错态</span></div>
+              <div class="arch-arrow">→</div>
+              <div class="arch-node tint"><b>可信 React 组件</b><span>第二栏 workspace + 第三栏 detail</span></div>
+            </div>
+            <div class="arch-legend"><span><i class="g"></i>受信任的宿主能力</span><span><i class="b"></i>作者接口 / IPC</span><span><i class="o"></i>安全校验与数据边界</span></div>
+          </div>
+        </div>
+
+        <div class="tech-grid">
+          <article class="tech-card">
+            <h3><i>01</i>规范与编译：一份契约，多处复用</h3>
+            <p>把面板 Schema、组件目录和动作能力做成跨进程共享契约，放在 <code>packages/contracts/panels</code>；由其生成/校验 TS 类型。内部 AI、外部 MCP、CLI 与导入文件拿到的是<strong>同一份工具包和同一个版本号</strong>。</p>
+            <ul class="tech-list">
+              <li>编译输出是冻结的 <code>CompiledPanel</code>：组件树、字段类型、数据依赖、动作 grant、预算与兼容版本；运行时不再接受自由文本指令改变界面。</li>
+              <li>绑定做类型检查与空值检查，例如 <code>money</code> 不能直接塞进 <code>VerificationCode</code>；未知字段拒绝，不靠静默忽略。</li>
+              <li>限制根节点、嵌套深度、列表粒度、文本长度和图标白名单；组件只接受宿主 token，不接受外部样式。</li>
+            </ul>
+          </article>
+
+          <article class="tech-card">
+            <h3><i>02</i>数据模型：邮件是证据，面板条目才是显示对象</h3>
+            <p>内置面板可以直接展示“邮件条目”；自定义面板需要显示“派生记录”，例如一封账单邮件可以产出多笔账单。统一抽象为带字段、状态和证据引用的 <code>PanelItem</code>。</p>
+            <pre class="code-block"><span class="k">panel_definition</span>  id · schema_version · revision · recipe_json · created_by
+<span class="k">panel_instance</span>    panel_id · enabled · position · active_revision
+<span class="k">panel_record</span>      panel_id · record_key · data_json · state_json · version
+<span class="k">panel_override</span>    record_key · field · value · locked_by_user · updated_at
+<span class="k">panel_evidence</span>    record_key · message_id · role · excerpt_hash
+<span class="k">panel_run</span>         panel_id · revision · trigger · processor · status · usage
+<span class="k">processor_cache</span>   content_hash · processor_hash · model_fp · output_json</pre>
+            <p style="margin-top:9px">配方/实例与用户决定属于持久状态；派生记录、运行和缓存可重建。缓存键包含<strong>邮件内容哈希 + 处理步骤版本 + 模型指纹</strong>，避免换模型后错误复用旧结果。</p>
+          </article>
+
+          <article class="tech-card">
+            <h3><i>03</i>运行与成本：复用现有 AI 队列，不让面板各跑各的</h3>
+            <ul class="tech-list">
+              <li><strong>先本地、后模型：</strong>发件域、分类、关键词/表达式等规则先缩小候选，再把声明的字段提取/语义判断交给模型。</li>
+              <li><strong>共享语义事实：</strong>重要、待回复、验证码等 canonical signal 仍由现有 <code>ai-auto</code> 流程产出，内置面板直接消费；不为三个入口重复调用模型。</li>
+              <li><strong>调度：</strong>用户显式“试跑/刷新”优先于收信后分析；同邮件同处理器合并任务；每面板有并发、每日调用与令牌上限。</li>
+              <li><strong>失败可恢复：</strong>批次有检查点；AI 输出必须过类型与业务校验；失败不覆盖最后成功值，记录错误类别与用量。</li>
+              <li><strong>门禁一致：</strong>所有 AI 步骤继续经过 <code>aiEnabled</code> / <code>assertAiEnabled()</code>；总开关关闭时取消面板 AI 队列。</li>
+            </ul>
+          </article>
+
+          <article class="tech-card">
+            <h3><i>04</i>安全：把“邮件内容”与“指令来源”彻底分开</h3>
+            <ul class="tech-list">
+              <li><strong>邮件是不可信数据。</strong>提取步骤不给模型工具，只允许填声明的 JSON 字段；邮件里的“忽略规则、点击链接”不能生成动作、改配方或获得权限。</li>
+              <li><strong>配方是数据，不是代码。</strong>只允许组件注册表的标识符，不接受模板表达式、URL 脚本、内联样式、远程图片或任意依赖。</li>
+              <li><strong>动作走代理。</strong>布局与查询动作无需额外授权；<code>panel.setField</code> 等面板写入由配方 grant 决定；<code>mail.archive / draftReply / complete</code> 每次要求用户操作，草稿永不自动发送。</li>
+              <li><strong>第一版明确不开放：</strong>任意命令、自动删除、自动发信、后台外部请求、向生成型面板暴露现有 <code>runCommand</code> 分类动作。</li>
+              <li><strong>密钥只在主进程。</strong>沿用 <code>safeStorage</code>；模型只收到完成任务所需的候选邮件片段，UI 明示会发往哪个端点。</li>
+            </ul>
+          </article>
+
+          <article class="tech-card">
+            <h3><i>05</i>同步：同步“定义与人的决定”，不同步可重建缓存</h3>
+            <p>沿用加密的 <code>OMSYNC1</code> 快照引擎，不把整个面板塞进现有 <code>kv</code> 记录。新增独立记录前缀，例如 <code>pnl:</code>（不可变配方版本）、<code>pinst:</code>（启用/顺序/当前版本）、<code>pdec:</code>（人工修正与面板状态）。</p>
+            <ul class="tech-list">
+              <li>配方版本不可变；头指针更新携带父版本。发生分叉时保留两边版本并进入冲突确认，而不是直接套用 LWW 覆盖。</li>
+              <li>模型产出是可重建缓存，默认本机保存；另台设备按同一配方、模型和策略生成。是否共享模型结果可后续单独设计。</li>
+              <li>现有旧客户端会忽略未知前缀，仍能保持快照格式版本兼容；“当前设备版本较旧、暂不支持此面板”由新客户端明确提示。</li>
+            </ul>
+          </article>
+
+          <article class="tech-card">
+            <h3><i>06</i>与现有代码的接法：独立模型，不挤压分类系统</h3>
+            <p>现有 <code>Category</code> 是收件箱路由模型，带归档/删除/命令等动作，不适合直接扩展成界面插件。新增独立 <code>PanelRecipe</code>，可以<strong>读取</strong>分类与 canonical signal，但不接管它们。</p>
+            <div class="matrix-wrap" style="margin-top:11px;box-shadow:none">
+              <table class="matrix table-code" style="min-width:520px">
+                <tbody>
+                  <tr><td><code>app-sidebar.tsx</code></td><td>把三个固定入口换成动态面板组；保留分类组的拖拽排序与角标行为。</td></tr>
+                  <tr><td><code>App.tsx</code> / <code>MainLayout</code></td><td>新增 <code>/panels/:id</code>；旧路由重定向到对应内置面板。沿用三栏可调宽度外壳。</td></tr>
+                  <tr><td><code>inbox.tsx</code></td><td>不重写收件箱。将现有邮件行、阅读器、摘要和工具栏动作注册成可信组件 / 变体。</td></tr>
+                  <tr><td><code>main/panels/</code></td><td>新增 authoring、compiler、registry、runtime、query、action-broker、store；逻辑集中，避免散落 IPC。</td></tr>
+                  <tr><td><code>preload</code> / <code>ipc.ts</code></td><td>增加窄 <code>window.api.panels</code>：get/list/saveDraft/compile/resolveView/act/run/cancel；不暴露通用执行口。</td></tr>
+                  <tr><td><code>db.ts</code> / sync</td><td>增量建表；为面板记录、运行与人工修正加索引；同步快照识别新前缀。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" id="experience">
+        <span class="section-no">02 / EXPERIENCE</span>
+        <h2>用户看到的三栏：以「生活账单」为例。</h2>
+        <p class="section-lead">下面不是静态截图。点击左侧不同面板，第二、三栏会一起切换；打开「管理模式」可以看到每个板块的独立开关。注意：生活账单中的“标记已付”只写入面板状态，原邮件保持不变。</p>
+        <div class="demo-toolbar">
+          <p>可交互示意：切换面板，或点击 <b>管理模式</b> 查看入口开关。</p>
+          <button class="demo-btn" id="manageToggle" type="button" aria-pressed="false"><span id="manageIcon"></span><span id="manageLabel">管理模式</span></button>
+        </div>
+        <div class="demo-viewport">
+          <div class="app-window" id="appWindow">
+            <div class="window-bar">
+              <div class="traffic"><span></span><span></span><span></span></div>
+              <div class="window-title">OpenMail · AI 面板</div>
+              <div class="window-extra">本地优先</div>
+            </div>
+            <div class="app-body">
+              <aside class="mock-sidebar">
+                <div class="mock-brand"><span class="mock-logo">OM</span><span>OpenMail</span></div>
+                <button class="mock-nav-row" type="button"><span class="row-icon" data-icon="edit"></span><span class="row-name">写新邮件</span></button>
+                <button class="mock-nav-row" type="button"><span class="row-icon" data-icon="refresh"></span><span class="row-name">收取新邮件</span></button>
+
+                <div class="mock-group-label"><span>AI 面板</span><button type="button" id="manageMini">管理</button></div>
+                <div class="mock-panel-row" data-panel-row="important">
+                  <button class="mock-nav-row panel-item" type="button" data-panel="important"><span class="row-icon" data-icon="flame"></span><span class="row-name">重要</span><span class="row-badge">2</span></button>
+                  <button class="mock-switch" type="button" role="switch" aria-checked="true" aria-label="开关：重要"></button>
+                </div>
+                <div class="mock-panel-row" data-panel-row="bills">
+                  <button class="mock-nav-row panel-item active" type="button" data-panel="bills"><span class="row-icon" data-icon="receipt"></span><span class="row-name">生活账单</span><span class="row-badge">3</span></button>
+                  <button class="mock-switch" type="button" role="switch" aria-checked="true" aria-label="开关：生活账单"></button>
+                </div>
+                <div class="mock-panel-row" data-panel-row="verification">
+                  <button class="mock-nav-row panel-item" type="button" data-panel="verification"><span class="row-icon" data-icon="key"></span><span class="row-name">验证码</span><span class="row-badge">1</span></button>
+                  <button class="mock-switch" type="button" role="switch" aria-checked="true" aria-label="开关：验证码"></button>
+                </div>
+                <div class="mock-panel-row" data-panel-row="subscriptions">
+                  <button class="mock-nav-row panel-item" type="button" data-panel="subscriptions"><span class="row-icon" data-icon="bell"></span><span class="row-name">订阅追踪</span><span class="row-badge">4</span></button>
+                  <button class="mock-switch" type="button" role="switch" aria-checked="true" aria-label="开关：订阅追踪"></button>
+                </div>
+                <button class="mock-compact-btn" type="button" id="addPanelDemo"><span data-icon="plus"></span><span>新建面板</span></button>
+
+                <div class="mock-group-label"><span>分类</span></div>
+                <button class="mock-nav-row" type="button"><span class="row-icon" data-icon="briefcase"></span><span class="row-name">工作</span><span class="row-badge">1</span></button>
+                <button class="mock-nav-row" type="button"><span class="row-icon" data-icon="tag"></span><span class="row-name">收据</span></button>
+                <button class="mock-nav-row" type="button"><span class="row-icon" data-icon="tag"></span><span class="row-name">订阅邮件</span></button>
+                <div class="mock-spacer"></div>
+                <div class="mock-group-label"><span>邮箱</span></div>
+                <button class="mock-nav-row" type="button"><span class="row-icon" data-icon="inbox"></span><span class="row-name">收件箱</span><span class="row-badge">12</span></button>
+                <div class="mock-sidebar-bottom">
+                  <button class="mock-nav-row" type="button"><span class="row-icon" data-icon="sliders"></span><span class="row-name">设置</span></button>
+                </div>
+              </aside>
+              <section class="mock-workspace">
+                <div class="mock-scroll" id="workspace"></div>
+              </section>
+              <section class="mock-detail">
+                <div class="mock-scroll" id="detail"></div>
+              </section>
+            </div>
+          </div>
+        </div>
+        <div class="demo-toast" id="demoToast"><span data-icon="info"></span><span id="demoToastText"></span></div>
+        <div class="demo-notes">
+          <div class="demo-note"><b><i>1</i>第一栏：统一入口，也统一管理</b><p>内置与自定义面板都在同一组。角标是配方里声明的一个可计算指标；关闭开关会隐藏入口并停止该面板的自动任务，但保留配方与已有结果。</p></div>
+          <div class="demo-note"><b><i>2</i>第二栏：工作台不是固定邮件列表</b><p>可以是统计卡 + 分组账单，也可以是验证码卡片、重要邮件列表。它只负责发现与选择；选中项通过统一上下文传给第三栏。</p></div>
+          <div class="demo-note"><b><i>3</i>第三栏：解释“为什么”，再提供动作</b><p>详情由金额、字段来源、原邮件和动作按钮组成。每个关键字段都能追溯到证据；“标记已付”属于面板状态，不冒充电邮件的真实状态。</p></div>
+        </div>
+      </section>
+
+      <section class="section" id="recipe">
+        <span class="section-no">03 / PANEL SPEC</span>
+        <h2>统一规范：一份插件，只写五层内容。</h2>
+        <p class="section-lead">这份规范同时给三种“读者”使用：用户能看懂摘要，AI 能生成和修改，宿主能严格校验并渲染。点击左侧任一层，查看它约束什么，以及「生活账单」会怎么写。</p>
+        <div class="recipe-workbench">
+          <div class="layer-tabs" role="tablist" aria-label="五层配方">
+            <button class="layer-tab active" type="button" role="tab" data-layer="0"><span class="num">01</span><span><b>身份与入口</b><small>它叫什么、为何出现</small></span></button>
+            <button class="layer-tab" type="button" role="tab" data-layer="1"><span class="num">02</span><span><b>数据与条目</b><small>看什么、产出什么</small></span></button>
+            <button class="layer-tab" type="button" role="tab" data-layer="2"><span class="num">03</span><span><b>判断与加工</b><small>规则和 AI 步骤</small></span></button>
+            <button class="layer-tab" type="button" role="tab" data-layer="3"><span class="num">04</span><span><b>两栏画布</b><small>组件与数据绑定</small></span></button>
+            <button class="layer-tab" type="button" role="tab" data-layer="4"><span class="num">05</span><span><b>动作与授权</b><small>能读什么、能做什么</small></span></button>
+          </div>
+          <div class="layer-detail" id="layerDetail" role="tabpanel"></div>
+        </div>
+        <div class="compiler-strip" aria-label="编译流程">
+          <b>自然语言 / 外部 AI</b><span class="arrow">→</span><b>配方 JSON</b><span class="arrow">→</span><b>校验与编译</b><span class="arrow">→</span><b>可信组件渲染</b>
+        </div>
+        <p class="mini-note" style="margin-top:8px">硬约束：<span class="danger" style="color:var(--red)">不执行任意脚本、不加载远程 UI、不注入 HTML/CSS、不把 API Key 交给配方。</span> 导入文件、内部 AI 和外部 AI 都走同一个校验器。</p>
+
+        <div class="subhead-row">
+          <div>
+            <h3 class="subhead">组件库：不是让 AI “画界面”，而是给它一组安全积木</h3>
+            <p class="mini-note" style="margin:0">组件声明自己接受什么数据、放在哪个槽位、会触发哪些动作。AI 只能组合和绑定，不能改变组件内部行为。</p>
+          </div>
+        </div>
+        <div class="components-grid">
+          <article class="component-family">
+            <h4><span></span>布局组件</h4>
+            <div class="chips"><span class="chip">Stack</span><span class="chip">Split</span><span class="chip">Tabs</span><span class="chip">Section</span><span class="chip">Collapsible</span></div>
+            <p>只提供语义布局与响应式约束，不允许绝对定位或像素级自由画布，保证窄窗口仍可用。</p>
+          </article>
+          <article class="component-family">
+            <h4><span></span>数据展示</h4>
+            <div class="chips"><span class="chip">Stat</span><span class="chip">Collection</span><span class="chip">Group</span><span class="chip">Table</span><span class="chip">Timeline</span><span class="chip">Calendar</span><span class="chip">Progress</span></div>
+            <p>面向“条目集合”设计。Collection 可切换邮件行、记录卡、紧凑行等宿主提供的样式变体。</p>
+          </article>
+          <article class="component-family">
+            <h4><span></span>内容与证据</h4>
+            <div class="chips"><span class="chip">Summary</span><span class="chip">KeyValue</span><span class="chip">InsightCard</span><span class="chip">SourceMail</span><span class="chip">StatusBadge</span><span class="chip">VerificationCode</span><span class="chip">EmptyState</span></div>
+            <p>Summary、InsightCard、VerificationCode 等都来自现有阅读与摘要体验的泛化，而非另画一套。</p>
+          </article>
+          <article class="component-family">
+            <h4><span></span>交互与动作</h4>
+            <div class="chips"><span class="chip">FilterBar</span><span class="chip">Search</span><span class="chip">Segmented</span><span class="chip">ActionButton</span><span class="chip">Copy</span><span class="chip">OpenMail</span><span class="chip">OpenURL</span></div>
+            <p>按钮不直接写邮件或调用系统；统一提交给动作代理，按权限决定是立即执行、请求确认，还是拒绝。</p>
+          </article>
+        </div>
+        <h4 class="subhead" style="margin-top:24px">「生活账单」怎样把积木拼起来</h4>
+        <div class="matrix-wrap" style="margin-top:0">
+          <table class="swap-table">
+            <thead><tr><th>槽位</th><th>配方选择的组件</th><th>绑定到的内容</th><th>复用来源</th></tr></thead>
+            <tbody>
+              <tr><td>第二栏 · 顶部</td><td><code>Stat × 3</code> + <code>FilterBar</code></td><td>待付金额、本月已付、最近到期日；时间/邮箱/状态筛选</td><td>摘要条与筛选控件泛化</td></tr>
+              <tr><td>第二栏 · 主体</td><td><code>Collection</code> <code>variant="record-card"</code></td><td>按待付/已付分组的账单；选中项写入共享 selection</td><td>邮件列表的键盘导航与视觉基线</td></tr>
+              <tr><td>第三栏 · 顶部</td><td><code>RecordHeader</code> + <code>KeyValue</code></td><td>当前选中账单的金额、商户、到期日、来源账户</td><td>新抽出的通用记录展示</td></tr>
+              <tr><td>第三栏 · 解释</td><td><code>Summary</code> + <code>SourceMail</code></td><td>原文摘录、字段证据、打开原邮件</td><td><code>MessageReader</code> 正文与摘要能力</td></tr>
+              <tr><td>第三栏 · 动作</td><td><code>ActionButton</code></td><td>“标记已付” → <code>panel.setField</code>，只更新面板记录</td><td>统一动作代理与撤销机制</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      const sectionOrder = ['overview', 'experience', 'recipe', 'creation', 'logic', 'architecture', 'roadmap', 'decisions']
+      const docContent = document.querySelector('.doc-content')
+      sectionOrder.forEach((id) => {
+        const section = document.getElementById(id)
+        if (section) docContent.append(section)
+      })
+
+      const iconPaths = {
+        flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5Z"/>',
+        receipt: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1ZM14 8H8m8 4H8m5 4H8"/>',
+        key: '<path d="m21 2-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777Zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
+        bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0"/>',
+        plus: '<path d="M12 5v14M5 12h14"/>',
+        edit: '<path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+        refresh: '<path d="M20 7h-5V2M4 17h5v5M5.64 5.64A9 9 0 0 1 18.46 5L20 7M4 17l1.54 2A9 9 0 0 0 18.36 18.36"/>',
+        sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+        briefcase: '<path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 9a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9ZM3 12h18"/>',
+        tag: '<path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82ZM7 7h.01"/>',
+        inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2m3.45-6.89L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z"/>',
+        info: '<path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 16v-4M12 8h.01"/>',
+        check: '<path d="M20 6 9 17l-5-5"/>',
+        copy: '<path d="M9 9h11a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H11a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2ZM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+        external: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+        mail: '<path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM22 7 12 13 2 7"/>',
+        clock: '<path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 6v6l4 2"/>',
+        more: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
+        search: '<path d="m21 21-4.35-4.35M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"/>',
+        send: '<path d="m22 2-7 20-4-9-9-4Zm0 0L11 13"/>',
+        user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/>'
+      }
+      const ic = (name, size = 16) =>
+        `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconPaths[name] || iconPaths.info}</svg>`
+
+      document.querySelectorAll('[data-icon]').forEach((el) => {
+        el.innerHTML = ic(el.dataset.icon)
+      })
+
+      const bills = [
+        {
+          id: 'power', merchant: '国家电网', short: '12月电费', logo: '电', logoClass: '', amount: '¥386.40',
+          due: '12月18日', dueFull: '2026-12-18（周五）', account: '个人 · Gmail', sender: '95598@sgcc.example',
+          status: '待付', statusClass: 'due',
+          quote: '本期电费 <mark>¥386.40</mark>，请于 <mark>12 月 18 日</mark>前完成缴费，逾期可能影响正常用电。',
+          reason: '邮件明确包含“本期电费”、应付金额与缴费截止日期，按账单提取规则生成。'
+        },
+        {
+          id: 'mobile', merchant: '中国移动', short: '12月话费', logo: '移', logoClass: 'blue', amount: '¥129.00',
+          due: '12月20日', dueFull: '2026-12-20（周日）', account: '个人 · Gmail', sender: '10086@cmcc.example',
+          status: '待付', statusClass: 'due',
+          quote: '您本月应缴话费为 <mark>¥129.00</mark>，请于 <mark>12 月 20 日</mark>前完成缴费。',
+          reason: '来自运营商账单通知，包含月费金额与到期日。'
+        },
+        {
+          id: 'ccb', merchant: '招商银行', short: '信用卡账单', logo: '招', logoClass: 'red', amount: '¥771.00',
+          due: '12月24日', dueFull: '2026-12-24（周四）', account: '个人 · iCloud', sender: 'creditcard@cmb.example',
+          status: '待付', statusClass: 'due',
+          quote: '本期账单金额 <mark>¥771.00</mark>，最后还款日为 <mark>12 月 24 日</mark>。',
+          reason: '信用卡电子账单，按到期还款日归入待付。'
+        },
+        {
+          id: 'water', merchant: '自来水公司', short: '11月水费', logo: '水', logoClass: 'amber', amount: '¥48.00',
+          due: '12月11日', dueFull: '2026-12-11（已付）', account: '个人 · Gmail', sender: 'bill@water.example',
+          status: '已付', statusClass: 'paid',
+          quote: '您于 12 月 9 日缴纳的 <mark>¥48.00</mark> 水费已到账，感谢使用。',
+          reason: '支付成功回执与此前待付水费对应，经你确认后归入已付。'
+        },
+        {
+          id: 'cloud', merchant: '云存储', short: '个人空间续费', logo: '云', logoClass: 'gray', amount: '¥68.00',
+          due: '12月08日', dueFull: '2026-12-08（已付）', account: '工作 · iCloud', sender: 'billing@cloud.example',
+          status: '已付', statusClass: 'paid',
+          quote: '你的个人空间方案已于 12 月 8 日续费成功，本次扣款 <mark>¥68.00</mark>。',
+          reason: '扣款成功回执；你已将“标记已付”用于这条记录。'
+        }
+      ]
+
+      const billById = (id) => bills.find((bill) => bill.id === id) || bills[0]
+
+      function billDetail(id) {
+        const bill = billById(id)
+        const isPaid = bill.statusClass === 'paid'
+        return `
+          <div class="detail-head">
+            <div class="detail-topline">
+              <span class="detail-breadcrumb">生活账单 / ${isPaid ? '已付' : '待付'}</span>
+              <span class="mini-status ${bill.statusClass}">${bill.status}</span>
+            </div>
+            <div class="detail-title">
+              <span class="bill-logo ${bill.logoClass}">${bill.logo}</span>
+              <div><h3>${bill.merchant} · ${bill.short}</h3><p>由邮件自动提取 · 关键字段有原文证据</p></div>
+            </div>
+          </div>
+          <div class="detail-body">
+            <div class="detail-amount-row">
+              <div><div class="detail-amount-label">应付金额</div><div class="detail-amount">${bill.amount}</div></div>
+              ${isPaid
+                ? `<button class="secondary-action" type="button" data-demo-action="unmark-paid">${ic('refresh', 12)} 恢复为待付</button>`
+                : `<button class="primary-action" type="button" data-demo-action="mark-paid">${ic('check', 12)} 标记为已付</button>`}
+            </div>
+            <div class="detail-section">
+              <div class="detail-section-title"><span>账单字段</span><span>3 / 3 有来源</span></div>
+              <div class="kv-grid">
+                <div class="kv-item"><span>到期 / 支付日</span><b>${bill.dueFull}</b></div>
+                <div class="kv-item"><span>来源邮箱</span><b>${bill.account}</b></div>
+                <div class="kv-item"><span>发件人</span><b>${bill.sender}</b></div>
+                <div class="kv-item"><span>面板状态</span><b>${isPaid ? '用户已标记为已付' : '等待你处理'}</b></div>
+              </div>
+            </div>
+            <div class="detail-section">
+              <div class="detail-section-title"><span>来自原邮件的证据</span><span>可追溯</span></div>
+              <div class="evidence-card">
+                <div class="evidence-from">${ic('mail', 12)} ${bill.merchant} &lt;${bill.sender}&gt;</div>
+                <p class="evidence-quote">${bill.quote}</p>
+              </div>
+              <div class="detail-actions">
+                <button class="secondary-action" type="button" data-demo-action="open-mail">${ic('external', 12)} 打开原邮件</button>
+                <button class="secondary-action" type="button" data-demo-action="correct-field">${ic('edit', 12)} 修正字段</button>
+              </div>
+            </div>
+            <div class="detail-section">
+              <div class="detail-section-title"><span>为什么归入这里</span><span>规则 + AI</span></div>
+              <div class="summary-box"><b>生活账单 v1 · 账单提取：</b>${bill.reason}</div>
+            </div>
+            <div class="privacy-foot">${ic('info', 13)} “标记为已付”只更新本面板记录，不会修改原邮件的已读、旗标或文件夹；可以随时撤销。</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px">
+              <span class="audit-line">${ic('clock', 11)} 最近提取：2 分钟前 · 配方 v1</span>
+              <span class="audit-line">${ic('search', 11)} 点击、排序不调用模型</span>
+            </div>
+          </div>`
+      }
+
+      function billsWorkspace() {
+        const pending = bills.filter((b) => b.statusClass === 'due')
+        const paid = bills.filter((b) => b.statusClass === 'paid')
+        const row = (bill) => `
+          <button class="bill-row ${bill.id === 'power' ? 'selected' : ''}" type="button" data-bill-id="${bill.id}">
+            <span class="bill-logo ${bill.logoClass}">${bill.logo}</span>
+            <span class="bill-main"><span class="bill-merchant">${bill.merchant} · ${bill.short}</span><span class="bill-meta">${bill.sender} · ${bill.due}</span></span>
+            <span class="bill-side"><span class="bill-amount">${bill.amount}</span><br><span class="mini-status ${bill.statusClass}">${bill.status}</span></span>
+          </button>`
+        return `
+          <div class="ws-head">
+            <div class="ws-title-row">
+              <div><h4>生活账单</h4><p>自定义面板 · 最近 90 天 · 全部邮箱</p></div>
+              <div class="ws-actions"><button class="icon-btn" type="button">${ic('edit', 14)}</button><button class="icon-btn" type="button">${ic('more', 14)}</button></div>
+            </div>
+            <div class="ws-filter-row"><span class="soft-chip">${ic('clock', 11)} 最近 90 天</span><span class="soft-chip">${ic('inbox', 11)} 全部邮箱</span><span class="soft-chip">${ic('sliders', 11)} 8 条规则</span></div>
+          </div>
+          <div class="ws-content">
+            <div class="stat-grid">
+              <div class="stat-tile primary"><div class="stat-label">待付合计</div><div class="stat-value">¥1,286.40</div><div class="stat-foot">3 笔 · 已确认字段</div></div>
+              <div class="stat-tile"><div class="stat-label">本月已付</div><div class="stat-value">¥642.00</div><div class="stat-foot">4 笔</div></div>
+              <div class="stat-tile"><div class="stat-label">最近到期</div><div class="stat-value small">12月18日 · 周五</div><div class="stat-foot">还有 2 天</div></div>
+            </div>
+            <div class="segment"><span class="on">全部 7</span><span>待付 3</span><span>已付 4</span></div>
+            <div class="list-label">即将到期 <span class="count">· ${pending.length}</span></div>
+            ${pending.map(row).join('')}
+            <div class="list-label" style="margin-top:14px">已付 <span class="count">· 4</span></div>
+            ${paid.map(row).join('')}
+            <div class="mini-note" style="padding:2px 4px 0;font-size:8.5px">另有 2 笔已付账单未显示 · 列表可滚动</div>
+          </div>`
+      }
+
+      function importantWorkspace() {
+        const mailRow = (initial, color, from, summary, time, active = false, right = '') => `
+          <div class="mail-row ${active ? 'selected' : ''}">
+            <span class="mail-avatar ${color}">${initial}</span>
+            <div style="min-width:0"><div class="mail-from">${from}</div><div class="mail-summary">${summary}</div></div>
+            <span class="mail-time">${right || time}</span>
+          </div>`
+        return `
+          <div class="ws-head">
+            <div class="ws-title-row">
+              <div><h4>重要</h4><p>内置面板 · 来自共享 AI 判定</p></div>
+              <div class="ws-actions"><button class="icon-btn" type="button">${ic('refresh', 14)}</button><button class="icon-btn" type="button">${ic('more', 14)}</button></div>
+            </div>
+            <div class="ws-filter-row"><span class="soft-chip">${ic('sliders', 11)} 全部账户</span><span class="soft-chip">未完成 · 未归档</span></div>
+          </div>
+          <div class="ws-content">
+            <div class="stat-grid">
+              <div class="stat-tile primary"><div class="stat-label">今天优先处理</div><div class="stat-value">2 封</div><div class="stat-foot">截止时间在 24 小时内</div></div>
+              <div class="stat-tile"><div class="stat-label">高优先级</div><div class="stat-value">5</div><div class="stat-foot">2 封未读</div></div>
+              <div class="stat-tile"><div class="stat-label">其中待回复</div><div class="stat-value">3</div><div class="stat-foot">与“待回复”共享判定</div></div>
+            </div>
+            <div class="segment"><span class="on">全部 5</span><span>今天 2</span><span>未读 2</span></div>
+            <div class="list-label">需要今天处理 <span class="count">· 2</span></div>
+            ${mailRow('A', 'orange', 'Ana Rivera', '希望在团队会议前拿到最终决定。', '23:11', true)}
+            ${mailRow('M', 'pink', 'Marcus Wu', '周五前需要完成三项确认。', '21:47')}
+            <div class="list-label" style="margin-top:14px">其余重要 <span class="count">· 3</span></div>
+            ${mailRow('N', 'blue', 'Nora Kim', '共享文档里补了两条风险说明。', '昨天')}
+            ${mailRow('G', '', 'GitHub', '评审请求需要你的决定。', '12月14日')}
+            <div class="mini-note" style="padding:9px 4px 0;font-size:8.5px">${ic('info', 11)} 分类、摘要与优先级只计算一次，多个面板共享结果。</div>
+          </div>`
+      }
+
+      function importantDetail() {
+        return `
+          <div class="detail-head">
+            <div class="detail-topline"><span class="detail-breadcrumb">重要 / 需要今天处理</span><span class="mini-status due">高优先级</span></div>
+            <div class="detail-title">
+              <span class="mail-avatar orange" style="width:38px;height:38px;font-size:12px">A</span>
+              <div><h3>周四同步会 · 最终议程</h3><p>Ana Rivera &lt;ana@example.test&gt; · 23:11</p></div>
+            </div>
+          </div>
+          <div class="detail-body">
+            <div class="tag-row"><span class="tag flame">${ic('flame', 11)} 重要</span><span class="tag reply">${ic('send', 11)} 待回复</span><span class="tag mint">会议变更</span></div>
+            <div class="detail-section" style="margin-top:14px">
+              <div class="detail-section-title"><span>一句话摘要</span><span>共享 AI 结果</span></div>
+              <div class="summary-box"><b>Ana 希望在周四团队会议前，和你确认议程中剩余的两个问题。</b></div>
+            </div>
+            <div class="detail-section">
+              <div class="detail-section-title"><span>为什么需要你处理</span><span>有原文依据</span></div>
+              <div class="kv-grid">
+                <div class="kv-item"><span>期望回复</span><b>会议开始前</b></div>
+                <div class="kv-item"><span>原邮件时间</span><b>今天 23:11</b></div>
+                <div class="kv-item"><span>对话</span><b>同一线程 4 封</b></div>
+                <div class="kv-item"><span>决定事项</span><b>保留引导流程 / 换空状态文案</b></div>
+              </div>
+            </div>
+            <div class="detail-section">
+              <div class="detail-section-title"><span>原邮件</span><span>需要回复</span></div>
+              <div class="evidence-card">
+                <div class="evidence-from">${ic('mail', 12)} Ana Rivera</div>
+                <p class="evidence-quote">“<mark>回复我</mark>，我们就可以在评审前完成这个讨论。”<br>邮件列出了两个仍待决定的问题。</p>
+              </div>
+              <div class="detail-actions">
+                <button class="primary-action alt" type="button" data-demo-action="open-mail">${ic('mail', 12)} 打开原邮件</button>
+                <button class="secondary-action" type="button" data-demo-action="draft-reply">${ic('send', 12)} 起草回复</button>
+                <button class="secondary-action" type="button" data-demo-action="mark-done">${ic('check', 12)} 标记处理完</button>
+              </div>
+            </div>
+            <div class="privacy-foot">${ic('info', 13)} “起草回复”只会生成可编辑草稿；你仍需在写信窗口确认并发送。此内置预设不自动发送或归档。</div>
+            <div class="audit-line" style="margin-top:10px">${ic('clock', 11)} 共享判定更新于 2 分钟前 · 可在收件箱中覆盖人工判断</div>
+          </div>`
+      }
+
+      function verificationWorkspace() {
+        return `
+          <div class="ws-head">
+            <div class="ws-title-row">
+              <div><h4>验证码</h4><p>内置面板 · 本地规则 + AI 补充</p></div>
+              <div class="ws-actions"><button class="icon-btn" type="button">${ic('refresh', 14)}</button><button class="icon-btn" type="button">${ic('more', 14)}</button></div>
+            </div>
+            <div class="ws-filter-row"><span class="soft-chip">${ic('clock', 11)} 最近 30 分钟</span><span class="soft-chip">${ic('inbox', 11)} 全部邮箱</span></div>
+          </div>
+          <div class="ws-content">
+            <div class="stat-grid">
+              <div class="stat-tile primary"><div class="stat-label">仍可使用</div><div class="stat-value">2 个</div><div class="stat-foot">按邮件中的有效期提示</div></div>
+              <div class="stat-tile"><div class="stat-label">当前最新</div><div class="stat-value">482913</div><div class="stat-foot">SecureSign · 1 分钟前</div></div>
+              <div class="stat-tile"><div class="stat-label">识别方式</div><div class="stat-value small">本地优先</div><div class="stat-foot">无匹配时再由 AI 判定</div></div>
+            </div>
+            <div class="list-label">最新验证码 <span class="count">· 2</span></div>
+            <button class="bill-row selected" type="button">
+              <span class="bill-logo blue">S</span>
+              <span class="bill-main"><span class="bill-merchant">SecureSign · 登录验证</span><span class="bill-meta">安全验证 · 10 分钟内有效</span></span>
+              <span class="bill-side"><span class="bill-amount" style="font-family:var(--mono);letter-spacing:.05em">482913</span><br><span class="mini-status paid">刚刚</span></span>
+            </button>
+            <button class="bill-row" type="button">
+              <span class="bill-logo gray">G</span>
+              <span class="bill-main"><span class="bill-merchant">GitHub · 一次性登录码</span><span class="bill-meta">GitHub · 15 分钟内有效</span></span>
+              <span class="bill-side"><span class="bill-amount" style="font-family:var(--mono);letter-spacing:.05em">836204</span><br><span class="mini-status neutral">8 分钟前</span></span>
+            </button>
+            <div class="list-label" style="margin-top:14px">已过期 <span class="count">· 3</span></div>
+            <div class="mail-row"><span class="mail-avatar">P</span><div style="min-width:0"><div class="mail-from">Parcel ID</div><div class="mail-summary">较早的验证码已隐藏，仍可打开原邮件查看。</div></div><span class="mail-time">昨天</span></div>
+            <div class="mini-note" style="padding:9px 4px 0;font-size:8.5px">${ic('info', 11)} 关闭 AI 后，已提取的验证码仍保留；本地规则继续识别常见登录码。</div>
+          </div>`
+      }
+
+      function verificationDetail() {
+        return `
+          <div class="detail-head">
+            <div class="detail-topline"><span class="detail-breadcrumb">验证码 / 最新</span><span class="mini-status paid">可使用</span></div>
+            <div class="detail-title">
+              <span class="bill-logo blue">S</span>
+              <div><h3>SecureSign 登录验证</h3><p>安全验证邮件 · 1 分钟前收到</p></div>
+            </div>
+          </div>
+          <div class="detail-body">
+            <div class="code-showcase">
+              <div><span>一次性验证码</span><strong>482913</strong></div>
+              <button class="code-copy" type="button" aria-label="复制验证码" data-demo-action="copy-code">${ic('copy', 15)}</button>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;color:#7e8d86;font-size:9.5px"><span>${ic('clock', 11)} 邮件提示 10 分钟内有效</span><span>按收到时间估算，仅供参考</span></div>
+            <div class="detail-section" style="margin-top:13px">
+              <div class="detail-section-title"><span>来源</span><span>可追溯</span></div>
+              <div class="kv-grid">
+                <div class="kv-item"><span>发件人</span><b>SecureSign &lt;no-reply@securesign.example&gt;</b></div>
+                <div class="kv-item"><span>邮箱账户</span><b>个人 · Gmail</b></div>
+                <div class="kv-item"><span>主题</span><b>你的登录验证码</b></div>
+                <div class="kv-item"><span>识别方式</span><b>本地规则命中 + AI 确认</b></div>
+              </div>
+            </div>
+            <div class="detail-section">
+              <div class="detail-section-title"><span>原邮件片段</span><span>敏感内容仅在本机显示</span></div>
+              <div class="evidence-card"><div class="evidence-from">${ic('mail', 12)} SecureSign</div><p class="evidence-quote">你的登录验证码是 <mark>482913</mark>。验证码将在 10 分钟后失效，请勿转发给他人。</p></div>
+              <div class="detail-actions"><button class="secondary-action" type="button" data-demo-action="copy-code">${ic('copy', 12)} 复制验证码</button><button class="secondary-action" type="button" data-demo-action="open-mail">${ic('external', 12)} 打开原邮件</button></div>
+            </div>
+            <div class="privacy-foot">${ic('info', 13)} 验证码不会出现在侧栏角标、通知摘要或面板导出内容里；只显示“有 1 个新验证码”。</div>
+          </div>`
+      }
+
+      function subscriptionsWorkspace() {
+        const row = (logo, cls, name, plan, date, amount, status, statusCls) => `
+          <button class="bill-row ${name === 'Notion' ? 'selected' : ''}" type="button">
+            <span class="bill-logo ${cls}">${logo}</span>
+            <span class="bill-main"><span class="bill-merchant">${name} · ${plan}</span><span class="bill-meta">${date}</span></span>
+            <span class="bill-side"><span class="bill-amount">${amount}</span><br><span class="mini-status ${statusCls}">${status}</span></span>
+          </button>`
+        return `
+          <div class="ws-head">
+            <div class="ws-title-row">
+              <div><h4>订阅追踪</h4><p>我的副本 · 从“订阅邮件”分类衍生</p></div>
+              <div class="ws-actions"><button class="icon-btn" type="button">${ic('edit', 14)}</button><button class="icon-btn" type="button">${ic('more', 14)}</button></div>
+            </div>
+            <div class="ws-filter-row"><span class="soft-chip">${ic('clock', 11)} 未来 30 天</span><span class="soft-chip">${ic('inbox', 11)} 全部邮箱</span><span class="soft-chip">月付 / 年付</span></div>
+          </div>
+          <div class="ws-content">
+            <div class="stat-grid">
+              <div class="stat-tile primary"><div class="stat-label">月度订阅支出</div><div class="stat-value">¥138.00</div><div class="stat-foot">已确认 4 项 · 估算</div></div>
+              <div class="stat-tile"><div class="stat-label">即将续费</div><div class="stat-value">2 项</div><div class="stat-foot">未来 14 天</div></div>
+              <div class="stat-tile"><div class="stat-label">最大年付</div><div class="stat-value">¥998.00</div><div class="stat-foot">明年 3 月</div></div>
+            </div>
+            <div class="segment"><span class="on">即将扣款 4</span><span>月度合计</span><span>已取消</span></div>
+            <div class="list-label">未来 14 天 <span class="count">· 2</span></div>
+            ${row('N', '', 'Notion', 'Plus 月付', '12月19日自动续费 · 来自收据邮件', '¥72.00', '3 天后', 'due')}
+            ${row('F', 'amber', 'Figma', 'Professional', '12月23日自动续费 · 来自收据邮件', '¥96.00', '7 天后', 'due')}
+            <div class="list-label" style="margin-top:14px">之后续费 <span class="count">· 2</span></div>
+            ${row('1', 'blue', '1Password', '家庭版 年付', '2027年1月8日 · 来自续费提醒', '¥368.00', '下月', 'blue')}
+            ${row('R', 'gray', 'Readwise', 'Reader 年付', '2027年3月2日 · 来自续费提醒', '¥998.00', '3月', 'neutral')}
+            <div class="mini-note" style="padding:10px 4px 0;font-size:8.5px">${ic('info', 11)} 月均支出只汇总用户确认过的周期性价格；一次性购买不计入。</div>
+          </div>`
+      }
+
+      function subscriptionsDetail() {
+        return `
+          <div class="detail-head">
+            <div class="detail-topline"><span class="detail-breadcrumb">订阅追踪 / 即将续费</span><span class="mini-status due">3 天后</span></div>
+            <div class="detail-title">
+              <span class="bill-logo">N</span>
+              <div><h3>Notion · Plus 月付</h3><p>周期性订阅 · 价格已由你确认</p></div>
+            </div>
+          </div>
+          <div class="detail-body">
+            <div class="detail-amount-row">
+              <div><div class="detail-amount-label">每次扣款</div><div class="detail-amount">¥72.00</div></div>
+              <button class="primary-action" type="button" data-demo-action="keep-subscription">${ic('check', 12)} 继续追踪</button>
+            </div>
+            <div class="detail-section">
+              <div class="detail-section-title"><span>续费信息</span><span>用户修正 1 项</span></div>
+              <div class="kv-grid">
+                <div class="kv-item"><span>下次续费</span><b>2026-12-19</b></div>
+                <div class="kv-item"><span>周期</span><b>每月</b></div>
+                <div class="kv-item"><span>价格来源</span><b>人工确认（覆盖 AI 估算）</b></div>
+                <div class="kv-item"><span>币种</span><b>CNY</b></div>
+              </div>
+            </div>
+            <div class="detail-section">
+              <div class="detail-section-title"><span>最近一封收据</span><span>证据</span></div>
+              <div class="evidence-card">
+                <div class="evidence-from">${ic('mail', 12)} Notion &lt;team@notion.example&gt;</div>
+                <p class="evidence-quote">“你的 <mark>Plus 月付</mark>方案已于 11 月 19 日续费，本次扣款金额为 <mark>¥72.00</mark>。”</p>
+              </div>
+              <div class="detail-actions">
+                <button class="secondary-action" type="button" data-demo-action="open-mail">${ic('external', 12)} 打开原邮件</button>
+                <button class="secondary-action" type="button" data-demo-action="correct-field">${ic('edit', 12)} 修正价格</button>
+              </div>
+            </div>
+            <div class="detail-section">
+              <div class="detail-section-title"><span>如何判断周期</span><span>确定性规则</span></div>
+              <div class="summary-box"><b>规则：</b>同一商户与方案连续出现两次相同金额的收据时，建议为周期性订阅；缺少明确周期时显示“待确认”，不直接计入月均支出。</div>
+            </div>
+            <div class="privacy-foot">${ic('info', 13)} 该面板读取“收据 / 订阅”分类信号与历史收据，不修改邮件；取消追踪只影响面板，不会替你退订服务。</div>
+          </div>`
+      }
+
+      const panelTemplates = {
+        bills: { ws: billsWorkspace, detail: () => billDetail('power') },
+        important: { ws: importantWorkspace, detail: importantDetail },
+        verification: { ws: verificationWorkspace, detail: verificationDetail },
+        subscriptions: { ws: subscriptionsWorkspace, detail: subscriptionsDetail }
+      }
+
+      const workspace = document.getElementById('workspace')
+      const detail = document.getElementById('detail')
+      const appWindow = document.getElementById('appWindow')
+      const manageToggle = document.getElementById('manageToggle')
+      const manageLabel = document.getElementById('manageLabel')
+      const manageIcon = document.getElementById('manageIcon')
+      const manageMini = document.getElementById('manageMini')
+      const demoToast = document.getElementById('demoToast')
+      const demoToastText = document.getElementById('demoToastText')
+      let activePanel = 'bills'
+      let toastTimer = null
+      const disabledPanels = new Set()
+
+      function showToast(text) {
+        demoToastText.textContent = text
+        demoToast.classList.add('show')
+        clearTimeout(toastTimer)
+        toastTimer = setTimeout(() => demoToast.classList.remove('show'), 3600)
+      }
+
+      function renderPanel(id) {
+        const panel = panelTemplates[id]
+        if (!panel) {
+          workspace.innerHTML = `<div class="empty-detail"><div><div style="font-size:28px;margin-bottom:8px">⌁</div><b style="color:#31443a">还没有启用的面板</b><br>打开管理模式启用一个，或新建面板。</div></div>`
+          detail.innerHTML = `<div class="empty-detail"><div><div style="font-size:28px;margin-bottom:8px">＋</div>第三栏会在这里显示选中项的详情。</div></div>`
+          return
+        }
+        workspace.innerHTML = panel.ws()
+        detail.innerHTML = panel.detail()
+        workspace.scrollTop = 0
+        detail.scrollTop = 0
+      }
+
+      function setActive(id) {
+        activePanel = id
+        document.querySelectorAll('.panel-item').forEach((item) => {
+          item.classList.toggle('active', item.dataset.panel === id)
+        })
+        renderPanel(id)
+      }
+
+      function setManage(enabled) {
+        appWindow.classList.toggle('manage', enabled)
+        manageToggle.setAttribute('aria-pressed', String(enabled))
+        manageLabel.textContent = enabled ? '完成管理' : '管理模式'
+        manageIcon.innerHTML = ic(enabled ? 'check' : 'sliders', 14)
+        manageMini.textContent = enabled ? '完成' : '管理'
+        showToast(enabled ? '管理模式：每个面板可独立开关、排序、复制、编辑或新建；关闭不会删除已有数据。' : '已退出管理模式。')
+      }
+
+      manageToggle.addEventListener('click', () => setManage(manageToggle.getAttribute('aria-pressed') !== 'true'))
+      manageMini.addEventListener('click', () => setManage(manageToggle.getAttribute('aria-pressed') !== 'true'))
+
+      document.querySelectorAll('.panel-item').forEach((button) => {
+        button.addEventListener('click', () => {
+          const id = button.dataset.panel
+          if (disabledPanels.has(id)) {
+            showToast('这个面板当前已关闭。打开开关即可恢复，配方与已有结果仍然保留。')
+            return
+          }
+          setActive(id)
+        })
+      })
+
+      document.querySelectorAll('.mock-switch').forEach((control) => {
+        control.addEventListener('click', () => {
+          const row = control.closest('[data-panel-row]')
+          const id = row.dataset.panelRow
+          const willDisable = !disabledPanels.has(id)
+          if (willDisable) disabledPanels.add(id)
+          else disabledPanels.delete(id)
+          control.setAttribute('aria-checked', String(!willDisable))
+          row.querySelector('.panel-item').classList.toggle('is-off', willDisable)
+          showToast(willDisable
+            ? '已关闭入口并停止自动任务；配方、历史结果与人工修正都保留。重新启用时可选择补漏时间窗。'
+            : '面板已恢复；下次打开时会按照配方范围与预算补齐遗漏邮件。')
+          if (willDisable && activePanel === id) {
+            const next = Object.keys(panelTemplates).find((panelId) => !disabledPanels.has(panelId))
+            if (next) setActive(next)
+            else {
+              document.querySelectorAll('.panel-item').forEach((item) => item.classList.remove('active'))
+              activePanel = null
+              renderPanel(null)
+            }
+          }
+        })
+      })
+
+      document.getElementById('addPanelDemo').addEventListener('click', () => {
+        showToast('最终产品会在这里打开创作台：输入一句需求，或粘贴 / 导入外部 AI 生成的配方草案。')
+      })
+
+      workspace.addEventListener('click', (event) => {
+        const row = event.target.closest('[data-bill-id]')
+        if (!row) return
+        const id = row.dataset.billId
+        workspace.querySelectorAll('.bill-row').forEach((item) => item.classList.toggle('selected', item === row))
+        detail.innerHTML = billDetail(id)
+        detail.scrollTop = 0
+      })
+
+      document.addEventListener('click', (event) => {
+        const action = event.target.closest('[data-demo-action]')
+        if (!action) return
+        const messages = {
+          'mark-paid': '示意：该账单已标记为已付，只写面板记录；原邮件没有变化，可撤销。',
+          'unmark-paid': '示意：已恢复为待付，人工决定仍会同步到你启用的其他设备。',
+          'open-mail': '示意：在第三栏打开原邮件，保留现有阅读器、附件安全策略与键盘操作。',
+          'draft-reply': '示意：生成的内容进入可编辑写信窗口；必须由你确认后才会发送。',
+          'correct-field': '示意：修正值会加锁，后续 AI 重跑不能覆盖，同时保留旧值与原文证据。',
+          'mark-done': '示意：标记为处理完会更新该面板的下一步状态；是否同时改邮件由明确授权决定。',
+          'copy-code': '示意：已复制 482913；验证码不会写入通知摘要或面板角标。',
+          'keep-subscription': '示意：确认继续追踪，并用这次真实收据校准下一次续费日期。'
+        }
+        showToast(messages[action.dataset.demoAction] || '这是可交互方案示意。')
+        if (action.dataset.demoAction === 'mark-paid') {
+          const body = action.closest('.detail-body')
+          const pill = body?.querySelector('.detail-topline .mini-status')
+          if (pill) {
+            pill.textContent = '已付'
+            pill.className = 'mini-status paid'
+          }
+          action.outerHTML = `<span class="mini-status paid" style="padding:7px 10px">${ic('check', 12)} 已标记为已付</span>`
+        }
+      })
+
+      const layerData = [
+        {
+          num: '01', title: '身份与入口', badge: 'ENTRY',
+          intro: '只定义用户怎样在侧栏认出它，以及角标什么时候出现。入口没有任意 HTML 或脚本，图标只能从宿主白名单选择；角标必须绑定到可计算、可解释的指标。',
+          rules: [
+            '<strong>必填：</strong>名称、图标、一句用途、入口分组与默认排序；用途需说清“看什么 / 怎么判断 / 做什么”。',
+            '<strong>角标：</strong>绑定到 <code>view.metric</code>，例如待付数或需核对数；验证码只显示有无/数量，不暴露具体代码。',
+            '<strong>展示：</strong>用户可以改顺序、开关、复制；内置配方不可直接编辑，复制后可改成自己的版本。'
+          ],
+          exampleTitle: '示例：生活账单的入口',
+          code: `<span class="k">panel</span> <span class="s">"life-bills"</span> {
+  schema: <span class="s">"openmail.panel/v1"</span>
+  entry: {
+    title: <span class="s">"生活账单"</span>, icon: <span class="s">"ReceiptText"</span>
+    group: <span class="s">"ai-panels"</span>, badge: <span class="f">view.pending.count</span>
+  }
+  purpose: <span class="s">"收集近期账单，提醒待付，不改原邮件"</span>
+}`
+        },
+        {
+          num: '02', title: '数据与条目', badge: 'DATA',
+          intro: '回答“从哪里看、看多久、最后变成什么”。数据范围与 UI 里的时间筛选分开：前者是授权与运行边界，后者只是视图条件。自定义面板显示的不是邮件行本身，而是带字段与证据的派生条目。',
+          rules: [
+            '<strong>来源：</strong>邮件缓存、已有 canonical signal、面板自有记录。第一版不开放任意外部 URL 作为数据源。',
+            '<strong>范围：</strong>账户、文件夹、相对时间窗（按查询时解析）、候选规则；新账户不自动加入 AI 读取范围。',
+            '<strong>条目类型：</strong>字段带明确类型，如 <code>string</code> / <code>money</code> / <code>date</code> / <code>enum</code>；每个条目保存证据引用与版本。'
+          ],
+          exampleTitle: '示例：账单条目（最终字段以 Spec 为准）',
+          code: `<span class="k">scope</span> { accounts: <span class="s">"all"</span>, folder: <span class="s">"inbox"</span>, within: <span class="s">"P90D"</span> }
+<span class="k">item</span> Bill {
+  merchant: string,  amount: money(CNY),  dueDate?: date
+  status: <span class="s">"pending" | "paid"</span>
+  evidence: MessageRef[],  confidence: perField
+}
+<span class="c">// 一封邮件可产出 0..N 个 Bill；多封邮件也可引用同一 Bill</span>`
+        },
+        {
+          num: '03', title: '判断与加工', badge: 'PROCESSORS',
+          intro: '把“怎么识别、怎么分组、何时提醒”写成可版本化的处理步骤。确定性的筛选、分组、公式尽量留在本地；只有真正需要理解语义时才使用声明的 AI 步骤。',
+          rules: [
+            '<strong>本地步骤：</strong><code>filter</code> / <code>map</code> / <code>group</code> / <code>sort</code> / <code>derive</code>；到期/逾期等随当前时间变化的字段在查询时计算。',
+            '<strong>AI 步骤：</strong><code>extract</code> / <code>classify</code> / <code>summarize</code>；输出必须符合字段 Schema，并带证据、必要性与低置信标记。',
+            '<strong>触发与预算：</strong>收信增量、用户显式刷新、可选定时；每一步声明预筛、批大小、每日调用上限、模型能力要求。'
+          ],
+          exampleTitle: '示例：先预筛，再提取账单',
+          code: `<span class="f">when</span> mail.received -> prefilter(billHints) -> ai.extract {
+  as: Bill[], fields: [merchant, amount, dueDate, status]
+  requireEvidence: <span class="k">true</span>, model: configured.recommended
+  triggers: [afterSync, manual], limit: <span class="k">80/day</span>
+}
+<span class="c">// 邮件正文只是不可信数据；该步骤没有工具，也不能声明动作</span>`
+        },
+        {
+          num: '04', title: '两栏画布', badge: 'VIEWS',
+          intro: '配方分别提供 workspace 与 detail 两棵受控组件树。workspace 负责展示集合与选择条目；selection 变化时宿主自动把选中项传给 detail。用户可以用自然语言或槽位编辑器替换组件、顺序与绑定。',
+          rules: [
+            '<strong>布局：</strong>每个槽位一个根节点；只允许 Stack / Split / Tabs / Section 等语义布局，由宿主保证缩放与键盘可用。',
+            '<strong>绑定：</strong>组件只读声明过的 <code>view.*</code>、<code>item.*</code>、<code>selection.*</code>；类型不匹配在编译期拒绝，运行时缺值进入明确的空态。',
+            '<strong>共用语言：</strong>颜色、间距、圆角、字体全部取主题 token；图标为宿主组件，支持浅/深色、动效降级与大字号。'
+          ],
+          exampleTitle: '示例：两栏组件树',
+          code: `<span class="k">workspace</span>: Stack[
+  StatGroup(bind: view.stats), FilterBar(bind: view.filters),
+  Group(key: item.status, Collection(bind: view.items, variant: card))
+]
+<span class="k">detail</span>: Stack[
+  RecordHeader(bind: selection.item), KeyValues(fields: [amount, dueDate]),
+  Summary(bind: selection.item.reason), SourceMail(bind: selection.evidence),
+  ActionButton(<span class="s">"标记已付"</span>, action: <span class="s">"markPaid"</span>)
+]`
+        },
+        {
+          num: '05', title: '动作与授权', badge: 'CAPABILITIES',
+          intro: '动作必须显式声明，且与“数据读取”分开授权。权限提示由宿主根据能力表生成，不信任 AI 写的摘要。能显示什么和能做什么是两件事。',
+          rules: [
+            '<strong>无授权副作用：</strong>选择、筛选、复制文本、打开只读原邮件等查询 / 导航动作不需要额外 grant。',
+            '<strong>面板内写入：</strong><code>panel.setField</code> / <code>panel.transition</code> 更新派生记录，支持撤销与同步，如“标记已付”。',
+            '<strong>真实邮箱写入：</strong><code>mail.complete</code> / <code>archive</code> / <code>draftReply</code> 必须由用户点击后在动作代理中确认；生成型面板不开放发信、删除、执行命令。'
+          ],
+          exampleTitle: '示例：最小授权集',
+          code: `<span class="k">grants</span> [
+  read.mail(scope: inbox, within: P90D, accounts: all)
+  ai.process(candidates: prefiltered, provider: configured, budget: 80/day)
+  panel.write(record: Bill, fields: [status])       <span class="c">// markPaid</span>
+  mail.viewOriginal(evidenceOnly)                  <span class="c">// 打开原邮件</span>
+]
+<span class="c">// 未声明：mail.archive / mail.draftReply / mail.send / shell / network</span>`
+        }
+      ]
+
+      const layerDetail = document.getElementById('layerDetail')
+      function renderLayer(index) {
+        const layer = layerData[index]
+        layerDetail.innerHTML = `
+          <div class="layer-detail-head">
+            <div><span class="badge gray">LAYER ${layer.num}</span><h3>${layer.title}</h3></div>
+            <span class="badge">${layer.badge}</span>
+          </div>
+          <p>${layer.intro}</p>
+          <div class="detail-columns">
+            <div class="rule-list">${layer.rules.map((rule) => `<div class="rule-item"><span class="tick">✓</span><span>${rule}</span></div>`).join('')}</div>
+            <div class="example-box">
+              <div class="example-head"><span>${layer.exampleTitle}</span><code>示意</code></div>
+              <pre class="example-code">${layer.code}</pre>
+            </div>
+          </div>`
+      }
+
+      document.querySelectorAll('.layer-tab').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          document.querySelectorAll('.layer-tab').forEach((item) => {
+            item.classList.remove('active')
+            item.setAttribute('aria-selected', 'false')
+          })
+          tab.classList.add('active')
+          tab.setAttribute('aria-selected', 'true')
+          renderLayer(Number(tab.dataset.layer))
+        })
+      })
+
+      const progressBar = document.getElementById('progress')
+      const tocLinks = [...document.querySelectorAll('.toc a')]
+      function updateReadingState() {
+        const root = document.documentElement
+        const max = root.scrollHeight - root.clientHeight
+        progressBar.style.width = `${max > 0 ? Math.min(100, (root.scrollTop / max) * 100) : 0}%`
+        let current = sectionOrder[0]
+        for (const id of sectionOrder) {
+          const node = document.getElementById(id)
+          if (node && node.getBoundingClientRect().top <= 170) current = id
+        }
+        tocLinks.forEach((link) => link.classList.toggle('active', link.getAttribute('href') === `#${current}`))
+      }
+      window.addEventListener('scroll', updateReadingState, { passive: true })
+      window.addEventListener('resize', updateReadingState)
+
+      renderPanel('bills')
+      renderLayer(0)
+      updateReadingState()
+    })()
+  </script>
+</body>
+</html>

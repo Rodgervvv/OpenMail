@@ -5,7 +5,14 @@ import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/lib/i18n'
 
-type AsyncState = 'idle' | 'loading' | 'error' | 'success'
+type AsyncState =
+  | 'idle'
+  | 'checking'
+  | 'permission'
+  | 'importing'
+  | 'disconnecting'
+  | 'error'
+  | 'success'
 
 export function SettingsContactsPage(): React.JSX.Element {
   const { t, errorMessage } = useI18n()
@@ -15,20 +22,35 @@ export function SettingsContactsPage(): React.JSX.Element {
   const [lastCount, setLastCount] = useState<number | null>(null)
 
   useEffect(() => {
-    window.api.contacts.macState().then(setState)
-  }, [])
+    window.api.contacts
+      .macState()
+      .then(setState)
+      .catch((err) => setError(errorMessage(err)))
+  }, [errorMessage])
 
   async function refresh(): Promise<void> {
-    const next = await window.api.contacts.macState()
-    setState(next)
+    setAction('checking')
+    setError(null)
+    try {
+      setState(await window.api.contacts.macState())
+      setAction('idle')
+    } catch (err) {
+      setAction('error')
+      setError(errorMessage(err))
+    }
   }
 
   async function handleConnect(): Promise<void> {
-    setAction('loading')
+    setAction('permission')
     setError(null)
     try {
       await window.api.contacts.macRequestAccess()
-      await refresh()
+      const next = await window.api.contacts.macState()
+      setState(next)
+      if (next.status === 'authorized' && next.storedAddresses === 0) {
+        await handleImport()
+        return
+      }
       setAction('idle')
     } catch (err) {
       setError(errorMessage(err))
@@ -37,12 +59,12 @@ export function SettingsContactsPage(): React.JSX.Element {
   }
 
   async function handleImport(): Promise<void> {
-    setAction('loading')
+    setAction('importing')
     setError(null)
     try {
       const result = await window.api.contacts.macImport()
       setLastCount(result.addressesStored)
-      await refresh()
+      setState(await window.api.contacts.macState())
       setAction('success')
     } catch (err) {
       setError(errorMessage(err))
@@ -51,7 +73,8 @@ export function SettingsContactsPage(): React.JSX.Element {
   }
 
   async function handleDisconnect(): Promise<void> {
-    setAction('loading')
+    setAction('disconnecting')
+    setError(null)
     try {
       const next = await window.api.contacts.macDisconnect()
       setState(next)
@@ -63,9 +86,27 @@ export function SettingsContactsPage(): React.JSX.Element {
     }
   }
 
-  if (!state) {
-    return <div className="text-sm text-muted-foreground">{t('common.loading')}</div>
+  function handleOpenSettings(): void {
+    window.api.permissions.openSettings('contacts').catch((err) => setError(errorMessage(err)))
   }
+
+  if (!state) {
+    return (
+      <div className="space-y-2 text-sm text-muted-foreground" role="status">
+        <p>{error || t('common.loading')}</p>
+        {error && (
+          <Button size="sm" variant="outline" onClick={refresh}>
+            {t('common.retry')}
+          </Button>
+        )}
+      </div>
+    )
+  }
+  const busy =
+    action === 'permission' ||
+    action === 'importing' ||
+    action === 'checking' ||
+    action === 'disconnecting'
 
   if (state.status === 'unsupported') {
     return (
@@ -92,9 +133,17 @@ export function SettingsContactsPage(): React.JSX.Element {
         {state.status === 'notDetermined' && (
           <div className="mt-4 flex flex-col gap-2">
             <p className="text-xs text-muted-foreground">{t('contactsSettings.connectHint')}</p>
-            <Button onClick={handleConnect} disabled={action === 'loading'} className="w-fit">
-              {action === 'loading' ? <Loader2Icon className="animate-spin" /> : <UsersIcon />}
-              {t('contactsSettings.connect')}
+            <Button onClick={handleConnect} disabled={busy} className="w-fit">
+              {action === 'permission' ? (
+                <Loader2Icon className="motion-safe:animate-spin" />
+              ) : (
+                <UsersIcon />
+              )}
+              {t(
+                action === 'permission'
+                  ? 'contactsSettings.awaitingPermission'
+                  : 'contactsSettings.connect'
+              )}
             </Button>
           </div>
         )}
@@ -108,9 +157,19 @@ export function SettingsContactsPage(): React.JSX.Element {
               </span>
               {t('contactsSettings.deniedHintSuffix')}
             </p>
-            <Button variant="outline" onClick={refresh} disabled={action === 'loading'}>
-              <RefreshCwIcon /> {t('contactsSettings.checkAgain')}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={handleOpenSettings} disabled={busy}>
+                {t('permissionsPage.openSettings')}
+              </Button>
+              <Button variant="ghost" onClick={refresh} disabled={busy}>
+                {action === 'checking' ? (
+                  <Loader2Icon className="motion-safe:animate-spin" />
+                ) : (
+                  <RefreshCwIcon />
+                )}
+                {t('contactsSettings.checkAgain')}
+              </Button>
+            </div>
           </div>
         )}
 
@@ -122,14 +181,21 @@ export function SettingsContactsPage(): React.JSX.Element {
 
         {state.status === 'authorized' && (
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Button onClick={handleImport} disabled={action === 'loading'}>
-              {action === 'loading' ? <Loader2Icon className="animate-spin" /> : <RefreshCwIcon />}
-              {state.storedAddresses === 0
-                ? t('contactsSettings.importNow')
-                : t('contactsSettings.refreshImport')}
+            <Button onClick={handleImport} disabled={busy}>
+              {action === 'importing' ? (
+                <Loader2Icon className="motion-safe:animate-spin" />
+              ) : (
+                <RefreshCwIcon />
+              )}
+              {action === 'importing'
+                ? t('contactsSettings.importing')
+                : state.storedAddresses === 0
+                  ? t('contactsSettings.importNow')
+                  : t('contactsSettings.refreshImport')}
             </Button>
             {state.storedAddresses > 0 && (
-              <Button variant="outline" onClick={handleDisconnect} disabled={action === 'loading'}>
+              <Button variant="outline" onClick={handleDisconnect} disabled={busy}>
+                {action === 'disconnecting' && <Loader2Icon className="motion-safe:animate-spin" />}
                 {t('contactsSettings.disconnect')}
               </Button>
             )}
@@ -143,7 +209,7 @@ export function SettingsContactsPage(): React.JSX.Element {
         )}
 
         {action === 'success' && !error && (
-          <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+          <div role="status" className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
             <CheckIcon className="size-3.5 text-emerald-500" /> {t('contactsSettings.imported')}
           </div>
         )}

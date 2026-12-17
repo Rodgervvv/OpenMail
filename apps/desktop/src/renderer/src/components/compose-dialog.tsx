@@ -162,6 +162,9 @@ export function ComposeDialog({
 }: Props): React.JSX.Element {
   const { t, errorMessage } = useI18n()
   const editorRef = useRef<HTMLDivElement | null>(null)
+  const sendingRef = useRef(false)
+  const editEpoch = useRef(0)
+  const aiPending = useRef(false)
   const [accountId, setAccountId] = useState<string>(defaultAccountId ?? accounts[0]?.id ?? '')
   const [toInput, setToInput] = useState('')
   const [ccInput, setCcInput] = useState('')
@@ -176,8 +179,11 @@ export function ComposeDialog({
   const [draftFeatureOn, setDraftFeatureOn] = useState(false)
   const [rewriteFeatureOn, setRewriteFeatureOn] = useState(false)
   const [aiError, setAiError] = useState<string | null>(null)
+  const [lateSuggestion, setLateSuggestion] = useState<string | null>(null)
 
   useEffect(() => {
+    editEpoch.current += 1
+    aiPending.current = false
     if (!open) return
     let cancelled = false
     window.api.settings.get().then((s) => {
@@ -209,6 +215,7 @@ export function ComposeDialog({
     setAiGenerating(false)
     setRewriting(false)
     setAiError(null)
+    setLateSuggestion(null)
 
     let cancelled = false
     function withEditor(write: (el: HTMLDivElement) => void): void {
@@ -351,7 +358,7 @@ export function ComposeDialog({
   }
 
   async function handleRewrite(mode: AiRewriteMode): Promise<void> {
-    if (!rewriteFeatureOn) return
+    if (!rewriteFeatureOn || aiPending.current || sendingRef.current) return
     const el = editorRef.current
     if (!el) return
     const selection = captureSelection()
@@ -359,8 +366,12 @@ export function ComposeDialog({
       toast(t('compose.selectTextFirst'))
       return
     }
+    const epoch = editEpoch.current
+    const snapshot = el.innerHTML
+    aiPending.current = true
     setRewriting(true)
     setAiError(null)
+    setLateSuggestion(null)
     try {
       // Everything the user wrote is context for tone; the selection-wrapped
       // part is what actually gets replaced.
@@ -371,7 +382,12 @@ export function ComposeDialog({
         text: selection.text,
         context: context === selection.text ? undefined : context
       })
+      if (epoch !== editEpoch.current || editorRef.current !== el || !el.isConnected) return
       if (!result.text.trim()) return
+      if (el.innerHTML !== snapshot || sendingRef.current) {
+        setLateSuggestion(result.text)
+        return
+      }
       const range = selection.range
       range.deleteContents()
       // Insert as plain text so the model's output can't inject markup or
@@ -386,9 +402,12 @@ export function ComposeDialog({
       sel?.removeAllRanges()
       sel?.addRange(after)
     } catch (err) {
-      setAiError(errorMessage(err))
+      if (epoch === editEpoch.current) setAiError(errorMessage(err))
     } finally {
-      setRewriting(false)
+      if (epoch === editEpoch.current) {
+        aiPending.current = false
+        setRewriting(false)
+      }
     }
   }
 
@@ -409,15 +428,19 @@ export function ComposeDialog({
   }
 
   async function handleAiGenerate(): Promise<void> {
-    if (!draftFeatureOn) return
+    if (!draftFeatureOn || aiPending.current || sendingRef.current) return
     const el = editorRef.current
     if (!el) return
     if (!account) {
       setAiError(t('compose.pickAccount'))
       return
     }
+    const epoch = editEpoch.current
+    const snapshot = el.innerHTML
+    aiPending.current = true
     setAiGenerating(true)
     setAiError(null)
+    setLateSuggestion(null)
 
     // Read only the user-authored portion (above the quote) as context —
     // otherwise the model "sees" the original message twice and tends to
@@ -437,6 +460,11 @@ export function ComposeDialog({
             ? { accountId: source.accountId, uid: source.uid }
             : null
       })
+      if (epoch !== editEpoch.current || editorRef.current !== el || !el.isConnected) return
+      if (el.innerHTML !== snapshot || sendingRef.current) {
+        setLateSuggestion(generated)
+        return
+      }
       const html = textToHtml(generated)
       // Replace the area above the quote with the generated content; preserve
       // the quote intact below. For new/forward with no quote, wipe + insert.
@@ -455,14 +483,18 @@ export function ComposeDialog({
       setAiPromptOpen(false)
       setAiPrompt('')
     } catch (err) {
-      setAiError(errorMessage(err))
+      if (epoch === editEpoch.current) setAiError(errorMessage(err))
     } finally {
-      setAiGenerating(false)
+      if (epoch === editEpoch.current) {
+        aiPending.current = false
+        setAiGenerating(false)
+      }
     }
   }
 
   async function handleSend(event: React.FormEvent): Promise<void> {
     event.preventDefault()
+    if (sendingRef.current) return
     if (!account) {
       setError(t('compose.pickAccount'))
       return
@@ -476,6 +508,7 @@ export function ComposeDialog({
     const html = editorRef.current?.innerHTML ?? ''
     const text = editorRef.current?.innerText ?? ''
 
+    sendingRef.current = true
     setSending(true)
     setError(null)
     const draft: EmailDraft = {
@@ -490,9 +523,12 @@ export function ComposeDialog({
     }
     try {
       await window.api.messages.send(draft)
+      toast.success(t('compose.sent'))
       onOpenChange(false)
     } catch (err) {
       setError(errorMessage(err))
+    } finally {
+      sendingRef.current = false
       setSending(false)
     }
   }
@@ -514,7 +550,12 @@ export function ComposeDialog({
           : t('compose.titleNew')
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next || !sendingRef.current) onOpenChange(next)
+      }}
+    >
       <DialogContent
         className="flex h-[min(80vh,720px)] max-h-[90vh] flex-col gap-0 p-0 sm:max-w-3xl"
         showCloseButton={false}
@@ -717,10 +758,37 @@ export function ComposeDialog({
                   <XIcon className="size-4" />
                 </button>
               </div>
-              {aiError && <div className="mt-1.5 text-xs text-destructive">{aiError}</div>}
             </div>
           )}
 
+          {aiError && (
+            <div role="alert" className="shrink-0 px-4 py-2 text-xs text-destructive">
+              {aiError}
+            </div>
+          )}
+          {lateSuggestion && (
+            <div className="shrink-0 space-y-1.5 border-b bg-muted/30 px-4 py-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <p role="status" className="text-muted-foreground">
+                  {t('compose.aiSuggestionReady')}
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    void window.api.app
+                      .copyText(lateSuggestion)
+                      .then(() => toast.success(t('compose.aiSuggestionCopied')))
+                      .catch((err) => toast.error(errorMessage(err)))
+                  }}
+                >
+                  {t('compose.copyAiSuggestion')}
+                </Button>
+              </div>
+              <p className="max-h-24 overflow-auto whitespace-pre-wrap">{lateSuggestion}</p>
+            </div>
+          )}
           {/* biome-ignore lint/a11y/useSemanticElements: contentEditable rich-text body */}
           {/* biome-ignore lint/a11y/useFocusableInteractive: contentEditable div is a textbox by design */}
           <div
@@ -738,20 +806,23 @@ export function ComposeDialog({
 
           <div className="flex shrink-0 items-center justify-between gap-3 border-t px-4 py-3">
             {error ? (
-              <div className="truncate text-xs text-destructive" title={error}>
+              <div role="alert" className="min-w-0 text-xs text-destructive">
                 {error}
               </div>
             ) : (
               <span />
             )}
             <div className="flex items-center gap-2">
+              <span className="sr-only" role="status">
+                {sending ? t('compose.sending') : ''}
+              </span>
               <DialogClose asChild>
                 <Button type="button" variant="outline" disabled={sending}>
                   {t('common.cancel')}
                 </Button>
               </DialogClose>
               <Button type="submit" disabled={sending || !account}>
-                {sending ? <Loader2Icon className="animate-spin" /> : <SendIcon />}
+                {sending ? <Loader2Icon className="motion-safe:animate-spin" /> : <SendIcon />}
                 {sending ? t('compose.sending') : t('compose.send')}
               </Button>
             </div>

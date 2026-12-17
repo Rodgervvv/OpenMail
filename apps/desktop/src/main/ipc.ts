@@ -13,8 +13,10 @@ import {
 } from 'electron'
 import type { UiLanguage } from '../shared/i18n'
 import { effectiveLanguage, i18nError, translate } from '../shared/i18n'
+import type { PermissionPromptDecision, PermissionSettingsTarget } from '../shared/permissions'
 import type {
   AccountDraft,
+  AccountSetupPhase,
   AiApiConfig,
   AiApiCredentials,
   AiApiTestResult,
@@ -37,6 +39,7 @@ import type {
   DeviceSyncSetup,
   EmailDraft,
   ExportLogsResult,
+  MailFetchRequest,
   MessageFolder,
   MessagesQuery,
   SenderGroupingConfig,
@@ -72,14 +75,27 @@ import { getLogFilePath, readLogFiles } from './logger'
 import * as macContacts from './mac-contacts'
 import * as messages from './messages-store'
 import * as pendingArchive from './pending-archive'
+import {
+  getPermissionSnapshot,
+  isPermissionDeniedError,
+  openPermissionSettings,
+  respondToPermission,
+  runAsBackground,
+  withOneTimePermission
+} from './permission-gate'
 import * as store from './settings-store'
 import { registerSmartBoardIpc } from './smart-boards'
 import { sendDraft, testSmtpAuth } from './smtp-send'
 import {
   fetchAllNow,
+  forgetMailSyncAccount,
+  getMailSyncState,
   notifyChanged,
+  refreshMailCredentials,
   reloadInterval,
   reloadRealtimeSync,
+  renameMailSyncAccount,
+  restoreMailSyncAccount,
   triggerSync
 } from './sync-scheduler'
 import { resolveVerification } from './verification'
@@ -211,25 +227,59 @@ export function registerIpcHandlers(): void {
     clipboard.writeText(text)
   })
 
-  ipcMain.handle('app:exportLogs', async (): Promise<ExportLogsResult> => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-    const defaultPath = join(app.getPath('downloads'), `openmail-logs-${stamp}.txt`)
-    // Native dialogs need prose, not keys — resolve the user's interface
-    // language here the same way the renderer does.
-    const settings = await store.getUiSettings()
-    const language = effectiveLanguage(settings.uiLanguage, app.getLocale())
-    const result = await dialog.showSaveDialog(win ?? undefined, {
-      title: translate(language, 'native.exportLogsDialog'),
-      defaultPath,
-      filters: [{ name: translate(language, 'native.logFileFilter'), extensions: ['txt', 'log'] }]
-    })
-    if (result.canceled || !result.filePath) return { saved: false }
-    const bundle = await buildLogBundle()
-    await writeFile(result.filePath, bundle, 'utf8')
-    shell.showItemInFolder(result.filePath)
-    return { saved: true, path: result.filePath }
-  })
+  ipcMain.handle('permissions:getSnapshot', () => getPermissionSnapshot())
+  ipcMain.handle(
+    'permissions:respond',
+    (_event, id: string, decision: PermissionPromptDecision) => {
+      if (typeof id === 'string' && (decision === 'allow' || decision === 'deny')) {
+        respondToPermission(id, decision)
+      }
+    }
+  )
+  ipcMain.handle(
+    'permissions:openSettings',
+    async (_event, target: PermissionSettingsTarget): Promise<void> => {
+      if (target === 'contacts' || target === 'localNetwork') {
+        await openPermissionSettings(target)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'app:exportLogs',
+    async (event, operationId?: string): Promise<ExportLogsResult> => {
+      const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+      const defaultPath = join(app.getPath('downloads'), `openmail-logs-${stamp}.txt`)
+      // Native dialogs need prose, not keys — resolve the user's interface
+      // language here the same way the renderer does.
+      const settings = await store.getUiSettings()
+      const language = effectiveLanguage(settings.uiLanguage, app.getLocale())
+      let result: Electron.SaveDialogReturnValue
+      try {
+        result = await withOneTimePermission('logs', 'logs', () =>
+          dialog.showSaveDialog(win ?? undefined, {
+            title: translate(language, 'native.exportLogsDialog'),
+            defaultPath,
+            filters: [
+              { name: translate(language, 'native.logFileFilter'), extensions: ['txt', 'log'] }
+            ]
+          })
+        )
+      } catch (error) {
+        if (isPermissionDeniedError(error)) return { saved: false }
+        throw error
+      }
+      if (result.canceled || !result.filePath) return { saved: false }
+      if (operationId && !event.sender.isDestroyed()) {
+        event.sender.send('app:logsWriting', operationId)
+      }
+      const bundle = await buildLogBundle()
+      await writeFile(result.filePath, bundle, 'utf8')
+      shell.showItemInFolder(result.filePath)
+      return { saved: true, path: result.filePath }
+    }
+  )
 
   // AI / general settings
   ipcMain.handle('settings:get', () => store.getUiSettings())
@@ -243,7 +293,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('settings:setAiApi', async (_event, credentials: AiApiCredentials) => {
     await store.assertAiEnabled()
     return saveAiApiAfterProbe(credentials, {
-      getStoredApiKey: store.getApiKey,
+      getStoredApiKey: () => store.getApiKey('aiSave'),
       probe: testAiApi,
       save: store.setAiApi
     })
@@ -253,7 +303,7 @@ export function registerIpcHandlers(): void {
     await store.assertAiEnabled()
     // Listing is best-effort and often called before the key is saved,
     // so a fresh type-in wins over the stored key.
-    const key = apiKey || (await store.getApiKey())
+    const key = apiKey || (await store.getApiKey('aiTest'))
     return listModels(config, key)
   })
 
@@ -261,7 +311,9 @@ export function registerIpcHandlers(): void {
     'settings:testAiApi',
     async (_event, credentials: AiApiCredentials): Promise<AiApiTestResult> => {
       await store.assertAiEnabled()
-      const key = credentials.clearKey ? null : credentials.apiKey || (await store.getApiKey())
+      const key = credentials.clearKey
+        ? null
+        : credentials.apiKey || (await store.getApiKey('aiTest'))
       return testAiApi(credentials, key)
     }
   )
@@ -413,12 +465,16 @@ export function registerIpcHandlers(): void {
     await testSmtpAuth(draft)
   })
 
-  ipcMain.handle('accounts:add', async (_event, draft: AccountDraft) => {
-    const account = await validateAndAddAccount(draft, {
-      testImap: testImapAuth,
-      testSmtp: testSmtpAuth,
-      save: accounts.add
-    })
+  ipcMain.handle('accounts:add', async (event, draft: AccountDraft, operationId?: string) => {
+    const account = await validateAndAddAccount(
+      draft,
+      { testImap: testImapAuth, testSmtp: testSmtpAuth, save: accounts.add },
+      (phase) => {
+        if (operationId && !event.sender.isDestroyed()) {
+          event.sender.send('accounts:setupProgress', operationId, phase)
+        }
+      }
+    )
     reloadRealtimeSync().catch((err) =>
       console.error(`[imap:idle] failed to start watcher for ${account.email}:`, err)
     )
@@ -429,16 +485,61 @@ export function registerIpcHandlers(): void {
     return account
   })
 
+  ipcMain.handle(
+    'accounts:updatePassword',
+    async (event, id: string, password: string, operationId?: string) => {
+      const account = (await accounts.list()).find((item) => item.id === id)
+      if (!account) throw i18nError('errors.account.notFound')
+      const progress = (phase: AccountSetupPhase): void => {
+        if (operationId && !event.sender.isDestroyed()) {
+          event.sender.send('accounts:setupProgress', operationId, phase)
+        }
+      }
+      const updated = await validateAndAddAccount(
+        {
+          provider: account.provider,
+          email: account.email,
+          username: account.username,
+          imap: account.imap,
+          smtp: account.smtp,
+          password
+        },
+        {
+          testImap: testImapAuth,
+          testSmtp: testSmtpAuth,
+          save: (draft) => accounts.updatePassword(id, draft.password)
+        },
+        progress
+      )
+      void refreshMailCredentials(id).catch((err) =>
+        console.error('[sync] refresh account failed:', err)
+      )
+      return updated
+    }
+  )
+
   ipcMain.handle('accounts:remove', async (_event, id: string) => {
-    await accounts.remove(id)
+    forgetMailSyncAccount(id)
+    try {
+      await accounts.remove(id)
+    } catch (error) {
+      restoreMailSyncAccount(id)
+      reloadRealtimeSync().catch((err) =>
+        console.error(`[imap:idle] failed to restore watcher after remove ${id}:`, err)
+      )
+      throw error
+    }
     reloadRealtimeSync().catch((err) =>
       console.error(`[imap:idle] failed to reload watchers after remove ${id}:`, err)
     )
+    notifyChanged(id)
   })
 
-  ipcMain.handle('accounts:setLabel', (_event, id: string, label: string | null) =>
-    accounts.setLabel(id, label)
-  )
+  ipcMain.handle('accounts:setLabel', async (_event, id: string, label: string | null) => {
+    const account = await accounts.setLabel(id, label)
+    renameMailSyncAccount(account)
+    return account
+  })
 
   ipcMain.handle('accounts:reorder', (_event, orderedIds: string[]) => accounts.reorder(orderedIds))
 
@@ -460,7 +561,8 @@ export function registerIpcHandlers(): void {
       accountId: string,
       uid: number,
       seen: boolean,
-      folder: MessageFolder = 'inbox'
+      folder: MessageFolder = 'inbox',
+      background = false
     ) => {
       messages.setSeenLocal(accountId, uid, seen, folder)
       notifyChanged(accountId)
@@ -470,7 +572,8 @@ export function registerIpcHandlers(): void {
       const list = await accounts.list()
       const account = list.find((a) => a.id === accountId)
       if (!account) return
-      setMessageSeen(account, uid, seen).catch((err) =>
+      const update = () => setMessageSeen(account, uid, seen)
+      ;(background ? runAsBackground(update) : update()).catch((err) =>
         console.error(`[imap] setSeen uid=${uid} failed:`, err)
       )
     }
@@ -547,18 +650,7 @@ export function registerIpcHandlers(): void {
     lastImportedAt: macContacts.lastImportedAt()
   }))
 
-  ipcMain.handle('contacts:macRequestAccess', async () => {
-    const status = await macContacts.requestAccess()
-    // Auto-import on first grant so the user gets immediate value.
-    if (status === 'authorized' && macContacts.countStored() === 0) {
-      try {
-        await macContacts.importAll()
-      } catch (err) {
-        console.error('[mac-contacts] initial import failed:', err)
-      }
-    }
-    return status
-  })
+  ipcMain.handle('contacts:macRequestAccess', () => macContacts.requestAccess())
 
   ipcMain.handle('contacts:macImport', () => macContacts.importAll())
 
@@ -573,7 +665,8 @@ export function registerIpcHandlers(): void {
 
   // Sync
   ipcMain.handle('sync:trigger', (_event, accountId?: string) => triggerSync(accountId))
-  ipcMain.handle('sync:fetchAll', () => fetchAllNow())
+  ipcMain.handle('sync:fetchAll', (_event, request?: MailFetchRequest) => fetchAllNow(request))
+  ipcMain.handle('sync:getState', () => getMailSyncState())
 
   // AI
   ipcMain.handle('ai:categorize', async (_event, accountId: string, uid: number) => {
@@ -619,8 +712,16 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(
     'ai:reanalyze',
-    async (_event, request: AiReanalyzeRequest): Promise<AiReanalyzeResult> => {
-      return reanalyze(request)
+    async (
+      event,
+      request: AiReanalyzeRequest,
+      operationId?: string
+    ): Promise<AiReanalyzeResult> => {
+      return reanalyze(request, (progress) => {
+        if (operationId && !event.sender.isDestroyed()) {
+          event.sender.send('ai:analysisProgress', operationId, progress)
+        }
+      })
     }
   )
 

@@ -240,9 +240,13 @@ export function SettingsAiPage(): React.JSX.Element {
 
   async function handleFeatureToggle(key: keyof AiFeatureToggles, value: boolean): Promise<void> {
     if (!aiEnabled) return
-    const next = await window.api.settings.setAiFeatures({ ...aiFeatures, [key]: value })
-    setSettings(next)
-    setAiFeatures(next.aiFeatures)
+    try {
+      const next = await window.api.settings.setAiFeatures({ ...aiFeatures, [key]: value })
+      setSettings(next)
+      setAiFeatures(next.aiFeatures)
+    } catch (err) {
+      toast.error(errorMessage(err))
+    }
   }
 
   async function handleResetUsage(): Promise<void> {
@@ -251,6 +255,8 @@ export function SettingsAiPage(): React.JSX.Element {
     try {
       setUsage(await window.api.settings.resetAiUsage())
       toast(t('ai.usageReset'))
+    } catch (err) {
+      toast.error(errorMessage(err))
     } finally {
       setUsageState('idle')
     }
@@ -258,6 +264,7 @@ export function SettingsAiPage(): React.JSX.Element {
 
   async function handleSummaryLanguageChange(value: SummaryLanguage): Promise<void> {
     if (!aiEnabled) return
+    const previous = settings?.summaryLanguage
     // Save inline — picking a language is a single-field change, no Save button
     // needed. Optimistically update local state so the dropdown feels instant.
     setSettings((prev) => (prev ? { ...prev, summaryLanguage: value } : prev))
@@ -265,7 +272,10 @@ export function SettingsAiPage(): React.JSX.Element {
       const next = await window.api.settings.setSummaryLanguage(value)
       setSettings(next)
     } catch (err) {
-      setSaveError(errorMessage(err))
+      if (previous) {
+        setSettings((prev) => (prev ? { ...prev, summaryLanguage: previous } : prev))
+      }
+      toast.error(errorMessage(err))
     }
   }
 
@@ -583,11 +593,11 @@ export function SettingsAiPage(): React.JSX.Element {
             onClick={handleLoadModels}
             disabled={modelsState === 'loading' || !baseUrlValid}
           >
-            {modelsState === 'loading' && <Loader2Icon className="animate-spin" />}
+            {modelsState === 'loading' && <Loader2Icon className="motion-safe:animate-spin" />}
             {models.length > 0 ? t('ai.refreshModels') : t('ai.loadModels')}
           </Button>
           {savedFlash && (
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <span role="status" className="flex items-center gap-1 text-xs text-muted-foreground">
               <CheckIcon className="size-3.5" />
               {t('common.saved')}
             </span>

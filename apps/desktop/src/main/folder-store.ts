@@ -98,9 +98,11 @@ export function listFolderMessages(query: MessagesQuery): Message[] {
   }
   const rows = db
     .prepare(
-      `SELECT * FROM folder_messages
+      `SELECT account_id, folder, uid_validity, uid, message_id, subject, from_name,
+              from_address, to_json, cc_json, date_ms, flags_json, seen, flagged, snippet,
+              in_reply_to, thread_key FROM folder_messages
        WHERE ${where.join(' AND ')}
-       ORDER BY date_ms DESC LIMIT ?`
+       ORDER BY date_ms DESC, account_id, uid_validity, uid DESC LIMIT ?`
     )
     .all(...params, limit) as FolderMessageRow[]
   return rows.map(rowToMessage)
@@ -252,27 +254,31 @@ export function updateFolderFlags(
   folder: CachedFolder,
   uidValidity: number,
   updates: { uid: number; flags: string[] }[]
-): void {
-  if (updates.length === 0) return
+): number {
+  if (updates.length === 0) return 0
   const db = getDb()
   const stmt = db.prepare(
-    `UPDATE folder_messages SET flags_json = ?, seen = ?, flagged = ?
-     WHERE account_id = ? AND folder = ? AND uid_validity = ? AND uid = ?`
+    `UPDATE folder_messages SET flags_json = @flags, seen = @seen, flagged = @flagged
+     WHERE account_id = @accountId AND folder = @folder AND uid_validity = @uidValidity
+       AND uid = @uid
+       AND (flags_json IS NOT @flags OR seen IS NOT @seen OR flagged IS NOT @flagged)`
   )
   const tx = db.transaction((items: { uid: number; flags: string[] }[]) => {
+    let changed = 0
     for (const { uid, flags } of items) {
-      stmt.run(
-        JSON.stringify(flags),
-        flags.includes('\\Seen') ? 1 : 0,
-        flags.includes('\\Flagged') ? 1 : 0,
+      changed += stmt.run({
+        flags: JSON.stringify(flags),
+        seen: flags.includes('\\Seen') ? 1 : 0,
+        flagged: flags.includes('\\Flagged') ? 1 : 0,
         accountId,
         folder,
         uidValidity,
         uid
-      )
+      }).changes
     }
+    return changed
   })
-  tx(updates)
+  return tx(updates)
 }
 
 export function setFolderSeenLocal(

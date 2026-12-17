@@ -3,12 +3,14 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import { generateText, type LanguageModel } from 'ai'
 import { i18nError } from '../shared/i18n'
+import type { PermissionCopyKey } from '../shared/permissions'
 import {
   AI_API_CONFIG_DEFAULT,
   type AiApiConfig,
   type AiApiProtocol,
   aiConfigRequiresKey
 } from '../shared/settings'
+import { isPermissionDeniedError, withLocalNetworkUrlPermission } from './permission-gate'
 import { assertAiEnabled, getAiApiConfig, getApiKey, recordAiUsage } from './settings-store'
 
 /**
@@ -127,13 +129,16 @@ export function buildAiModel(
  * localized error when the user hasn't finished setting things up, so
  * callers don't have to repeat that check.
  */
-export async function getConfiguredAiClient(): Promise<ResolvedAiClient> {
+export async function getConfiguredAiClient(
+  copy: PermissionCopyKey = 'aiUse'
+): Promise<ResolvedAiClient> {
   await assertAiEnabled()
   const config = await getAiApiConfig()
   if (!config?.model) throw i18nError('errors.ai.notConfigured')
-  const apiKey = await getApiKey()
+  const apiKey = await getApiKey(copy)
   // Keyless is only valid for OpenAI-compatible local servers.
   if (!apiKey && aiConfigRequiresKey(config)) throw i18nError('errors.ai.noApiKey')
+  await withLocalNetworkUrlPermission('aiUseNetwork', config.baseUrl, () => undefined)
   return buildAiModel(config, apiKey, protocolLabel(config.protocol))
 }
 
@@ -152,7 +157,8 @@ function protocolLabel(protocol: AiApiProtocol): string {
  * Probe the endpoint with a real one-shot chat call. This is the strongest
  * possible "does it work" check: it exercises DNS, URL shape, auth, model ID
  * and the response parser in one round-trip, without spending more than a
- * handful of tokens. Never throws — the result tells the UI what to show.
+ * handful of tokens. Network failures return a result; a permission denial is
+ * thrown so the UI can keep the pre-notice flow visible.
  */
 export async function testAiApi(
   config: AiApiConfig,
@@ -161,14 +167,17 @@ export async function testAiApi(
   const started = Date.now()
   try {
     const client = buildAiModel(config, apiKey, protocolLabel(config.protocol))
-    const { usage } = await generateText({
-      model: client.model,
-      prompt: 'Reply with OK.',
-      maxOutputTokens: 160
-    })
+    const { usage } = await withLocalNetworkUrlPermission('aiTestNetwork', config.baseUrl, () =>
+      generateText({
+        model: client.model,
+        prompt: 'Reply with OK.',
+        maxOutputTokens: 160
+      })
+    )
     recordAiUsage('test', usage).catch(() => {})
     return { ok: true, status: 200, error: null, latencyMs: Date.now() - started }
   } catch (err) {
+    if (isPermissionDeniedError(err)) throw err
     const status = extractHttpStatus(err)
     const error = extractErrorMessage(err)
     return { ok: false, status, error, latencyMs: Date.now() - started }

@@ -50,8 +50,58 @@ export const en = {
   'inbox.completeAll': 'Complete all',
   'inbox.refresh': 'Refresh',
   'inbox.syncNow': 'Sync now',
+  'mailSync.receiving': 'Fetching…',
+  'mailSync.first': 'Fetching mail for the first time…',
+  'mailSync.received': {
+    one: 'Received {count}',
+    other: 'Received {count}'
+  },
+  'mailSync.checked': {
+    one: '{count} account checked',
+    other: '{count} accounts checked'
+  },
+  'mailSync.issues': {
+    one: '{count} account needs attention',
+    other: '{count} accounts need attention'
+  },
+  'mailSync.issuesShort': {
+    one: '{count} issue',
+    other: '{count} issues'
+  },
+  'mailSync.offlineShort': 'Offline',
+  'mailSync.allFailed': {
+    one: 'Couldn\'t fetch {count} account',
+    other: 'Couldn\'t fetch {count} accounts'
+  },
+  'mailSync.zero': 'Checked · No new mail',
+  'mailSync.upToDate': 'Up to date',
+  'mailSync.details': 'Fetch details',
+  'mailSync.lastSuccessful': 'Last successful fetch {time}',
+  'mailSync.pending': 'Awaiting first fetch',
+  'mailSync.notChecked': 'Not checked this round',
+  'mailSync.retrying': 'Retrying…',
+  'mailSync.retryAccount': 'Retry {account}',
+  'mailSync.retryFailed': 'Retry affected accounts',
+  'mailSync.checkAccount': 'Check account',
+  'mailSync.checkAccountAria': 'Check account {account}',
+  'mailSync.offline': 'Network disconnected',
+  'mailSync.timeout': 'Connection timed out',
+  'mailSync.connection': 'Could not connect to the mail server',
+  'mailSync.credentials': 'Account authentication failed',
+  'mailSync.server': 'Check the server address and security settings',
+  'mailSync.unknown': 'Couldn\'t finish fetching mail',
+  'mailSync.unavailable': 'This folder is unavailable on the server',
+  'inbox.newMailAbove': {
+    one: '{count} new message',
+    other: '{count} new messages'
+  },
+  'inbox.readingCache': 'Reading cached mail…',
+  'inbox.listLoadFailed': 'Couldn\'t load the mail list.',
   'inbox.readerLoadFailed': 'Couldn\'t load this message.',
+  'inbox.readerFailureUnknown': 'The mail service did not provide an error reason.',
+  'inbox.readerFrameFailed': 'The message body could not be rendered safely.',
   'inbox.messageUnavailable': 'This message is unavailable.',
+  'inbox.readerMissingReason': 'It may have been moved, deleted, or changed on the mail server.',
   'inbox.readerLoading': 'Loading message body…',
   'inbox.messagesAria': 'Messages',
   'inbox.emptyUnread': 'No unread messages.',
@@ -95,7 +145,11 @@ export const en = {
   'inbox.analyzeAgain': 'Analyze again',
   'inbox.analyzeAll': 'Analyze all in this view',
   'inbox.analyzingNow': 'Analyzing…',
-  'inbox.analyzeQueued': 'Re-analyzing {count} messages…',
+  'inbox.analyzeQueued': 'Queued {count} messages for analysis',
+  'inbox.analyzeProgress': 'Analyzing · {done}/{total} processed',
+  'inbox.analyzeComplete': 'Analysis complete · {count} processed',
+  'inbox.analyzePartial': 'Analysis finished · {succeeded} succeeded, {failed} failed',
+  'inbox.analyzeCancelled': 'Analysis stopped',
   'inbox.markImportant': 'Mark important',
   'inbox.unmarkImportant': 'Remove important flag',
   'inbox.markNeedsReply': 'Mark as needing a reply',
@@ -172,6 +226,14 @@ export const en = {
   'compose.messageBodyAria': 'Message body',
   'compose.send': 'Send',
   'compose.sending': 'Sending…',
+  'compose.sent': 'Message sent',
+  'compose.sendUnconfirmed':
+    'The server did not confirm delivery. Check Sent before sending again.',
+  'compose.copyAiSuggestion': 'Copy suggestion',
+  'compose.aiSuggestionCopied': 'Suggestion copied',
+  'compose.aiSuggestionReady': 'Suggestion ready. Your draft has changed.',
+  'addressInput.searching': 'Looking up contacts…',
+  'addressInput.unavailable': 'Contact suggestions are unavailable.',
   'compose.pickAccount': 'Pick an account to send from.',
   'compose.addRecipient': 'Add at least one recipient.',
   'compose.forwardedMessage': '---------- Forwarded message ---------',
@@ -269,6 +331,13 @@ export const en = {
   'accounts.encNoneHint': 'No encryption. Only for a local bridge or a trusted network.',
   'accounts.detected': 'Recognized {provider} — servers filled in automatically.',
   'accounts.testing': 'Testing connection…',
+  'accounts.testingIncoming': 'Checking incoming mail server…',
+  'accounts.testingOutgoing': 'Checking outgoing mail server…',
+  'accounts.saving': 'Saving account…',
+  'accounts.updateCredentials': 'Update app password',
+  'accounts.checkCredentialsHint':
+    'Enter the app password or authorization code issued for this mailbox.',
+  'accounts.credentialsSaved': 'Account verified. Fetching mail now.',
   'accounts.testNote':
     'Both the incoming and outgoing servers are tested before the account is saved.',
   'accounts.addButton': 'Add account',
@@ -470,6 +539,11 @@ export const en = {
     other: '{count} devices'
   },
   'deviceSync.syncNow': 'Sync now',
+  'deviceSync.syncing': 'Syncing devices…',
+  'contactsSettings.awaitingPermission': 'Waiting for system permission…',
+  'contactsSettings.importing': 'Importing contacts…',
+  'about.choosingLogLocation': 'Choose where to save…',
+  'about.writingLogs': 'Writing the log file…',
   'deviceSync.manage': 'Manage',
   'deviceSync.disconnect': 'Disconnect',
   'deviceSync.listenOnly': 'Receive categories only on this device',
@@ -854,7 +928,144 @@ export const en = {
   'errors.boards.generateFailed':
     'The model could not generate a board. Try again with a more specific description.',
   'errors.boards.previewStale': 'This preview has expired. Generate a new preview before applying.',
-  'errors.boards.notAvailable': 'This board is unavailable.'
+  'errors.boards.notAvailable': 'This board is unavailable.',
+  'common.continue': 'Continue',
+  'settings.navPermissions': 'Permissions & Privacy',
+  'mailSync.permission': 'Permission required',
+  'errors.permission.cancelled': 'Permission is required to continue.',
+  'permissions.chooseFolder': 'Choose folder',
+  'permissions.chooseLocation': 'Choose location',
+  'permissions.continuing': 'Continuing…',
+  'permissions.notNow': 'Not now',
+  'permissions.noticeAria': 'Permission needed',
+  'permissions.purposeLabel': 'Purpose',
+  'permissions.denialLabel': 'Without access',
+  'permissions.copy.mail.title': 'Fetch mail',
+  'permissions.copy.mail.purpose':
+    'Read the saved mailbox sign-in information to connect and check for new mail.',
+  'permissions.copy.mail.denial':
+    'OpenMail cannot fetch or send mail automatically. Downloaded messages remain readable.',
+  'permissions.copy.mailConnection.title': 'Connect work mailbox',
+  'permissions.copy.mailConnection.purpose':
+    'Connect to the work mail server to check that your mailbox can send and receive mail.',
+  'permissions.copy.mailConnection.denial':
+    'This mailbox cannot connect. Other mailboxes continue to work.',
+  'permissions.copy.mailNetwork.title': 'Fetch mail',
+  'permissions.copy.mailNetwork.purpose':
+    'Connect to the work mail server to check for and fetch new mail.',
+  'permissions.copy.mailNetwork.denial':
+    'This mailbox cannot connect. Other mailboxes continue to work.',
+  'permissions.copy.mailAccount.title': 'Save mailbox account',
+  'permissions.copy.mailAccount.purpose':
+    'Securely save the mailbox sign-in information on this Mac for future fetching and sending.',
+  'permissions.copy.mailAccount.denial':
+    'This mailbox account cannot be saved or updated. Existing accounts are unchanged.',
+  'permissions.copy.mailSend.title': 'Send email',
+  'permissions.copy.mailSend.purpose':
+    'Read the saved sign-in information, connect to the outgoing server, and send this draft.',
+  'permissions.copy.mailSend.denial': 'The email will not be sent, and your draft will be kept.',
+  'permissions.copy.mailUpdate.title': 'Update message',
+  'permissions.copy.mailUpdate.purpose':
+    'Read the saved sign-in information, connect to the server, and sync this message change.',
+  'permissions.copy.mailUpdate.denial':
+    'This change cannot be synced to the server. Existing mail is unchanged.',
+  'permissions.copy.aiSave.title': 'Save AI settings',
+  'permissions.copy.aiSave.purpose':
+    'Securely save the API key on this Mac so AI features can connect to the model service.',
+  'permissions.copy.aiSave.denial':
+    'The API key cannot be saved or used. Existing categories, flags, and summaries are unchanged.',
+  'permissions.copy.aiTest.title': 'Test AI connection',
+  'permissions.copy.aiTest.purpose':
+    'Read the saved API key to connect to and verify the configured model service.',
+  'permissions.copy.aiTest.denial':
+    'OpenMail cannot test the connection or load models. Existing settings and content are unchanged.',
+  'permissions.copy.aiTestNetwork.title': 'Connect AI service',
+  'permissions.copy.aiTestNetwork.purpose':
+    'Connect to your configured AI service address to test it and load models.',
+  'permissions.copy.aiTestNetwork.denial':
+    'OpenMail cannot connect to the AI service. Existing settings and content are unchanged.',
+  'permissions.copy.aiUse.title': 'Use AI features',
+  'permissions.copy.aiUse.purpose':
+    'Read the saved API key and connect to the model service to process this request.',
+  'permissions.copy.aiUse.denial':
+    'This AI action cannot continue. Existing categories, flags, and summaries are unchanged.',
+  'permissions.copy.aiUseNetwork.title': 'Use AI features',
+  'permissions.copy.aiUseNetwork.purpose':
+    'Connect to your configured AI service address to process this request.',
+  'permissions.copy.aiUseNetwork.denial':
+    'This AI action cannot continue. Existing categories, flags, and summaries are unchanged.',
+  'permissions.copy.deviceSyncTest.title': 'Test device sync',
+  'permissions.copy.deviceSyncTest.purpose':
+    'Read the saved sync password to verify the connection and backup location.',
+  'permissions.copy.deviceSyncTest.denial':
+    'Device sync cannot be tested. Saved settings and local mail are unchanged.',
+  'permissions.copy.deviceSyncSave.title': 'Enable device sync',
+  'permissions.copy.deviceSyncSave.purpose':
+    'Securely save the sync password on this Mac and start syncing mail organization.',
+  'permissions.copy.deviceSyncSave.denial':
+    'Device sync cannot be saved or enabled. Local organization is unchanged.',
+  'permissions.copy.deviceSyncSync.title': 'Sync mail organization',
+  'permissions.copy.deviceSyncSync.purpose':
+    'Read the saved sync password to encrypt or decrypt sync data on this Mac.',
+  'permissions.copy.deviceSyncSync.denial':
+    'Organization cannot be synced. Local categories and flags are unchanged.',
+  'permissions.copy.deviceSyncFolder.title': 'Choose sync folder',
+  'permissions.copy.deviceSyncFolder.purpose':
+    'Read and write the folder you choose to sync organization across your devices.',
+  'permissions.copy.deviceSyncFolder.denial':
+    'Folder sync cannot be enabled. Local mail and organization are unchanged.',
+  'permissions.copy.deviceSyncFolderTest.title': 'Test device sync',
+  'permissions.copy.deviceSyncFolderTest.purpose':
+    'Read and write the sync folder you chose to verify the backup location.',
+  'permissions.copy.deviceSyncFolderTest.denial':
+    'OpenMail cannot verify or use this folder. Saved settings and local mail are unchanged.',
+  'permissions.copy.deviceSyncFolderSync.title': 'Sync mail organization',
+  'permissions.copy.deviceSyncFolderSync.purpose':
+    'Read and write the sync folder you chose to sync organization across devices.',
+  'permissions.copy.deviceSyncFolderSync.denial':
+    'Organization cannot be synced. Local categories and flags are unchanged.',
+  'permissions.copy.deviceSyncNetwork.title': 'Connect sync service',
+  'permissions.copy.deviceSyncNetwork.purpose':
+    'Connect to your configured sync address to upload or retrieve encrypted organization data.',
+  'permissions.copy.deviceSyncNetwork.denial':
+    'OpenMail cannot connect to the sync service. Local categories and flags are unchanged.',
+  'permissions.copy.contacts.title': 'Import Mac contacts',
+  'permissions.copy.contacts.purpose':
+    'Read names and email addresses from Contacts to complete recipients while composing.',
+  'permissions.copy.contacts.denial':
+    'Contacts autocomplete is unavailable. You can still type recipients or use mail history.',
+  'permissions.copy.logs.title': 'Export diagnostic logs',
+  'permissions.copy.logs.purpose': 'Write application logs to the file you choose.',
+  'permissions.copy.logs.denial':
+    'Logs cannot be exported without a save location. Other features are unchanged.',
+  'permissionsPage.title': 'Permissions & Privacy',
+  'permissionsPage.description':
+    'OpenMail explains what a protected capability is for before macOS asks for access.',
+  'permissionsPage.mailTitle': 'Mail, accounts & AI',
+  'permissionsPage.mailDescription':
+    'Used to unlock saved mailbox sign-in information, API keys, and sync passwords.',
+  'permissionsPage.contactsTitle': 'Mac Contacts',
+  'permissionsPage.contactsDescription':
+    'Used to complete recipient names and email addresses while composing.',
+  'permissionsPage.networkTitle': 'Work mail, sync & AI servers',
+  'permissionsPage.networkDescription':
+    'Shown before connecting to mail, sync, or AI servers on your company network.',
+  'permissionsPage.filesTitle': 'Folders & logs',
+  'permissionsPage.filesDescription':
+    'OpenMail explains the purpose before each system picker opens.',
+  'permissionsPage.retryMail': 'Fetch mail',
+  'permissionsPage.openSettings': 'Open System Settings',
+  'permissionsPage.refresh': 'Check again',
+  'permissionsPage.noAccounts': 'Available after adding a mailbox',
+  'permissionsPage.status.needs': 'Confirm when used',
+  'permissionsPage.status.allowed': 'Allowed this session',
+  'permissionsPage.status.denied': 'Not allowed',
+  'permissionsPage.status.prompting': 'Waiting for you',
+  'permissionsPage.status.unavailable': 'Not needed on this device',
+  'permissionsPage.status.confirmed': 'Allowed',
+  'permissionsPage.status.notDetermined': 'Not requested yet',
+  'permissionsPage.status.restricted': 'Restricted by the system',
+  'permissionsPage.status.eachTime': 'Confirm before each action'
 }
 
 export type EnDictionary = typeof en

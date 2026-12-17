@@ -1,5 +1,5 @@
 import type { Contact } from '@shared/settings'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
   Command,
@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/command'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
+import { useDelayedPending } from '@/hooks/use-delayed-pending'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
@@ -76,34 +77,41 @@ export function AddressInput({
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [open, setOpen] = useState(false)
   const [fragment, setFragment] = useState('')
-  const [contacts, setContacts] = useState<Contact[]>([])
+  const [lookup, setLookup] = useState<{
+    key: string
+    contacts: Contact[]
+    failed: boolean
+  } | null>(null)
   const [highlighted, setHighlighted] = useState<string>('')
   const caretRef = useRef<number>(0)
+  const lookupKey = JSON.stringify([accountId, fragment])
+  const currentLookup = lookup?.key === lookupKey ? lookup : null
+  const showLookup = useDelayedPending(open && !disabled && !currentLookup)
 
   // Load contacts whenever the fragment (or account scope) changes. Empty
   // fragment still returns the top-N most-recent contacts — handy when the
   // user focuses an empty field to browse the list.
   useEffect(() => {
-    if (!open) return
+    if (!open || disabled) return
     let cancelled = false
     const id = setTimeout(() => {
       window.api.contacts
         .search({ accountId, query: fragment, limit: 8 })
         .then((list) => {
           if (cancelled) return
-          setContacts(list)
+          setLookup({ key: lookupKey, contacts: list, failed: false })
           // Pre-select the top item so Enter sends it without an arrow press.
           if (list.length > 0) setHighlighted(list[0].address)
         })
         .catch(() => {
-          /* ignore */
+          if (!cancelled) setLookup({ key: lookupKey, contacts: [], failed: true })
         })
     }, 80)
     return () => {
       cancelled = true
       clearTimeout(id)
     }
-  }, [open, fragment, accountId])
+  }, [open, disabled, fragment, accountId, lookupKey])
 
   const updateFragment = useCallback((raw: string, caret: number) => {
     caretRef.current = caret
@@ -147,11 +155,14 @@ export function AddressInput({
     updateFragment(el.value, el.selectionStart ?? el.value.length)
   }
 
-  const hasResults = contacts.length > 0
-  const displayContacts = useMemo(() => contacts, [contacts])
+  const displayContacts = currentLookup?.contacts ?? []
+  const hasResults = displayContacts.length > 0
 
   return (
-    <Popover open={open && hasResults} onOpenChange={setOpen}>
+    <Popover
+      open={open && !disabled && (hasResults || showLookup || currentLookup?.failed === true)}
+      onOpenChange={setOpen}
+    >
       <PopoverAnchor asChild>
         <Input
           ref={inputRef}
@@ -179,7 +190,13 @@ export function AddressInput({
           }}
           onSelect={handleSelect}
           onKeyDown={(e) => {
-            if (!open || !hasResults) return
+            if (!open) return
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              setOpen(false)
+              return
+            }
+            if (!hasResults) return
             const idx = displayContacts.findIndex((c) => c.address === highlighted)
             if (e.key === 'ArrowDown') {
               e.preventDefault()
@@ -202,10 +219,6 @@ export function AddressInput({
               }
               return
             }
-            if (e.key === 'Escape') {
-              e.preventDefault()
-              setOpen(false)
-            }
           }}
         />
       </PopoverAnchor>
@@ -216,33 +229,39 @@ export function AddressInput({
         // Keep focus on the input — the popover is a passive suggestion list.
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
-        <Command shouldFilter={false}>
-          <CommandList>
-            <CommandEmpty>{t('addressInput.noMatches')}</CommandEmpty>
-            <CommandGroup>
-              {displayContacts.map((c) => (
-                <CommandItem
-                  key={`${c.accountId}:${c.address}`}
-                  value={c.address}
-                  data-selected={c.address === highlighted ? 'true' : undefined}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onSelect={() => pick(c)}
-                  className={cn(
-                    'flex flex-col items-start gap-0 py-2',
-                    c.address === highlighted && 'bg-accent text-accent-foreground'
-                  )}
-                >
-                  <span className="w-full truncate text-sm">{c.displayName || c.address}</span>
-                  {c.displayName && (
-                    <span className="w-full truncate text-xs text-muted-foreground">
-                      {c.address}
-                    </span>
-                  )}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
+        {showLookup || currentLookup?.failed ? (
+          <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+            {t(showLookup ? 'addressInput.searching' : 'addressInput.unavailable')}
+          </p>
+        ) : (
+          <Command shouldFilter={false}>
+            <CommandList>
+              <CommandEmpty>{t('addressInput.noMatches')}</CommandEmpty>
+              <CommandGroup>
+                {displayContacts.map((c) => (
+                  <CommandItem
+                    key={`${c.accountId}:${c.address}`}
+                    value={c.address}
+                    data-selected={c.address === highlighted ? 'true' : undefined}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onSelect={() => pick(c)}
+                    className={cn(
+                      'flex flex-col items-start gap-0 py-2',
+                      c.address === highlighted && 'bg-accent text-accent-foreground'
+                    )}
+                  >
+                    <span className="w-full truncate text-sm">{c.displayName || c.address}</span>
+                    {c.displayName && (
+                      <span className="w-full truncate text-xs text-muted-foreground">
+                        {c.address}
+                      </span>
+                    )}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            </CommandList>
+          </Command>
+        )}
       </PopoverContent>
     </Popover>
   )

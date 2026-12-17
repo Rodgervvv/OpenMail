@@ -1,5 +1,52 @@
 import { i18nError } from '../shared/i18n'
-import { type AccountDraft, providerEntry } from '../shared/settings'
+import { type AccountDraft, type MailSyncFailure, providerEntry } from '../shared/settings'
+
+/** Send a stable reason to the UI without exposing the server response or credentials. */
+export function classifyMailSyncFailure(error: unknown, online: boolean): MailSyncFailure {
+  const details = error as { code?: string; authenticationFailed?: boolean; tlsFailed?: boolean }
+  const code = details?.code
+  if (code === 'PERMISSION_DENIED') return 'permission'
+  if (
+    details?.authenticationFailed ||
+    code === 'MISSING_CREDENTIALS' ||
+    code === 'AUTHENTICATIONFAILED'
+  ) {
+    return 'credentials'
+  }
+  if (
+    details?.tlsFailed ||
+    code === 'ENOTFOUND' ||
+    code === 'ERR_TLS_CERT_ALTNAME_INVALID' ||
+    code === 'DEPTH_ZERO_SELF_SIGNED_CERT' ||
+    code === 'CERT_HAS_EXPIRED' ||
+    code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'
+  ) {
+    return 'server'
+  }
+  if (!online) return 'offline'
+  if (
+    code === 'ETIMEDOUT' ||
+    code === 'ETIMEOUT' ||
+    code === 'CONNECT_TIMEOUT' ||
+    code === 'GREETING_TIMEOUT' ||
+    code === 'UPGRADE_TIMEOUT'
+  ) {
+    return 'timeout'
+  }
+  if (
+    code === 'ECONNREFUSED' ||
+    code === 'ECONNRESET' ||
+    code === 'ENETUNREACH' ||
+    code === 'EHOSTUNREACH' ||
+    code === 'EConnectionClosed' ||
+    code === 'NoConnection' ||
+    code === 'EAI_AGAIN' ||
+    code === 'EPIPE'
+  ) {
+    return 'connection'
+  }
+  return 'unknown'
+}
 
 /** Map an ImapFlow login failure onto the user-facing provider hint. */
 export function normalizeImapError(err: unknown, draft: AccountDraft): Error {

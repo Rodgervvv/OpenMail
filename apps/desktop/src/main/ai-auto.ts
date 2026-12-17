@@ -1,12 +1,15 @@
 import { BrowserWindow } from 'electron'
 import { i18nError } from '../shared/i18n'
-import type {
-  Account,
-  AiReanalyzeRequest,
-  AiReanalyzeResult,
-  CategorizationResult,
-  MessageWithBody,
-  UiSettings
+import type { PermissionPromptMode } from '../shared/permissions'
+import {
+  type Account,
+  type AiAnalysisProgress,
+  type AiReanalyzeRequest,
+  type AiReanalyzeResult,
+  type CategorizationResult,
+  isAiUsable,
+  type MessageWithBody,
+  type UiSettings
 } from '../shared/settings'
 import { list as listAccounts } from './accounts-store'
 import { categorizeMessage } from './ai-categorize'
@@ -17,12 +20,12 @@ import {
   getMessage,
   listRefsForReanalysis,
   listUncategorizedRefs,
-  resetCategorization,
   setAiMeta,
   setAiSummary,
   setCategory,
   setVerification
 } from './messages-store'
+import { currentPermissionMode, runWithPermissionMode } from './permission-gate'
 import { getUiSettings, isAiEnabled, recordAiUsage } from './settings-store'
 import { resolveVerification } from './verification'
 import { updateDockBadge } from './window-style'
@@ -38,9 +41,9 @@ type MessageRef = { accountId: string; uid: number }
 type CategorizeOptions = { accountId?: string; limit?: number }
 
 export type QueuedCategorizeJob =
-  | { kind: 'single'; accountId: string; uid: number }
-  | { kind: 'refs'; refs: MessageRef[] }
-  | { kind: 'background'; accountId?: string; limit: number }
+  | { kind: 'single'; accountId: string; uid: number; mode?: PermissionPromptMode }
+  | { kind: 'refs'; refs: MessageRef[]; mode?: PermissionPromptMode }
+  | { kind: 'background'; accountId?: string; limit: number; mode?: PermissionPromptMode }
 
 type RunnerSingleJob = Extract<QueuedCategorizeJob, { kind: 'single' }> & {
   resolve: () => void
@@ -49,8 +52,12 @@ type RunnerSingleJob = Extract<QueuedCategorizeJob, { kind: 'single' }> & {
 
 type RunnerJob =
   | RunnerSingleJob
-  | Extract<QueuedCategorizeJob, { kind: 'refs' }>
+  | (Extract<QueuedCategorizeJob, { kind: 'refs' }> & {
+      report?: ReportAnalysis
+      lastProgress?: AiAnalysisProgress
+    })
   | Extract<QueuedCategorizeJob, { kind: 'background' }>
+type ReportAnalysis = (progress: AiAnalysisProgress) => void
 
 /**
  * Explicit-message work runs first so a reader click cannot be dropped behind
@@ -83,7 +90,11 @@ export class CategorizeJobQueue<T extends QueuedCategorizeJob = QueuedCategorize
       this.background[this.background.length - 1] = {
         ...previous,
         accountId,
-        limit: Math.max(previous.limit, next.limit)
+        limit: Math.max(previous.limit, next.limit),
+        mode:
+          previous.mode === 'interactive' || next.mode === 'interactive'
+            ? 'interactive'
+            : (previous.mode ?? next.mode)
       } as T
       return
     }
@@ -117,6 +128,7 @@ export class CategorizeJobQueue<T extends QueuedCategorizeJob = QueuedCategorize
 
 const jobs = new CategorizeJobQueue<RunnerJob>()
 let activeRun: Promise<void> | null = null
+let cancellationEpoch = 0
 
 /**
  * Whether a background AI pass can actually call a model. Used by the sync
@@ -125,20 +137,25 @@ let activeRun: Promise<void> | null = null
  */
 export async function canRunAutoCategorization(): Promise<boolean> {
   const settings = await getUiSettings()
-  if (!settings.aiEnabled || !settings.aiFeatures.categorize) return false
+  if (!isAiUsable(settings) || !settings.aiFeatures.categorize) return false
   if (settings.deviceSync.enabled && settings.deviceSync.listenOnly) return false
-  try {
-    await getConfiguredAiClient()
-    return true
-  } catch {
-    return false
-  }
+  return true
 }
 
 /** Drop queued AI work immediately when the master switch is turned off. */
 export function cancelPendingAiWork(): void {
+  cancellationEpoch += 1
   for (const job of jobs.clear()) {
     if (job.kind === 'single') job.reject(i18nError('errors.ai.masterDisabled'))
+    if (job.kind === 'refs') {
+      const last = job.lastProgress
+      job.report?.({
+        status: 'cancelled',
+        total: last?.total ?? job.refs.length,
+        succeeded: last?.succeeded ?? 0,
+        failed: last?.failed ?? 0
+      })
+    }
   }
 }
 
@@ -212,30 +229,43 @@ async function runCategorizeRefs(
   refs: MessageRef[],
   settings: UiSettings,
   ai: ResolvedAiClient,
-  source: 'manual' | 'background'
+  source: 'manual' | 'background',
+  report?: ReportAnalysis
 ): Promise<number> {
   if (refs.length === 0) return 0
+  const epoch = cancellationEpoch
   const accounts = await listAccounts()
   const accountsById = new Map(accounts.map((account) => [account.id, account]))
 
   let touched = 0
+  let failed = 0
+  const progress = (status: AiAnalysisProgress['status']): void => {
+    report?.({ status, total: refs.length, succeeded: touched, failed })
+  }
+  progress('running')
   for (const ref of refs) {
-    if (!(await isAiEnabled())) break
+    if (!(await isAiEnabled()) || epoch !== cancellationEpoch) break
     await runPendingSingles()
-    if (!(await isAiEnabled())) break
+    if (!(await isAiEnabled()) || epoch !== cancellationEpoch) break
     if (source === 'background' && jobs.hasManual()) break
 
     try {
       const message = getMessage(ref.accountId, ref.uid)
-      if (!message) continue
+      if (!message) {
+        failed += 1
+        continue
+      }
       // A priority single-message request may have already handled this row.
-      if (message.categorizedAt !== null) continue
+      if (source === 'background' && message.categorizedAt !== null) continue
 
       await analyzeMessage(message, settings, ai, accountsById)
       touched++
       if (touched % NOTIFY_EVERY === 0) broadcast(ref.accountId)
     } catch (error) {
+      failed += 1
       console.error(`[ai] categorize failed accountId=${ref.accountId} uid=${ref.uid}:`, error)
+    } finally {
+      if (report) progress('running')
     }
   }
 
@@ -251,6 +281,7 @@ async function runCategorizeRefs(
       }
     }
   }
+  if (report) progress(touched + failed < refs.length ? 'cancelled' : 'finished')
   return touched
 }
 
@@ -292,11 +323,11 @@ async function runCategorizePass(limit: number, accountId?: string): Promise<num
   return touched
 }
 
-async function runManualReanalysis(refs: MessageRef[]): Promise<void> {
+async function runManualReanalysis(job: Extract<RunnerJob, { kind: 'refs' }>): Promise<void> {
   const settings = await getUiSettings()
   const ai = await getConfiguredAiClient()
-  const touched = await runCategorizeRefs(refs, settings, ai, 'manual')
-  console.log(`[ai] manual re-analysis handled ${touched}/${refs.length} messages`)
+  const touched = await runCategorizeRefs(job.refs, settings, ai, 'manual', job.report)
+  console.log(`[ai] manual re-analysis handled ${touched}/${job.refs.length} messages`)
 }
 
 async function runPendingSingles(): Promise<void> {
@@ -307,7 +338,7 @@ async function runPendingSingles(): Promise<void> {
     }
     const job = jobs.takePriority() as RunnerSingleJob | undefined
     if (!job) return
-    await executeSingleJob(job)
+    await runWithPermissionMode(job.mode ?? currentPermissionMode(), () => executeSingleJob(job))
   }
 }
 
@@ -331,14 +362,28 @@ async function drainQueue(): Promise<void> {
     if (!job) return
 
     try {
-      if (job.kind === 'single') {
-        await executeSingleJob(job)
-      } else if (job.kind === 'refs') {
-        await runManualReanalysis(job.refs)
-      } else {
-        await runCategorizePass(job.limit, job.accountId)
-      }
+      await runWithPermissionMode(job.mode ?? currentPermissionMode(), async () => {
+        if (job.kind === 'single') {
+          await executeSingleJob(job)
+        } else if (job.kind === 'refs') {
+          await runManualReanalysis(job)
+        } else {
+          await runCategorizePass(job.limit, job.accountId)
+        }
+      })
     } catch (error) {
+      if (job.kind === 'refs') {
+        const last = job.lastProgress
+        job.report?.({
+          status: 'finished',
+          total: last?.total ?? job.refs.length,
+          succeeded: last?.succeeded ?? 0,
+          failed: Math.max(
+            last?.failed ?? 0,
+            (last?.total ?? job.refs.length) - (last?.succeeded ?? 0)
+          )
+        })
+      }
       console.error('[ai] auto-categorize pass failed:', error)
     }
   }
@@ -364,6 +409,7 @@ function enqueueSingle(ref: MessageRef): Promise<void> {
     kind: 'single',
     accountId: ref.accountId,
     uid: ref.uid,
+    mode: currentPermissionMode(),
     resolve: resolveJob,
     reject: rejectJob
   })
@@ -380,31 +426,42 @@ export async function categorizePendingMessages(options: CategorizeOptions = {})
   jobs.enqueue({
     kind: 'background',
     accountId: options.accountId,
-    limit: options.limit ?? MAX_PER_PASS
+    limit: options.limit ?? MAX_PER_PASS,
+    mode: currentPermissionMode()
   })
   await scheduleRun()
 }
 
 /**
- * Clear the cached verdict for one message (or a whole visible list bucket)
- * and re-run the AI.
+ * Re-run the AI for a message or a visible list bucket.
  *
  * - Single message: awaited, so the reader can re-fetch the fresh verdict as
  *   soon as the call resolves.
  * - Whole bucket: fire-and-forget work over exactly the refs in that view;
  *   the list updates itself through `messages:changed` broadcasts.
  */
-export async function reanalyze(request: AiReanalyzeRequest): Promise<AiReanalyzeResult> {
+export async function reanalyze(
+  request: AiReanalyzeRequest,
+  report?: ReportAnalysis
+): Promise<AiReanalyzeResult> {
   await getConfiguredAiClient()
 
   if ('query' in request) {
     const refs = listRefsForReanalysis(request.query).slice(0, MAX_MANUAL_DRAIN)
-    const changed = resetCategorization(refs)
-    if (changed === 0) return { queued: 0 }
-    broadcast()
-    jobs.enqueue({ kind: 'refs', refs })
+    if (refs.length === 0) return { queued: 0 }
+    report?.({ status: 'queued', total: refs.length, succeeded: 0, failed: 0 })
+    const job: Extract<RunnerJob, { kind: 'refs' }> = {
+      kind: 'refs',
+      refs,
+      mode: currentPermissionMode()
+    }
+    job.report = (progress) => {
+      job.lastProgress = progress
+      report?.(progress)
+    }
+    jobs.enqueue(job)
     void scheduleRun()
-    return { queued: changed }
+    return { queued: refs.length }
   }
 
   if (!getMessage(request.accountId, request.uid)) return { queued: 0 }

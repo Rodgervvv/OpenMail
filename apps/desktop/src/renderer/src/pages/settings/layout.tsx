@@ -6,6 +6,7 @@ import {
   MailIcon,
   PaletteIcon,
   RefreshCwIcon,
+  ShieldCheckIcon,
   SparklesIcon,
   TagsIcon,
   UsersIcon
@@ -30,6 +31,7 @@ const NAV: NavItem[] = [
   { to: '/settings/categories', labelKey: 'settings.navCategories', icon: TagsIcon },
   { to: '/settings/smart-boards', labelKey: 'settings.navSmartBoards', icon: LayoutListIcon },
   { to: '/settings/sync', labelKey: 'settings.navSync', icon: RefreshCwIcon },
+  { to: '/settings/permissions', labelKey: 'settings.navPermissions', icon: ShieldCheckIcon },
   { to: '/settings/appearance', labelKey: 'settings.navAppearance', icon: PaletteIcon },
   { to: '/settings/about', labelKey: 'settings.navAbout', icon: InfoIcon }
 ]

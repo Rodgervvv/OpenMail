@@ -511,8 +511,10 @@ export function SettingsSyncPage(): React.JSX.Element {
   const lastSyncedLabel = deviceSync?.lastSyncedAt
     ? new Date(deviceSync.lastSyncedAt).toLocaleString()
     : t('deviceSync.neverSynced')
+  const deviceSyncPending = syncNowState === 'loading' || deviceSync?.syncing === true
 
   async function handleSyncNow(): Promise<void> {
+    if (deviceSyncPending) return
     setSyncNowState('loading')
     try {
       const next = await window.api.deviceSync.syncNow()
@@ -529,6 +531,8 @@ export function SettingsSyncPage(): React.JSX.Element {
     setDeviceBusy(true)
     try {
       setDeviceSync(await window.api.deviceSync.setListenOnly(enabled))
+    } catch (err) {
+      setDeviceSync((current) => current && { ...current, lastError: errorMessage(err) })
     } finally {
       setDeviceBusy(false)
     }
@@ -539,6 +543,8 @@ export function SettingsSyncPage(): React.JSX.Element {
     try {
       setDeviceSync(await window.api.deviceSync.disconnect())
       setShowSetup(false)
+    } catch (err) {
+      setDeviceSync((current) => current && { ...current, lastError: errorMessage(err) })
     } finally {
       setDeviceBusy(false)
     }
@@ -547,7 +553,14 @@ export function SettingsSyncPage(): React.JSX.Element {
   async function handleRename(name: string): Promise<void> {
     const trimmed = name.trim()
     if (!trimmed || !deviceSync || trimmed === deviceSync.deviceName) return
-    setDeviceSync(await window.api.deviceSync.setDeviceName(trimmed))
+    setDeviceBusy(true)
+    try {
+      setDeviceSync(await window.api.deviceSync.setDeviceName(trimmed))
+    } catch (err) {
+      setDeviceSync((current) => current && { ...current, lastError: errorMessage(err) })
+    } finally {
+      setDeviceBusy(false)
+    }
   }
 
   return (
@@ -733,7 +746,7 @@ export function SettingsSyncPage(): React.JSX.Element {
               )}
               {deviceSync.lastError && (
                 <p className="text-xs text-destructive">
-                  {t('deviceSync.lastError', { message: deviceSync.lastError })}
+                  {t('deviceSync.lastError', { message: errorMessage(deviceSync.lastError) })}
                 </p>
               )}
             </div>
@@ -743,16 +756,16 @@ export function SettingsSyncPage(): React.JSX.Element {
                 size="sm"
                 variant="outline"
                 onClick={handleSyncNow}
-                disabled={syncNowState === 'loading'}
+                disabled={deviceSyncPending}
               >
-                {syncNowState === 'loading' ? (
-                  <Loader2Icon className="animate-spin" />
+                {deviceSyncPending ? (
+                  <Loader2Icon className="motion-safe:animate-spin" />
                 ) : syncNowState === 'success' ? (
                   <CheckIcon />
                 ) : (
                   <RefreshCwIcon />
                 )}
-                {t('deviceSync.syncNow')}
+                {t(deviceSyncPending ? 'deviceSync.syncing' : 'deviceSync.syncNow')}
               </Button>
               <Button
                 size="sm"

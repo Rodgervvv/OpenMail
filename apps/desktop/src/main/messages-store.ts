@@ -115,6 +115,15 @@ function rowToMessage(row: MessageRow): Message {
   }
 }
 
+const UNREAD_INBOX = 'seen = 0 AND effective_archived = 0 AND effective_completed = 0'
+
+export function countUnreadInbox(): number {
+  const row = getDb()
+    .prepare(`SELECT COUNT(*) AS n FROM messages_effective WHERE ${UNREAD_INBOX}`)
+    .get() as { n: number }
+  return row.n
+}
+
 /**
  * Counts used by the sidebar badges. "Inbox" counts unread active messages
  * (not archived upstream and not completed locally). "Other" counts unread
@@ -129,7 +138,7 @@ export function getCounts(): MessageCounts {
   const inboxRows = db
     .prepare(
       `SELECT account_id, COUNT(*) AS n FROM messages_effective
-       WHERE seen = 0 AND effective_archived = 0 AND effective_completed = 0
+       WHERE ${UNREAD_INBOX}
        GROUP BY account_id`
     )
     .all() as { account_id: string; n: number }[]
@@ -427,24 +436,6 @@ export function clearAiPriority(accountId: string, uid: number): boolean {
 }
 
 /**
- * Clear `categorized_at` for the given messages so the background pass
- * reviews them again. Only stamps under the target rows — never touches
- * categories or summaries (a fresh AI verdict overwrites those when it lands).
- */
-export function resetCategorization(entries: { accountId: string; uid: number }[]): number {
-  if (entries.length === 0) return 0
-  const db = getDb()
-  const stmt = db.prepare(
-    `UPDATE messages SET categorized_at = NULL WHERE account_id = ? AND uid = ?`
-  )
-  let changed = 0
-  db.transaction(() => {
-    for (const e of entries) changed += stmt.run(e.accountId, e.uid).changes
-  })()
-  return changed
-}
-
-/**
  * Refs for the bulk "analyze again" action: every cached, not-completed
  * message matching the list view's current bucket. Capped so a huge inbox
  * doesn't queue thousands of model calls from one click.
@@ -648,26 +639,29 @@ export function updateFlags(
   accountId: string,
   uidValidity: number,
   updates: { uid: number; flags: string[] }[]
-): void {
-  if (updates.length === 0) return
+): number {
+  if (updates.length === 0) return 0
   const db = getDb()
   const stmt = db.prepare(
-    `UPDATE messages SET flags_json = ?, seen = ?, flagged = ?
-     WHERE account_id = ? AND uid_validity = ? AND uid = ?`
+    `UPDATE messages SET flags_json = @flags, seen = @seen, flagged = @flagged
+     WHERE account_id = @accountId AND uid_validity = @uidValidity AND uid = @uid
+       AND (flags_json IS NOT @flags OR seen IS NOT @seen OR flagged IS NOT @flagged)`
   )
   const tx = db.transaction((items: { uid: number; flags: string[] }[]) => {
+    let changed = 0
     for (const { uid, flags } of items) {
-      stmt.run(
-        JSON.stringify(flags),
-        flags.includes('\\Seen') ? 1 : 0,
-        flags.includes('\\Flagged') ? 1 : 0,
+      changed += stmt.run({
+        flags: JSON.stringify(flags),
+        seen: flags.includes('\\Seen') ? 1 : 0,
+        flagged: flags.includes('\\Flagged') ? 1 : 0,
         accountId,
         uidValidity,
         uid
-      )
+      }).changes
     }
+    return changed
   })
-  tx(updates)
+  return tx(updates)
 }
 
 /**

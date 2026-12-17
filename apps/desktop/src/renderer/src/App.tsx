@@ -10,12 +10,15 @@ import {
   useNavigate,
   useParams
 } from 'react-router-dom'
+import { toast } from 'sonner'
 
 import { ComposeDialog } from '@/components/compose-dialog'
 import { MainLayout } from '@/components/main-layout'
+import { PermissionProvider } from '@/components/permission-center'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { LanguageProvider, useI18n } from '@/lib/i18n'
+import { MailSyncProvider } from '@/lib/mail-sync'
 import { ThemeProvider } from '@/lib/theme'
 import { InboxPage } from '@/pages/inbox'
 import { SettingsAboutPage } from '@/pages/settings/about'
@@ -25,6 +28,7 @@ import { SettingsAppearancePage } from '@/pages/settings/appearance'
 import { SettingsCategoriesPage } from '@/pages/settings/categories'
 import { SettingsContactsPage } from '@/pages/settings/contacts'
 import { SettingsLayout } from '@/pages/settings/layout'
+import { SettingsPermissionsPage } from '@/pages/settings/permissions'
 import { SettingsSmartBoardsPage } from '@/pages/settings/smart-boards'
 import { SettingsSyncPage } from '@/pages/settings/sync'
 import { SmartBoardPage } from '@/pages/smart-board'
@@ -136,7 +140,34 @@ function MailPage({ accountScoped = false }: { accountScoped?: boolean }): React
 
 function AppShell(): React.JSX.Element {
   const [newMailOpen, setNewMailOpen] = useState(false)
-  const { t } = useI18n()
+  const { t, errorMessage } = useI18n()
+  useEffect(
+    () =>
+      window.api.messages.onMoveFailed((failure) => {
+        toast.error(t('inbox.toastMoveFailed'), {
+          id: `mail-move-${failure.mode}-${failure.id}`,
+          description: t('inbox.toastMessageCount', { count: failure.entries.length }),
+          action:
+            failure.retryable.length > 0
+              ? {
+                  label: t('common.retry'),
+                  onClick: () => {
+                    const messages = failure.retryable.map(({ accountId, uid }) => ({
+                      accountId,
+                      uid
+                    }))
+                    const retry =
+                      failure.mode === 'archive'
+                        ? window.api.messages.archive(messages)
+                        : window.api.messages.unarchive(messages)
+                    retry.catch((error) => toast.error(errorMessage(error)))
+                  }
+                }
+              : undefined
+        })
+      }),
+    [errorMessage, t]
+  )
   return (
     <HashRouter>
       <GlobalShortcuts onNewMail={() => setNewMailOpen(true)} />
@@ -150,6 +181,7 @@ function AppShell(): React.JSX.Element {
           <Route path="categories" element={<SettingsCategoriesPage />} />
           <Route path="smart-boards" element={<SettingsSmartBoardsPage />} />
           <Route path="sync" element={<SettingsSyncPage />} />
+          <Route path="permissions" element={<SettingsPermissionsPage />} />
           <Route path="appearance" element={<SettingsAppearancePage />} />
           <Route path="about" element={<SettingsAboutPage />} />
         </Route>
@@ -188,7 +220,11 @@ function App(): React.JSX.Element {
   return (
     <ThemeProvider>
       <LanguageProvider>
-        <AppShell />
+        <MailSyncProvider>
+          <PermissionProvider>
+            <AppShell />
+          </PermissionProvider>
+        </MailSyncProvider>
       </LanguageProvider>
     </ThemeProvider>
   )

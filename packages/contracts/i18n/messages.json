@@ -177,13 +177,141 @@
     "en": "Sync now",
     "zh-CN": "立即同步"
   },
+  "mailSync.receiving": {
+    "en": "Fetching…",
+    "zh-CN": "正在收取…"
+  },
+  "mailSync.first": {
+    "en": "Fetching mail for the first time…",
+    "zh-CN": "正在首次收取…"
+  },
+  "mailSync.received": {
+    "en": { "one": "Received {count}", "other": "Received {count}" },
+    "zh-CN": { "one": "收到 {count} 封", "other": "收到 {count} 封" }
+  },
+  "mailSync.checked": {
+    "en": { "one": "{count} account checked", "other": "{count} accounts checked" },
+    "zh-CN": { "one": "{count} 个邮箱已检查", "other": "{count} 个邮箱已检查" }
+  },
+  "mailSync.issues": {
+    "en": { "one": "{count} account needs attention", "other": "{count} accounts need attention" },
+    "zh-CN": { "one": "{count} 个邮箱异常", "other": "{count} 个邮箱异常" }
+  },
+  "mailSync.issuesShort": {
+    "en": { "one": "{count} issue", "other": "{count} issues" },
+    "zh-CN": { "one": "{count} 个异常", "other": "{count} 个异常" }
+  },
+  "mailSync.offlineShort": {
+    "en": "Offline",
+    "zh-CN": "离线"
+  },
+  "mailSync.allFailed": {
+    "en": { "one": "Couldn't fetch {count} account", "other": "Couldn't fetch {count} accounts" },
+    "zh-CN": { "one": "{count} 个邮箱收取失败", "other": "{count} 个邮箱收取失败" }
+  },
+  "mailSync.zero": {
+    "en": "Checked · No new mail",
+    "zh-CN": "已检查 · 0 封新邮件"
+  },
+  "mailSync.upToDate": {
+    "en": "Up to date",
+    "zh-CN": "已是最新"
+  },
+  "mailSync.details": {
+    "en": "Fetch details",
+    "zh-CN": "收件详情"
+  },
+  "mailSync.lastSuccessful": {
+    "en": "Last successful fetch {time}",
+    "zh-CN": "上次成功 {time}"
+  },
+  "mailSync.pending": {
+    "en": "Awaiting first fetch",
+    "zh-CN": "等待首次收取"
+  },
+  "mailSync.notChecked": {
+    "en": "Not checked this round",
+    "zh-CN": "本轮未检查"
+  },
+  "mailSync.retrying": {
+    "en": "Retrying…",
+    "zh-CN": "正在重试…"
+  },
+  "mailSync.retryAccount": {
+    "en": "Retry {account}",
+    "zh-CN": "重试 {account}"
+  },
+  "mailSync.retryFailed": {
+    "en": "Retry affected accounts",
+    "zh-CN": "批量重试"
+  },
+  "mailSync.checkAccount": {
+    "en": "Check account",
+    "zh-CN": "检查账户"
+  },
+  "mailSync.checkAccountAria": {
+    "en": "Check account {account}",
+    "zh-CN": "检查账户 {account}"
+  },
+  "mailSync.offline": {
+    "en": "Network disconnected",
+    "zh-CN": "网络已断开"
+  },
+  "mailSync.timeout": {
+    "en": "Connection timed out",
+    "zh-CN": "连接超时"
+  },
+  "mailSync.connection": {
+    "en": "Could not connect to the mail server",
+    "zh-CN": "无法连接邮件服务器"
+  },
+  "mailSync.credentials": {
+    "en": "Account authentication failed",
+    "zh-CN": "账户验证失败"
+  },
+  "mailSync.server": {
+    "en": "Check the server address and security settings",
+    "zh-CN": "请检查服务器地址和安全设置"
+  },
+  "mailSync.unknown": {
+    "en": "Couldn't finish fetching mail",
+    "zh-CN": "暂时无法完成收取"
+  },
+  "mailSync.unavailable": {
+    "en": "This folder is unavailable on the server",
+    "zh-CN": "服务器未提供此文件夹"
+  },
+  "inbox.newMailAbove": {
+    "en": { "one": "{count} new message", "other": "{count} new messages" },
+    "zh-CN": { "one": "{count} 封新邮件", "other": "{count} 封新邮件" }
+  },
+  "inbox.readingCache": {
+    "en": "Reading cached mail…",
+    "zh-CN": "正在读取本地邮件…"
+  },
+  "inbox.listLoadFailed": {
+    "en": "Couldn't load the mail list.",
+    "zh-CN": "暂时无法读取邮件列表。"
+  },
   "inbox.readerLoadFailed": {
     "en": "Couldn't load this message.",
     "zh-CN": "暂时无法读取这封邮件。"
   },
+  "inbox.readerFailureUnknown": {
+    "en": "The mail service did not provide an error reason.",
+    "zh-CN": "邮件服务没有返回具体原因。"
+  },
+  "inbox.readerFrameFailed": {
+    "en": "The message body could not be rendered safely.",
+    "zh-CN": "无法安全渲染这封邮件的正文。"
+  },
   "inbox.messageUnavailable": {
     "en": "This message is unavailable.",
     "zh-CN": "这封邮件已不可用。"
+  },
+  "inbox.readerMissingReason": {
+    "en": "It may have been moved, deleted, or changed on the mail server.",
+    "zh-CN": "它可能已被移动、删除，或已在邮件服务器上发生变化。"
   },
   "inbox.readerLoading": {
     "en": "Loading message body…",
@@ -352,8 +480,24 @@
     "zh-CN": "正在分析…"
   },
   "inbox.analyzeQueued": {
-    "en": "Re-analyzing {count} messages…",
+    "en": "Queued {count} messages for analysis",
     "zh-CN": "已排队重新分析 {count} 封邮件…"
+  },
+  "inbox.analyzeProgress": {
+    "en": "Analyzing · {done}/{total} processed",
+    "zh-CN": "正在分析 · 已处理 {done}/{total} 封"
+  },
+  "inbox.analyzeComplete": {
+    "en": "Analysis complete · {count} processed",
+    "zh-CN": "分析完成 · 已处理 {count} 封"
+  },
+  "inbox.analyzePartial": {
+    "en": "Analysis finished · {succeeded} succeeded, {failed} failed",
+    "zh-CN": "分析结束 · {succeeded} 封成功，{failed} 封失败"
+  },
+  "inbox.analyzeCancelled": {
+    "en": "Analysis stopped",
+    "zh-CN": "分析已停止"
   },
   "inbox.markImportant": {
     "en": "Mark important",
@@ -640,6 +784,34 @@
   "compose.sending": {
     "en": "Sending…",
     "zh-CN": "正在发送…"
+  },
+  "compose.sent": {
+    "en": "Message sent",
+    "zh-CN": "邮件已发送"
+  },
+  "compose.sendUnconfirmed": {
+    "en": "The server did not confirm delivery. Check Sent before sending again.",
+    "zh-CN": "服务器未确认发送结果。请先查看已发送邮件，再决定是否重发。"
+  },
+  "compose.copyAiSuggestion": {
+    "en": "Copy suggestion",
+    "zh-CN": "复制建议"
+  },
+  "compose.aiSuggestionCopied": {
+    "en": "Suggestion copied",
+    "zh-CN": "已复制建议"
+  },
+  "compose.aiSuggestionReady": {
+    "en": "Suggestion ready. Your draft has changed.",
+    "zh-CN": "建议已生成。你正在编辑的内容已有改动。"
+  },
+  "addressInput.searching": {
+    "en": "Looking up contacts…",
+    "zh-CN": "正在查找联系人…"
+  },
+  "addressInput.unavailable": {
+    "en": "Contact suggestions are unavailable.",
+    "zh-CN": "暂时无法载入联系人建议。"
   },
   "compose.pickAccount": {
     "en": "Pick an account to send from.",
@@ -952,6 +1124,30 @@
   "accounts.testing": {
     "en": "Testing connection…",
     "zh-CN": "正在测试连接…"
+  },
+  "accounts.testingIncoming": {
+    "en": "Checking incoming mail server…",
+    "zh-CN": "正在验证收件服务器…"
+  },
+  "accounts.testingOutgoing": {
+    "en": "Checking outgoing mail server…",
+    "zh-CN": "正在验证发件服务器…"
+  },
+  "accounts.saving": {
+    "en": "Saving account…",
+    "zh-CN": "正在保存账户…"
+  },
+  "accounts.updateCredentials": {
+    "en": "Update app password",
+    "zh-CN": "更新应用专用密码"
+  },
+  "accounts.checkCredentialsHint": {
+    "en": "Enter the app password or authorization code issued for this mailbox.",
+    "zh-CN": "请输入此邮箱的应用专用密码或授权码。"
+  },
+  "accounts.credentialsSaved": {
+    "en": "Account verified. Fetching mail now.",
+    "zh-CN": "账户验证成功，正在收取邮件。"
   },
   "accounts.testNote": {
     "en": "Both the incoming and outgoing servers are tested before the account is saved.",
@@ -1618,6 +1814,26 @@
   "deviceSync.syncNow": {
     "en": "Sync now",
     "zh-CN": "立即同步"
+  },
+  "deviceSync.syncing": {
+    "en": "Syncing devices…",
+    "zh-CN": "正在同步设备…"
+  },
+  "contactsSettings.awaitingPermission": {
+    "en": "Waiting for system permission…",
+    "zh-CN": "正在等待系统授权…"
+  },
+  "contactsSettings.importing": {
+    "en": "Importing contacts…",
+    "zh-CN": "正在导入联系人…"
+  },
+  "about.choosingLogLocation": {
+    "en": "Choose where to save…",
+    "zh-CN": "请选择保存位置…"
+  },
+  "about.writingLogs": {
+    "en": "Writing the log file…",
+    "zh-CN": "正在写入日志…"
   },
   "deviceSync.manage": {
     "en": "Manage",
@@ -2914,5 +3130,381 @@
   "errors.boards.notAvailable": {
     "en": "This board is unavailable.",
     "zh-CN": "此板块暂不可用。"
+  },
+  "common.continue": {
+    "en": "Continue",
+    "zh-CN": "继续"
+  },
+  "settings.navPermissions": {
+    "en": "Permissions & Privacy",
+    "zh-CN": "权限与隐私"
+  },
+  "mailSync.permission": {
+    "en": "Permission required",
+    "zh-CN": "需要授权"
+  },
+  "errors.permission.cancelled": {
+    "en": "Permission is required to continue.",
+    "zh-CN": "需要授权才能继续。"
+  },
+  "permissions.chooseFolder": {
+    "en": "Choose folder",
+    "zh-CN": "选择文件夹"
+  },
+  "permissions.chooseLocation": {
+    "en": "Choose location",
+    "zh-CN": "选择位置"
+  },
+  "permissions.continuing": {
+    "en": "Continuing…",
+    "zh-CN": "正在继续…"
+  },
+  "permissions.notNow": {
+    "en": "Not now",
+    "zh-CN": "暂不"
+  },
+  "permissions.noticeAria": {
+    "en": "Permission needed",
+    "zh-CN": "需要授权"
+  },
+  "permissions.purposeLabel": {
+    "en": "Purpose",
+    "zh-CN": "用途"
+  },
+  "permissions.denialLabel": {
+    "en": "Without access",
+    "zh-CN": "不授权时"
+  },
+  "permissions.copy.mail.title": {
+    "en": "Fetch mail",
+    "zh-CN": "收取邮件"
+  },
+  "permissions.copy.mail.purpose": {
+    "en": "Read the saved mailbox sign-in information to connect and check for new mail.",
+    "zh-CN": "读取系统保存的邮箱登录信息，连接邮箱并检查新邮件。"
+  },
+  "permissions.copy.mail.denial": {
+    "en": "OpenMail cannot fetch or send mail automatically. Downloaded messages remain readable.",
+    "zh-CN": "无法自动收取或发送邮件，已下载的邮件仍可查看。"
+  },
+  "permissions.copy.mailConnection.title": {
+    "en": "Connect work mailbox",
+    "zh-CN": "连接公司邮箱"
+  },
+  "permissions.copy.mailConnection.purpose": {
+    "en": "Connect to the work mail server to check that your mailbox can send and receive mail.",
+    "zh-CN": "访问公司邮件服务器，验证能否正常收发邮件。"
+  },
+  "permissions.copy.mailConnection.denial": {
+    "en": "This mailbox cannot connect. Other mailboxes continue to work.",
+    "zh-CN": "该邮箱无法连接，其他邮箱仍可正常收取。"
+  },
+  "permissions.copy.mailNetwork.title": {
+    "en": "Fetch mail",
+    "zh-CN": "收取邮件"
+  },
+  "permissions.copy.mailNetwork.purpose": {
+    "en": "Connect to the work mail server to check for and fetch new mail.",
+    "zh-CN": "访问公司邮件服务器，检查并收取新邮件。"
+  },
+  "permissions.copy.mailNetwork.denial": {
+    "en": "This mailbox cannot connect. Other mailboxes continue to work.",
+    "zh-CN": "该邮箱无法连接，其他邮箱仍可正常收取。"
+  },
+  "permissions.copy.mailAccount.title": {
+    "en": "Save mailbox account",
+    "zh-CN": "保存邮箱账号"
+  },
+  "permissions.copy.mailAccount.purpose": {
+    "en": "Securely save the mailbox sign-in information on this Mac for future fetching and sending.",
+    "zh-CN": "使用系统安全存储保存邮箱登录信息，供后续收件和发信使用。"
+  },
+  "permissions.copy.mailAccount.denial": {
+    "en": "This mailbox account cannot be saved or updated. Existing accounts are unchanged.",
+    "zh-CN": "无法保存或更新这个邮箱账号，已有账号不受影响。"
+  },
+  "permissions.copy.mailSend.title": {
+    "en": "Send email",
+    "zh-CN": "发送邮件"
+  },
+  "permissions.copy.mailSend.purpose": {
+    "en": "Read the saved sign-in information, connect to the outgoing server, and send this draft.",
+    "zh-CN": "读取邮箱登录信息并连接发信服务器，发送当前草稿。"
+  },
+  "permissions.copy.mailSend.denial": {
+    "en": "The email will not be sent, and your draft will be kept.",
+    "zh-CN": "邮件不会发送，草稿仍保留。"
+  },
+  "permissions.copy.mailUpdate.title": {
+    "en": "Update message",
+    "zh-CN": "更新邮件"
+  },
+  "permissions.copy.mailUpdate.purpose": {
+    "en": "Read the saved sign-in information, connect to the server, and sync this message change.",
+    "zh-CN": "读取邮箱登录信息并连接服务器，同步这次邮件更改。"
+  },
+  "permissions.copy.mailUpdate.denial": {
+    "en": "This change cannot be synced to the server. Existing mail is unchanged.",
+    "zh-CN": "这次更改无法同步到邮箱，已有邮件不受影响。"
+  },
+  "permissions.copy.aiSave.title": {
+    "en": "Save AI settings",
+    "zh-CN": "保存 AI 设置"
+  },
+  "permissions.copy.aiSave.purpose": {
+    "en": "Securely save the API key on this Mac so AI features can connect to the model service.",
+    "zh-CN": "使用系统安全存储保存 API 密钥，供 AI 功能连接模型服务。"
+  },
+  "permissions.copy.aiSave.denial": {
+    "en": "The API key cannot be saved or used. Existing categories, flags, and summaries are unchanged.",
+    "zh-CN": "无法保存或使用 API 密钥，已有分类、标记和摘要不受影响。"
+  },
+  "permissions.copy.aiTest.title": {
+    "en": "Test AI connection",
+    "zh-CN": "测试 AI 连接"
+  },
+  "permissions.copy.aiTest.purpose": {
+    "en": "Read the saved API key to connect to and verify the configured model service.",
+    "zh-CN": "读取已保存的 API 密钥，连接并验证你配置的模型服务。"
+  },
+  "permissions.copy.aiTest.denial": {
+    "en": "OpenMail cannot test the connection or load models. Existing settings and content are unchanged.",
+    "zh-CN": "无法测试连接或加载模型，已有设置和内容不受影响。"
+  },
+  "permissions.copy.aiTestNetwork.title": {
+    "en": "Connect AI service",
+    "zh-CN": "连接 AI 服务"
+  },
+  "permissions.copy.aiTestNetwork.purpose": {
+    "en": "Connect to your configured AI service address to test it and load models.",
+    "zh-CN": "访问你配置的 AI 服务地址，测试连接并加载模型。"
+  },
+  "permissions.copy.aiTestNetwork.denial": {
+    "en": "OpenMail cannot connect to the AI service. Existing settings and content are unchanged.",
+    "zh-CN": "无法连接 AI 服务，已有设置和内容不受影响。"
+  },
+  "permissions.copy.aiUse.title": {
+    "en": "Use AI features",
+    "zh-CN": "使用 AI 功能"
+  },
+  "permissions.copy.aiUse.purpose": {
+    "en": "Read the saved API key and connect to the model service to process this request.",
+    "zh-CN": "读取已保存的 API 密钥并连接模型服务，处理当前内容。"
+  },
+  "permissions.copy.aiUse.denial": {
+    "en": "This AI action cannot continue. Existing categories, flags, and summaries are unchanged.",
+    "zh-CN": "当前 AI 操作无法继续，已有分类、标记和摘要不受影响。"
+  },
+  "permissions.copy.aiUseNetwork.title": {
+    "en": "Use AI features",
+    "zh-CN": "使用 AI 功能"
+  },
+  "permissions.copy.aiUseNetwork.purpose": {
+    "en": "Connect to your configured AI service address to process this request.",
+    "zh-CN": "访问你配置的 AI 服务地址，处理当前内容。"
+  },
+  "permissions.copy.aiUseNetwork.denial": {
+    "en": "This AI action cannot continue. Existing categories, flags, and summaries are unchanged.",
+    "zh-CN": "当前 AI 操作无法继续，已有分类、标记和摘要不受影响。"
+  },
+  "permissions.copy.deviceSyncTest.title": {
+    "en": "Test device sync",
+    "zh-CN": "测试设备同步"
+  },
+  "permissions.copy.deviceSyncTest.purpose": {
+    "en": "Read the saved sync password to verify the connection and backup location.",
+    "zh-CN": "读取系统保存的同步密码，验证连接和备份位置。"
+  },
+  "permissions.copy.deviceSyncTest.denial": {
+    "en": "Device sync cannot be tested. Saved settings and local mail are unchanged.",
+    "zh-CN": "无法测试设备同步，已保存的配置和本机邮件不受影响。"
+  },
+  "permissions.copy.deviceSyncSave.title": {
+    "en": "Enable device sync",
+    "zh-CN": "启用设备同步"
+  },
+  "permissions.copy.deviceSyncSave.purpose": {
+    "en": "Securely save the sync password on this Mac and start syncing mail organization.",
+    "zh-CN": "使用系统安全存储保存同步密码，并开始同步邮件整理状态。"
+  },
+  "permissions.copy.deviceSyncSave.denial": {
+    "en": "Device sync cannot be saved or enabled. Local organization is unchanged.",
+    "zh-CN": "无法保存或启用设备同步，本机邮件整理不受影响。"
+  },
+  "permissions.copy.deviceSyncSync.title": {
+    "en": "Sync mail organization",
+    "zh-CN": "同步邮件整理状态"
+  },
+  "permissions.copy.deviceSyncSync.purpose": {
+    "en": "Read the saved sync password to encrypt or decrypt sync data on this Mac.",
+    "zh-CN": "读取系统保存的同步密码，在本机加密或解密同步数据。"
+  },
+  "permissions.copy.deviceSyncSync.denial": {
+    "en": "Organization cannot be synced. Local categories and flags are unchanged.",
+    "zh-CN": "无法同步整理状态，本机分类和标记不受影响。"
+  },
+  "permissions.copy.deviceSyncFolder.title": {
+    "en": "Choose sync folder",
+    "zh-CN": "选择同步文件夹"
+  },
+  "permissions.copy.deviceSyncFolder.purpose": {
+    "en": "Read and write the folder you choose to sync organization across your devices.",
+    "zh-CN": "读写你选择的文件夹，在其他设备间同步整理状态。"
+  },
+  "permissions.copy.deviceSyncFolder.denial": {
+    "en": "Folder sync cannot be enabled. Local mail and organization are unchanged.",
+    "zh-CN": "无法启用文件夹同步，本机收件和整理不受影响。"
+  },
+  "permissions.copy.deviceSyncFolderTest.title": {
+    "en": "Test device sync",
+    "zh-CN": "测试设备同步"
+  },
+  "permissions.copy.deviceSyncFolderTest.purpose": {
+    "en": "Read and write the sync folder you chose to verify the backup location.",
+    "zh-CN": "读写你选择的同步文件夹，验证备份位置是否可用。"
+  },
+  "permissions.copy.deviceSyncFolderTest.denial": {
+    "en": "OpenMail cannot verify or use this folder. Saved settings and local mail are unchanged.",
+    "zh-CN": "无法验证或使用这个文件夹，已保存的配置和本机邮件不受影响。"
+  },
+  "permissions.copy.deviceSyncFolderSync.title": {
+    "en": "Sync mail organization",
+    "zh-CN": "同步邮件整理状态"
+  },
+  "permissions.copy.deviceSyncFolderSync.purpose": {
+    "en": "Read and write the sync folder you chose to sync organization across devices.",
+    "zh-CN": "读写你选择的同步文件夹，在本机和其他设备间同步整理状态。"
+  },
+  "permissions.copy.deviceSyncFolderSync.denial": {
+    "en": "Organization cannot be synced. Local categories and flags are unchanged.",
+    "zh-CN": "无法同步整理状态，本机分类和标记不受影响。"
+  },
+  "permissions.copy.deviceSyncNetwork.title": {
+    "en": "Connect sync service",
+    "zh-CN": "连接同步服务"
+  },
+  "permissions.copy.deviceSyncNetwork.purpose": {
+    "en": "Connect to your configured sync address to upload or retrieve encrypted organization data.",
+    "zh-CN": "访问你配置的同步地址，上传或获取加密的整理状态。"
+  },
+  "permissions.copy.deviceSyncNetwork.denial": {
+    "en": "OpenMail cannot connect to the sync service. Local categories and flags are unchanged.",
+    "zh-CN": "无法连接同步服务，本机分类和标记不受影响。"
+  },
+  "permissions.copy.contacts.title": {
+    "en": "Import Mac contacts",
+    "zh-CN": "导入 Mac 通讯录"
+  },
+  "permissions.copy.contacts.purpose": {
+    "en": "Read names and email addresses from Contacts to complete recipients while composing.",
+    "zh-CN": "读取通讯录中的姓名和邮箱，用于写邮件时自动补全收件人。"
+  },
+  "permissions.copy.contacts.denial": {
+    "en": "Contacts autocomplete is unavailable. You can still type recipients or use mail history.",
+    "zh-CN": "无法使用通讯录补全，仍可手动输入或使用邮件历史。"
+  },
+  "permissions.copy.logs.title": {
+    "en": "Export diagnostic logs",
+    "zh-CN": "导出诊断日志"
+  },
+  "permissions.copy.logs.purpose": {
+    "en": "Write application logs to the file you choose.",
+    "zh-CN": "将运行记录写入你选择的文件。"
+  },
+  "permissions.copy.logs.denial": {
+    "en": "Logs cannot be exported without a save location. Other features are unchanged.",
+    "zh-CN": "不选择保存位置就无法导出，其他功能不受影响。"
+  },
+  "permissionsPage.title": {
+    "en": "Permissions & Privacy",
+    "zh-CN": "权限与隐私"
+  },
+  "permissionsPage.description": {
+    "en": "OpenMail explains what a protected capability is for before macOS asks for access.",
+    "zh-CN": "在系统请求访问前，OpenMail 会先说明这项权限用于什么。"
+  },
+  "permissionsPage.mailTitle": {
+    "en": "Mail, accounts & AI",
+    "zh-CN": "收件、账号与 AI"
+  },
+  "permissionsPage.mailDescription": {
+    "en": "Used to unlock saved mailbox sign-in information, API keys, and sync passwords.",
+    "zh-CN": "用于读取已保存的邮箱登录信息、API 密钥和同步密码。"
+  },
+  "permissionsPage.contactsTitle": {
+    "en": "Mac Contacts",
+    "zh-CN": "Mac 通讯录"
+  },
+  "permissionsPage.contactsDescription": {
+    "en": "Used to complete recipient names and email addresses while composing.",
+    "zh-CN": "用于在写邮件时补全收件人的姓名和邮箱。"
+  },
+  "permissionsPage.networkTitle": {
+    "en": "Work mail, sync & AI servers",
+    "zh-CN": "公司邮箱、同步与 AI 服务"
+  },
+  "permissionsPage.networkDescription": {
+    "en": "Shown before connecting to mail, sync, or AI servers on your company network.",
+    "zh-CN": "连接公司网络中的邮件、同步或 AI 服务器前，会先说明用途。"
+  },
+  "permissionsPage.filesTitle": {
+    "en": "Folders & logs",
+    "zh-CN": "文件夹与日志"
+  },
+  "permissionsPage.filesDescription": {
+    "en": "OpenMail explains the purpose before each system picker opens.",
+    "zh-CN": "每次打开系统选择器前，都会先说明用途。"
+  },
+  "permissionsPage.retryMail": {
+    "en": "Fetch mail",
+    "zh-CN": "继续收件"
+  },
+  "permissionsPage.openSettings": {
+    "en": "Open System Settings",
+    "zh-CN": "打开系统设置"
+  },
+  "permissionsPage.refresh": {
+    "en": "Check again",
+    "zh-CN": "重新检查"
+  },
+  "permissionsPage.noAccounts": {
+    "en": "Available after adding a mailbox",
+    "zh-CN": "添加邮箱后可用"
+  },
+  "permissionsPage.status.needs": {
+    "en": "Confirm when used",
+    "zh-CN": "使用时确认"
+  },
+  "permissionsPage.status.allowed": {
+    "en": "Allowed this session",
+    "zh-CN": "本次已允许"
+  },
+  "permissionsPage.status.denied": {
+    "en": "Not allowed",
+    "zh-CN": "尚未允许"
+  },
+  "permissionsPage.status.prompting": {
+    "en": "Waiting for you",
+    "zh-CN": "等待确认"
+  },
+  "permissionsPage.status.unavailable": {
+    "en": "Not needed on this device",
+    "zh-CN": "当前设备无需确认"
+  },
+  "permissionsPage.status.confirmed": {
+    "en": "Allowed",
+    "zh-CN": "已允许"
+  },
+  "permissionsPage.status.notDetermined": {
+    "en": "Not requested yet",
+    "zh-CN": "尚未请求"
+  },
+  "permissionsPage.status.restricted": {
+    "en": "Restricted by the system",
+    "zh-CN": "受系统限制"
+  },
+  "permissionsPage.status.eachTime": {
+    "en": "Confirm before each action",
+    "zh-CN": "每次操作前确认"
   }
 }

@@ -2,6 +2,7 @@ import { app } from 'electron'
 import { i18nError } from '../shared/i18n'
 import type { MacContactsStatus } from '../shared/settings'
 import { getDb } from './db'
+import { askPermission, setPermissionStatus } from './permission-gate'
 
 type MacContact = {
   identifier: string
@@ -68,6 +69,21 @@ export function getAuthStatus(): MacContactsStatus {
 export async function requestAccess(): Promise<MacContactsStatus> {
   const n = getNative()
   if (!n) return 'unsupported'
+  const current = getAuthStatus()
+  if (current === 'authorized') {
+    setPermissionStatus('contacts', 'allowed')
+    return current
+  }
+  if (current === 'denied') {
+    setPermissionStatus('contacts', 'denied')
+    return current
+  }
+  if (current === 'restricted') {
+    setPermissionStatus('contacts', 'unavailable')
+    return current
+  }
+  if (current !== 'notDetermined') return current
+  if (!(await askPermission('contacts', 'contacts'))) return current
   try {
     console.log(`[mac-contacts] requestAccess start (${runtimeContext()})`)
     console.log(`[mac-contacts] requestAccess preflight status: ${n.getAuthStatus()}`)
@@ -76,7 +92,18 @@ export async function requestAccess(): Promise<MacContactsStatus> {
   } catch (err) {
     console.error('[mac-contacts] requestAccess threw:', err)
   }
-  return getAuthStatus()
+  const next = getAuthStatus()
+  setPermissionStatus(
+    'contacts',
+    next === 'authorized'
+      ? 'allowed'
+      : next === 'denied'
+        ? 'denied'
+        : next === 'restricted'
+          ? 'unavailable'
+          : 'needs'
+  )
+  return next
 }
 
 function deriveName(c: MacContact): string | null {

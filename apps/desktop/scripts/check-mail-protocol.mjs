@@ -50,11 +50,13 @@ new Function('module', 'exports', 'require', '__filename', '__dirname', result.o
 
 const production = module.exports
 const {
+  classifyMailSyncFailure,
   computeReconnectDelay,
   imapTransport,
   normalizeImapError,
   normalizeServer,
   normalizeSmtpError,
+  summarizeMailSync,
   smtpTransport,
   validateAndAddAccount
 } = production
@@ -135,22 +137,138 @@ assertEqual(
   'errors.smtp.unreachable'
 )
 assertEqual('reconnect delay grows exponentially', computeReconnectDelay(3), 20000)
+for (const [error, online, expected] of [
+  [{ authenticationFailed: true }, false, 'credentials'],
+  [{ code: 'MISSING_CREDENTIALS' }, true, 'credentials'],
+  [{ code: 'GREETING_TIMEOUT' }, true, 'timeout'],
+  [{ code: 'ETIMEOUT' }, true, 'timeout'],
+  [{ code: 'ECONNRESET' }, true, 'connection'],
+  [{ code: 'EConnectionClosed' }, true, 'connection'],
+  [{ code: 'PERMISSION_DENIED' }, true, 'permission'],
+  [{ code: 'ECONNRESET' }, false, 'offline'],
+  [{ code: 'ENOTFOUND' }, true, 'server'],
+  [{ tlsFailed: true }, true, 'server'],
+  [new Error('Unexpected IMAP response'), true, 'unknown']
+]) {
+  assertEqual(
+    `sync failure resolves to ${expected}`,
+    classifyMailSyncFailure(error, online),
+    expected
+  )
+}
+
+function mailboxStatus(accountId, overrides = {}) {
+  const status = {
+    phase: 'succeeded',
+    round: 2,
+    received: 0,
+    manual: true,
+    retrying: false,
+    lastSuccessfulAt: 1000,
+    finishedAt: 2000,
+    failure: null,
+    ...overrides
+  }
+  return {
+    accountId,
+    email: `${accountId}@example.com`,
+    label: null,
+    folders: {
+      inbox: status,
+      sent: { ...status, phase: 'succeeded', received: 9, failure: null },
+      drafts: status
+    }
+  }
+}
+
+const checked = [mailboxStatus('personal'), mailboxStatus('archive')]
+const partial = mailboxStatus('work', { phase: 'failed', failure: 'timeout' })
+const noNew = summarizeMailSync([...checked, partial], 'inbox')
+assertEqual(
+  'two empty successes still count as checked with a third mailbox failing',
+  {
+    checked: noNew.checked,
+    received: noNew.received,
+    issue: noNew.issue
+  },
+  { checked: 2, received: 0, issue: 'partial' }
+)
+const storedBeforeFailure = summarizeMailSync(
+  [
+    mailboxStatus('personal', { received: 3 }),
+    mailboxStatus('work', { phase: 'failed', failure: 'connection', received: 1 })
+  ],
+  'inbox'
+)
+assertEqual(
+  'mail written before a connection failure counts once in the total',
+  {
+    received: storedBeforeFailure.received,
+    issue: storedBeforeFailure.issue
+  },
+  { received: 4, issue: 'partial' }
+)
+assertEqual(
+  'an Inbox failure does not fail Sent',
+  summarizeMailSync([...checked, partial], 'sent', 'work').issue,
+  null
+)
+const offline = mailboxStatus('personal', { phase: 'failed', failure: 'offline' })
+assertEqual(
+  'a confirmed common offline cause has a shared status',
+  summarizeMailSync(
+    [offline, mailboxStatus('work', { phase: 'failed', failure: 'offline' })],
+    'inbox'
+  ).issue,
+  'offline'
+)
+assertEqual(
+  'accounts with different failures are not displayed as offline',
+  summarizeMailSync([offline, partial], 'inbox').issue,
+  'all'
+)
+const later = summarizeMailSync(
+  [
+    mailboxStatus('personal', { round: 1, received: 7 }),
+    mailboxStatus('work', { round: 3 }),
+    mailboxStatus('backup', { round: 1, phase: 'failed', failure: 'credentials' })
+  ],
+  'inbox'
+)
+assertEqual(
+  'an older failure stays visible without counting older deliveries',
+  {
+    received: later.received,
+    failed: later.failed.map(({ account }) => account.accountId)
+  },
+  { received: 0, failed: ['backup'] }
+)
 
 const callOrder = []
-const account = await validateAndAddAccount(draft, {
-  testImap: async () => {
-    callOrder.push('imap')
+const setupPhases = []
+const account = await validateAndAddAccount(
+  draft,
+  {
+    testImap: async () => {
+      callOrder.push('imap')
+    },
+    testSmtp: async () => {
+      callOrder.push('smtp')
+    },
+    save: async () => {
+      callOrder.push('save')
+      return { id: 'account-1' }
+    }
   },
-  testSmtp: async () => {
-    callOrder.push('smtp')
-  },
-  save: async () => {
-    callOrder.push('save')
-    return { id: 'account-1' }
-  }
-})
+  (phase) => setupPhases.push(phase)
+)
 assertEqual('account add saves only after both probes', callOrder, ['imap', 'smtp', 'save'])
 assertEqual('account add returns the saved account', account, { id: 'account-1' })
+assertEqual('account setup reports the three real phases', setupPhases, [
+  'incoming',
+  'outgoing',
+  'saving'
+])
 
 let savedAfterImapFailure = false
 try {
