@@ -9,6 +9,7 @@ import type {
   SettingsApi,
   SyncApi
 } from '../shared/settings'
+import type { SmartBoardsApi } from '../shared/smart-boards'
 
 declare global {
   interface Window {
@@ -17,6 +18,7 @@ declare global {
       settings: SettingsApi
       accounts: AccountsApi
       messages: MessagesApi
+      smartBoards: SmartBoardsApi
       sync: SyncApi
       ai: AiApi
       contacts: ContactsApi

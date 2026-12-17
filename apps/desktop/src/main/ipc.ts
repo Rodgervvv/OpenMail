@@ -73,6 +73,7 @@ import * as macContacts from './mac-contacts'
 import * as messages from './messages-store'
 import * as pendingArchive from './pending-archive'
 import * as store from './settings-store'
+import { registerSmartBoardIpc } from './smart-boards'
 import { sendDraft, testSmtpAuth } from './smtp-send'
 import {
   fetchAllNow,
@@ -162,6 +163,7 @@ async function buildLogBundle(): Promise<string> {
 }
 
 export function registerIpcHandlers(): void {
+  registerSmartBoardIpc()
   // System chrome: forward accent-color changes to every renderer.
   systemPreferences.on('accent-color-changed', (_event, color: string) => {
     const hex = typeof color === 'string' && color.startsWith('#') ? color.slice(0, 7) : null
@@ -492,10 +494,6 @@ export function registerIpcHandlers(): void {
     'messages:setCategory',
     (_event, accountId: string, uid: number, categoryId: string | null) => {
       messages.setCategory(accountId, uid, categoryId)
-      // A hand-picked category contradicts the AI's priority/needs-reply
-      // verdict, so clear them — the next AI pass (or the user) decides anew.
-      // The summary is untouched: it describes the email, not the bucket.
-      messages.setAiMeta(accountId, uid, { priority: null, needsReply: null })
       notifyChanged(accountId)
       // Propagate the manual re-tag to other devices.
       requestDeviceSyncSoon()

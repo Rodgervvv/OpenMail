@@ -269,6 +269,11 @@ export function getCounts(): MessageCounts {
   }
 }
 
+const MESSAGE_COLUMNS = `account_id, uid_validity, uid, message_id, subject, from_name, from_address,
+  to_json, cc_json, date_ms, flags_json, seen, flagged, is_verification, verification_code,
+  snippet, category_id, ai_summary, effective_ai_priority, ai_needs_reply, categorized_at,
+  archived_at_ms, completed_at_ms, in_reply_to, thread_key`
+
 export function listMessages(query: MessagesQuery): Message[] {
   if (query.folder === 'sent' || query.folder === 'drafts') {
     return listFolderMessages(query)
@@ -327,9 +332,28 @@ export function listMessages(query: MessagesQuery): Message[] {
   const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''
   const orderSql = query.completed ? 'completed_at_ms DESC, date_ms DESC' : 'date_ms DESC'
   const rows = db
-    .prepare(`SELECT * FROM messages_effective ${whereSql} ORDER BY ${orderSql} LIMIT ?`)
+    .prepare(
+      `SELECT ${MESSAGE_COLUMNS}
+       FROM messages_effective ${whereSql}
+       ORDER BY ${orderSql}, account_id, uid_validity, uid DESC LIMIT ?`
+    )
     .all(...params, limit) as MessageRow[]
   return rows.map(rowToMessage)
+}
+
+/** Scan the active Inbox without the ordinary list's display limit. */
+export function* activeBoardMessages(): Iterable<{ message: Message; text: string }> {
+  const rows = getDb()
+    .prepare(
+      `SELECT ${MESSAGE_COLUMNS}, substr(body_text, 1, 12000) AS board_text
+       FROM messages_effective
+       WHERE effective_archived = 0 AND effective_completed = 0
+       ORDER BY date_ms DESC, account_id, uid_validity, uid DESC`
+    )
+    .iterate() as Iterable<MessageRow & { board_text: string | null }>
+  for (const row of rows) {
+    yield { message: rowToMessage(row), text: row.board_text || row.snippet || '' }
+  }
 }
 
 /**
@@ -1261,6 +1285,7 @@ export function deleteAllForAccount(
   if (includeFolders) deleteFolderMessages(accountId)
   if (includeCompleted) {
     db.prepare(`DELETE FROM completed_messages WHERE account_id = ?`).run(accountId)
+    db.prepare(`DELETE FROM smart_board_completions WHERE account_id = ?`).run(accountId)
   }
   db.prepare(`DELETE FROM account_sync_state WHERE account_id = ?`).run(accountId)
 }

@@ -19,6 +19,10 @@
     "en": "Loading…",
     "zh-CN": "加载中…"
   },
+  "common.retry": {
+    "en": "Retry",
+    "zh-CN": "重试"
+  },
   "common.never": {
     "en": "never",
     "zh-CN": "从未"
@@ -172,6 +176,18 @@
   "inbox.syncNow": {
     "en": "Sync now",
     "zh-CN": "立即同步"
+  },
+  "inbox.readerLoadFailed": {
+    "en": "Couldn't load this message.",
+    "zh-CN": "暂时无法读取这封邮件。"
+  },
+  "inbox.messageUnavailable": {
+    "en": "This message is unavailable.",
+    "zh-CN": "这封邮件已不可用。"
+  },
+  "inbox.readerLoading": {
+    "en": "Loading message body…",
+    "zh-CN": "正在加载邮件正文…"
   },
   "inbox.messagesAria": {
     "en": "Messages",
@@ -2702,5 +2718,201 @@
   "inbox.codeCopied": {
     "en": "Verification code copied",
     "zh-CN": "验证码已复制"
+  },
+  "settings.navSmartBoards": {
+    "en": "Smart boards",
+    "zh-CN": "智能板块"
+  },
+  "boards.settingsHint": {
+    "en": "Enabled boards appear in the mailbox sidebar.",
+    "zh-CN": "启用的板块会显示在邮箱侧栏。"
+  },
+  "boards.pending": {
+    "en": "To do",
+    "zh-CN": "待处理"
+  },
+  "boards.importantDetail": {
+    "en": "See urgent mail first",
+    "zh-CN": "优先看紧急来信"
+  },
+  "boards.pendingDetail": {
+    "en": "Group replies and tasks by conversation",
+    "zh-CN": "按会话集中处理回复和待办"
+  },
+  "boards.verificationDetail": {
+    "en": "Find codes and their expiry",
+    "zh-CN": "集中查看平台、验证码和有效期"
+  },
+  "boards.enable": {
+    "en": "Enable {board}",
+    "zh-CN": "启用{board}板块"
+  },
+  "boards.description": {
+    "en": "Board description",
+    "zh-CN": "板块描述"
+  },
+  "boards.descriptionPlaceholder": {
+    "en": "Describe which emails to include and how to group or sort them.",
+    "zh-CN": "描述要收录的邮件，以及你希望如何分组或排序。"
+  },
+  "boards.importantExample": {
+    "en": "Show important work mail. Put account security alerts in a group named Account security and show other important mail below.",
+    "zh-CN": "收录重要工作邮件，把账号安全提醒分到「账号安全」，其他重要邮件放在下面。"
+  },
+  "boards.pendingExample": {
+    "en": "Show mail asking me to confirm a quote or delivery date. Group it under Client confirmations and put the nearest deadline first.",
+    "zh-CN": "只看需要我确认报价或交期的邮件，归到「客户确认」，按截止时间排序。"
+  },
+  "boards.verificationExample": {
+    "en": "Show my verification codes, grouped by platform, with expired codes below current ones.",
+    "zh-CN": "显示需要验证的邮件，按平台分组，已过期的验证码放在下方。"
+  },
+  "boards.useExample": {
+    "en": "Use example description",
+    "zh-CN": "填入示例描述"
+  },
+  "boards.generate": {
+    "en": "Generate and preview",
+    "zh-CN": "生成并预览"
+  },
+  "boards.generating": {
+    "en": "Generating board…",
+    "zh-CN": "正在生成板块…"
+  },
+  "boards.aiRequired": {
+    "en": "Enable AI and connect a model to generate board rules.",
+    "zh-CN": "开启 AI 并接入模型后即可生成板块规则。"
+  },
+  "boards.configureAi": {
+    "en": "AI settings",
+    "zh-CN": "前往 AI 设置"
+  },
+  "boards.generationScope": {
+    "en": "The model receives your description, account names and category names. The preview is built from the locally cached inbox.",
+    "zh-CN": "模型会接收你的描述、账号显示名和分类名；预览由本机收件箱缓存生成。"
+  },
+  "boards.previewTitle": {
+    "en": "{board} preview",
+    "zh-CN": "预览 · {board}"
+  },
+  "boards.previewCoverage": {
+    "en": "{scanned} inbox emails checked · {matches} items shown · {groups} groups",
+    "zh-CN": "覆盖 {scanned} 封收件 · {matches} 项符合 · {groups} 个分组"
+  },
+  "boards.previewEmpty": {
+    "en": "This description matches no mail in the local inbox.",
+    "zh-CN": "当前描述在本机收件箱中没有匹配邮件。"
+  },
+  "boards.edit": {
+    "en": "Back to editing",
+    "zh-CN": "返回编辑"
+  },
+  "boards.apply": {
+    "en": "Apply board",
+    "zh-CN": "应用板块"
+  },
+  "boards.applying": {
+    "en": "Applying…",
+    "zh-CN": "正在应用…"
+  },
+  "boards.readOnlyPreview": {
+    "en": "Read-only preview",
+    "zh-CN": "只读预览"
+  },
+  "boards.applied": {
+    "en": "Board applied",
+    "zh-CN": "板块已应用"
+  },
+  "boards.appliedHidden": {
+    "en": "Board saved. Enable it to show it in the mailbox sidebar.",
+    "zh-CN": "板块已保存，启用后会显示在邮箱侧栏。"
+  },
+  "boards.newCount": {
+    "en": "{count} new",
+    "zh-CN": "{count} 项新增"
+  },
+  "boards.openCount": {
+    "en": "{count} unfinished",
+    "zh-CN": "{count} 项未完成"
+  },
+  "boards.empty": {
+    "en": "Nothing to handle in this board.",
+    "zh-CN": "这个板块暂无待处理邮件。"
+  },
+  "boards.loadFailed": {
+    "en": "Could not load this board.",
+    "zh-CN": "加载板块失败。"
+  },
+  "boards.priority": {
+    "en": "Handle first",
+    "zh-CN": "优先处理"
+  },
+  "boards.otherImportant": {
+    "en": "Other important mail",
+    "zh-CN": "其他重要"
+  },
+  "boards.work": {
+    "en": "Work",
+    "zh-CN": "工作"
+  },
+  "boards.personal": {
+    "en": "Personal",
+    "zh-CN": "个人"
+  },
+  "boards.currentCodes": {
+    "en": "Current codes",
+    "zh-CN": "当前验证码"
+  },
+  "boards.expired": {
+    "en": "Expired",
+    "zh-CN": "已过期"
+  },
+  "boards.expiresAt": {
+    "en": "Expires {time}",
+    "zh-CN": "{time} 到期"
+  },
+  "boards.expiryUnknown": {
+    "en": "Expiry not specified",
+    "zh-CN": "未注明有效期"
+  },
+  "boards.deadline": {
+    "en": "Due {time}",
+    "zh-CN": "{time} 截止"
+  },
+  "boards.conversationCount": {
+    "en": "{count} emails in conversation",
+    "zh-CN": "会话中 {count} 封邮件"
+  },
+  "boards.completeItem": {
+    "en": "Complete in this board",
+    "zh-CN": "在此板块完成"
+  },
+  "boards.completed": {
+    "en": "Completed in {board}",
+    "zh-CN": "已在「{board}」完成"
+  },
+  "boards.more": {
+    "en": "Show more",
+    "zh-CN": "查看更多"
+  },
+  "boards.evidence": {
+    "en": "From the original email",
+    "zh-CN": "原文依据"
+  },
+  "boards.openOriginal": {
+    "en": "View original",
+    "zh-CN": "查看原文"
+  },
+  "errors.boards.generateFailed": {
+    "en": "The model could not generate a board. Try again with a more specific description.",
+    "zh-CN": "模型未能生成板块。请检查模型连接，或用更具体的描述重试。"
+  },
+  "errors.boards.previewStale": {
+    "en": "This preview has expired. Generate a new preview before applying.",
+    "zh-CN": "此预览已失效，请重新生成预览后再应用。"
+  },
+  "errors.boards.notAvailable": {
+    "en": "This board is unavailable.",
+    "zh-CN": "此板块暂不可用。"
   }
 }

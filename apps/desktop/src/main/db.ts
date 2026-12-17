@@ -206,6 +206,25 @@ CREATE TABLE IF NOT EXISTS pending_actions (
 
 CREATE INDEX IF NOT EXISTS idx_pending_actions_batch
   ON pending_actions(batch_id);
+
+CREATE TABLE IF NOT EXISTS smart_board_settings (
+  board       TEXT PRIMARY KEY,
+  enabled     INTEGER NOT NULL DEFAULT 1,
+  description TEXT,
+  rule_json   TEXT,
+  revision    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS smart_board_completions (
+  board      TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  message_key TEXT NOT NULL,
+  batch      TEXT NOT NULL,
+  PRIMARY KEY (board, account_id, message_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_smart_board_completions_batch
+  ON smart_board_completions(board, batch);
 `
 
 export function initDb(databasePath?: string): DatabaseType {

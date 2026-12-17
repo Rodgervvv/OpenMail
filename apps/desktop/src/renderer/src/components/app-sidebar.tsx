@@ -9,18 +9,16 @@ import {
   type MessageCounts,
   type UpdateState
 } from '@shared/settings'
+import { SMART_BOARD_IDS, SMART_BOARDS } from '@shared/smart-boards'
 import {
   DownloadIcon,
   FileTextIcon,
   FlagIcon,
-  FlameIcon,
   InboxIcon,
-  KeyRoundIcon,
   Loader2Icon,
   MailOpenIcon,
   PenSquareIcon,
   RefreshCwIcon,
-  ReplyIcon,
   SendIcon,
   SettingsIcon,
   TagIcon
@@ -44,8 +42,10 @@ import {
   SidebarMenuItem
 } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useSmartBoardQuery } from '@/hooks/use-smart-board-query'
 import { categoryIconComponent } from '@/lib/category-icon'
 import { useI18n } from '@/lib/i18n'
+import { SMART_BOARD_ICONS } from '@/lib/smart-board-display'
 import { cn } from '@/lib/utils'
 
 const EMPTY_COUNTS: MessageCounts = {
@@ -110,6 +110,8 @@ export function AppSidebar(): React.JSX.Element {
     CATEGORY_COUNT_MODE_DEFAULT
   )
   const [counts, setCounts] = useState<MessageCounts>(EMPTY_COUNTS)
+  const { value: boards } = useSmartBoardQuery(window.api.smartBoards.overview, 60_000)
+  const enabledBoards = SMART_BOARD_IDS.filter((board) => boards?.[board].enabled)
   const [dragIndex, setDragIndex] = useState<number | null>(null)
   const [overIndex, setOverIndex] = useState<number | null>(null)
   const [overPosition, setOverPosition] = useState<'above' | 'below'>('above')
@@ -258,51 +260,46 @@ export function AppSidebar(): React.JSX.Element {
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SidebarGroup className="pb-0">
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  className="no-drag"
-                  isActive={location.pathname === '/important'}
-                >
-                  <Link to="/important">
-                    <FlameIcon />
-                    <span>{t('inbox.important')}</span>
-                  </Link>
-                </SidebarMenuButton>
-                <CountBadge count={counts.importantUnread} />
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  className="no-drag"
-                  isActive={location.pathname === '/needs-reply'}
-                >
-                  <Link to="/needs-reply">
-                    <ReplyIcon />
-                    <span>{t('inbox.needsReply')}</span>
-                  </Link>
-                </SidebarMenuButton>
-                <CountBadge count={counts.needsReplyUnread} />
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  className="no-drag"
-                  isActive={location.pathname === '/verification'}
-                >
-                  <Link to="/verification">
-                    <KeyRoundIcon />
-                    <span>{t('inbox.verification')}</span>
-                  </Link>
-                </SidebarMenuButton>
-                <CountBadge count={counts.verificationUnread} />
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {boards && enabledBoards.length > 0 && (
+          <SidebarGroup className="pb-0">
+            <SidebarGroupLabel>{t('settings.navSmartBoards')}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {enabledBoards.map((board) => {
+                  const { path, title } = SMART_BOARDS[board]
+                  const Icon = SMART_BOARD_ICONS[board]
+                  const { total, newCount } = boards[board]
+                  const count = newCount || total
+                  return (
+                    <SidebarMenuItem key={board}>
+                      <SidebarMenuButton asChild className="no-drag" isActive={pathname === path}>
+                        <Link to={path}>
+                          <Icon />
+                          <span>{t(title)}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                      {count > 0 && (
+                        <SidebarMenuBadge
+                          className={cn(
+                            newCount
+                              ? 'bg-primary text-primary-foreground'
+                              : 'bg-muted text-muted-foreground'
+                          )}
+                          aria-label={t(newCount ? 'boards.newCount' : 'boards.openCount', {
+                            count
+                          })}
+                          data-new={newCount > 0}
+                        >
+                          {count}
+                        </SidebarMenuBadge>
+                      )}
+                    </SidebarMenuItem>
+                  )
+                })}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
 
         {categories.length > 0 && (
           <SidebarGroup>
