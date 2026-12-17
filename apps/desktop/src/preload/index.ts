@@ -57,6 +57,7 @@ import type {
   UpdateState,
   WindowStyle
 } from '../shared/settings'
+import type { SmartBoardsApi } from '../shared/smart-boards'
 
 const settings: SettingsApi = {
   setAiEnabled: (enabled: boolean) =>
@@ -246,7 +247,33 @@ const appApi: AppApi = {
   }
 }
 
-const api = { settings, accounts, messages, sync, ai, contacts, deviceSync, app: appApi }
+const smartBoards: SmartBoardsApi = {
+  settings: () => ipcRenderer.invoke('smartBoards:settings'),
+  overview: () => ipcRenderer.invoke('smartBoards:overview'),
+  setEnabled: (board, enabled) => ipcRenderer.invoke('smartBoards:setEnabled', board, enabled),
+  view: (board, acknowledge) => ipcRenderer.invoke('smartBoards:view', board, acknowledge),
+  generate: (board, description) => ipcRenderer.invoke('smartBoards:generate', board, description),
+  apply: (board, token) => ipcRenderer.invoke('smartBoards:apply', board, token),
+  complete: (board, refs) => ipcRenderer.invoke('smartBoards:complete', board, refs),
+  undo: (board, batch) => ipcRenderer.invoke('smartBoards:undo', board, batch),
+  onChanged: (handler) => {
+    const listener = (): void => handler()
+    ipcRenderer.on('smartBoards:changed', listener)
+    return () => ipcRenderer.removeListener('smartBoards:changed', listener)
+  }
+}
+
+const api = {
+  settings,
+  accounts,
+  messages,
+  sync,
+  ai,
+  contacts,
+  deviceSync,
+  smartBoards,
+  app: appApi
+}
 
 try {
   contextBridge.exposeInMainWorld('electron', electronAPI)

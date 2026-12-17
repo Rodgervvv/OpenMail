@@ -33,6 +33,7 @@ import {
   updateFlags,
   upsertMessages
 } from './messages-store'
+import { noteBoardArrivals } from './smart-board-arrivals'
 import { extractVerificationCode } from './verification'
 
 export type SyncResult = {
@@ -350,6 +351,9 @@ export async function syncAccount(
           }
         }
         upsertMessages(batch)
+        if (state.lastSyncMs !== null && state.uidValidity === uidValidity) {
+          noteBoardArrivals(account.id, batch)
+        }
         // Join any older rows already in this thread onto its true root.
         for (const m of batch) {
           if (m.threadKey && m.inReplyTo) {

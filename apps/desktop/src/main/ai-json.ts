@@ -21,6 +21,7 @@ export async function generateJsonObject<T>(input: {
   prompt: string
   responseShape: string
   maxOutputTokens: number
+  abortSignal?: AbortSignal
 }): Promise<{
   object: T
   usage: { inputTokens?: number; outputTokens?: number }
@@ -35,7 +36,8 @@ ${input.responseShape}`,
     prompt: `${input.prompt}
 
 Respond with the JSON object only.`,
-    maxOutputTokens: input.maxOutputTokens
+    maxOutputTokens: input.maxOutputTokens,
+    abortSignal: input.abortSignal
   })
   const { objects, parseError } = extractJsonObjects(generated.text)
   if (objects.length === 0) {

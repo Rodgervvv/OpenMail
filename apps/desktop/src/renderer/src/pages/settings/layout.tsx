@@ -2,6 +2,7 @@ import type { MessageKey } from '@shared/i18n'
 import {
   ArrowLeftIcon,
   InfoIcon,
+  LayoutListIcon,
   MailIcon,
   PaletteIcon,
   RefreshCwIcon,
@@ -14,7 +15,7 @@ import { Button } from '@/components/ui/button'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
-const WIDE_ROUTES = new Set(['/settings/categories'])
+const WIDE_ROUTES = new Set(['/settings/categories', '/settings/smart-boards'])
 
 type NavItem = {
   to: string
@@ -27,6 +28,7 @@ const NAV: NavItem[] = [
   { to: '/settings/accounts', labelKey: 'settings.navAccounts', icon: MailIcon },
   { to: '/settings/contacts', labelKey: 'settings.navContacts', icon: UsersIcon },
   { to: '/settings/categories', labelKey: 'settings.navCategories', icon: TagsIcon },
+  { to: '/settings/smart-boards', labelKey: 'settings.navSmartBoards', icon: LayoutListIcon },
   { to: '/settings/sync', labelKey: 'settings.navSync', icon: RefreshCwIcon },
   { to: '/settings/appearance', labelKey: 'settings.navAppearance', icon: PaletteIcon },
   { to: '/settings/about', labelKey: 'settings.navAbout', icon: InfoIcon }

@@ -47,6 +47,9 @@ model you choose label messages according to instructions you write.
   needs-reply verdict for every new message.
 - **Verification codes stay out of Important.** Sign-in and verification mail
   is kept separate from mail that actually needs a decision.
+- **Smart boards you control.** Enable Important, To do or Verification codes
+  from a dedicated settings page. Describe what you want, preview the complete
+  board generated from your local inbox, then apply the rule when it looks right.
 - **Bring your own model.** Use Anthropic, Google or an OpenAI-compatible
   endpoint. The protocol, Base URL, model and key are yours to set, and the key
   is only saved after a live test succeeds.
@@ -113,7 +116,11 @@ the release you download.
 3. **Write your categories.** In **Settings → Categories**, give each category a
    name and instructions in plain language, then choose what happens when a
    message matches. Verification mail is handled separately from Important.
-4. **Sync decisions, not mail.** In **Settings → Sync → Cross-device sync**,
+4. **Configure smart boards.** In **Settings → Smart boards**, enable the boards
+   you want, describe how mail should be organized, and choose **Generate and
+   preview**. Previews use the local inbox cache. A rule takes effect only after
+   you choose **Apply board**.
+5. **Sync decisions, not mail.** In **Settings → Sync → Cross-device sync**,
    optionally configure a folder, WebDAV or libSQL. Folder and WebDAV sync use a
    passphrase; categories, AI verdicts and preferences are the shared data.
 
@@ -126,6 +133,9 @@ the release you download.
 - With AI enabled, task inputs — which can include subject and message content —
   go to the endpoint you configure. With AI disabled, OpenMail sends no AI
   requests.
+- Generating a smart-board rule sends the board description, account display
+  names and category names to your configured model. The full preview is built
+  from the local cache.
 - Cross-device sync shares categories, AI verdicts and a few preferences. Mail
   bodies, account passwords and AI keys are not part of the sync payload.
 - Remote images can make network requests when you allow them to load.

@@ -1,4 +1,5 @@
 import { type Account, isMailView } from '@shared/settings'
+import { SMART_BOARD_IDS, SMART_BOARDS } from '@shared/smart-boards'
 import { useEffect, useRef, useState } from 'react'
 import {
   HashRouter,
@@ -24,7 +25,9 @@ import { SettingsAppearancePage } from '@/pages/settings/appearance'
 import { SettingsCategoriesPage } from '@/pages/settings/categories'
 import { SettingsContactsPage } from '@/pages/settings/contacts'
 import { SettingsLayout } from '@/pages/settings/layout'
+import { SettingsSmartBoardsPage } from '@/pages/settings/smart-boards'
 import { SettingsSyncPage } from '@/pages/settings/sync'
+import { SmartBoardPage } from '@/pages/smart-board'
 
 function GlobalShortcuts({ onNewMail }: { onNewMail: () => void }): null {
   const navigate = useNavigate()
@@ -35,19 +38,26 @@ function GlobalShortcuts({ onNewMail }: { onNewMail: () => void }): null {
   useEffect(() => {
     void pathname
     let cancelled = false
-    window.api.settings.get().then((s) => {
-      if (cancelled) return
-      const paths = [
-        '/important',
-        '/needs-reply',
-        '/verification',
-        ...s.categories.map((c) => `/category/${c.id}`)
-      ]
-      if (s.allowUncategorized) paths.push('/others')
-      targetsRef.current = paths
-    })
+    function refreshTargets(): void {
+      void Promise.all([window.api.settings.get(), window.api.smartBoards.settings()])
+        .then(([settings, boards]) => {
+          if (cancelled) return
+          const paths = [
+            ...SMART_BOARD_IDS.filter((id) => boards[id].enabled).map(
+              (id) => SMART_BOARDS[id].path
+            ),
+            ...settings.categories.map((category) => `/category/${category.id}`)
+          ]
+          if (settings.allowUncategorized) paths.push('/others')
+          targetsRef.current = paths
+        })
+        .catch(() => {})
+    }
+    refreshTargets()
+    const off = window.api.smartBoards.onChanged(refreshTargets)
     return () => {
       cancelled = true
+      off()
     }
   }, [pathname])
 
@@ -138,6 +148,7 @@ function AppShell(): React.JSX.Element {
           <Route path="accounts" element={<SettingsAccountsPage />} />
           <Route path="contacts" element={<SettingsContactsPage />} />
           <Route path="categories" element={<SettingsCategoriesPage />} />
+          <Route path="smart-boards" element={<SettingsSmartBoardsPage />} />
           <Route path="sync" element={<SettingsSyncPage />} />
           <Route path="appearance" element={<SettingsAppearancePage />} />
           <Route path="about" element={<SettingsAboutPage />} />
@@ -146,9 +157,13 @@ function AppShell(): React.JSX.Element {
           <Route path="/" element={<Navigate to="/mail/inbox" replace />} />
           <Route path="/mail/:folder" element={<MailPage />} />
           <Route path="/mail/:accountId/:folder" element={<MailPage accountScoped />} />
-          <Route path="/important" element={<InboxPage importantScoped />} />
-          <Route path="/needs-reply" element={<InboxPage needsReplyScoped />} />
-          <Route path="/verification" element={<InboxPage verificationScoped />} />
+          {SMART_BOARD_IDS.map((id) => (
+            <Route key={id} path={SMART_BOARDS[id].path} element={<SmartBoardPage board={id} />} />
+          ))}
+          <Route
+            path="/needs-reply"
+            element={<Navigate to={SMART_BOARDS.pending.path} replace />}
+          />
           <Route path="/others" element={<InboxPage otherScoped />} />
           <Route path="/completed" element={<Navigate to="/mail/inbox" replace />} />
           <Route path="/completed/:accountId" element={<Navigate to="/mail/inbox" replace />} />

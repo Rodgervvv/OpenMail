@@ -14,6 +14,7 @@ import {
   SENDER_GROUPING_DEFAULT,
   type SenderGroupingConfig
 } from '@shared/settings'
+import type { SmartBoardItem } from '@shared/smart-boards'
 import {
   ArchiveRestoreIcon,
   BookOpenIcon,
@@ -41,6 +42,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ComposeDialog, type ComposeMode } from '@/components/compose-dialog'
+import { SmartBoardCode } from '@/components/smart-board-code'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import {
   Select,
@@ -63,6 +65,7 @@ import {
   senderInitials,
   senderStackDepth
 } from '@/lib/sender-grouping'
+import { boardDeadline } from '@/lib/smart-board-display'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
@@ -81,7 +84,12 @@ function isEditableTarget(target: EventTarget | null): boolean {
 type MessageAction = 'complete' | 'uncomplete' | 'unarchive'
 type ReaderShortcut = MessageAction | 'primaryAction' | 'replyAll' | 'forward' | 'replyAllWithAi'
 
-type MessageSelection = { accountId: string; folder: Message['folder']; uid: number }
+type MessageSelection = {
+  accountId: string
+  folder: Message['folder']
+  uid: number
+  uidValidity?: number
+}
 
 type SenderPane = {
   address: string
@@ -1434,6 +1442,7 @@ export function InboxPage({
         <div className="bg-surface h-full">
           <MessageReader
             selected={selected}
+            accounts={accounts}
             onMessageAction={handleMessageAction}
             senderGroupName={senderView ? senderDisplayName : null}
             senderView={senderView}
@@ -1808,15 +1817,21 @@ function MessageToolbar({
   )
 }
 
-function MessageReader({
+export function MessageReader({
   selected,
+  preview,
+  accounts,
   onMessageAction,
   senderGroupName,
   senderView,
-  senderPosition
+  senderPosition,
+  boardItem,
+  readOnlyPreview = false
 }: {
   selected: MessageSelection | null
-  onMessageAction: (
+  preview?: Message
+  accounts: Account[]
+  onMessageAction?: (
     action: MessageAction,
     message: Pick<
       MessageWithBody,
@@ -1826,16 +1841,18 @@ function MessageReader({
   senderGroupName: string | null
   senderView: boolean
   senderPosition: { index: number; total: number } | null
+  boardItem?: SmartBoardItem
+  readOnlyPreview?: boolean
 }): React.JSX.Element {
   const { t, language: locale, errorMessage } = useI18n()
   const [message, setMessage] = useState<MessageWithBody | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed' | 'missing'>('loading')
+  const [attempt, setAttempt] = useState(0)
   const [loadRemoteImages, setLoadRemoteImages] = useState(false)
   const [categories, setCategories] = useState<Category[]>([])
   const [allowUncategorized, setAllowUncategorized] = useState(true)
   const [aiReady, setAiReady] = useState(false)
   const [draftFeatureOn, setDraftFeatureOn] = useState(false)
-  const [accounts, setAccounts] = useState<Account[]>([])
   const [compose, setCompose] = useState<{
     mode: ComposeMode
     aiPromptOpen?: boolean
@@ -1844,6 +1861,7 @@ function MessageReader({
   const [threadSummary, setThreadSummaryState] = useState<AiThreadSummary | null>(null)
   const [summarizingThread, setSummarizingThread] = useState(false)
   const [threadFeatureOn, setThreadFeatureOn] = useState(false)
+  const originalBodyRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -1862,16 +1880,6 @@ function MessageReader({
   useEffect(() => {
     setThreadSummaryState(null)
   }, [selected])
-
-  useEffect(() => {
-    let cancelled = false
-    window.api.accounts.list().then((list) => {
-      if (!cancelled) setAccounts(list)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [])
 
   // Read the user's preference whenever a different message is opened —
   // gives newly-toggled values a chance to take effect without a full reload.
@@ -1894,38 +1902,46 @@ function MessageReader({
   }, [selected])
 
   useEffect(() => {
+    void attempt
     if (!selected) {
       setMessage(null)
       return
     }
     let cancelled = false
-    setLoading(true)
+    setLoadState('loading')
     window.api.messages
       .get(selected.accountId, selected.uid, selected.folder)
       .then((m) => {
         if (cancelled) return
+        if (m && selected.uidValidity !== undefined && m.uidValidity !== selected.uidValidity) {
+          setMessage(null)
+          setLoadState('missing')
+          return
+        }
+        setLoadState(m ? 'ready' : 'missing')
         setMessage(m)
-        setLoading(false)
-        if (m && !m.seen) {
+        if (m && !m.seen && !readOnlyPreview) {
           setMessage({ ...m, seen: true })
-          window.api.messages
-            .setSeen(m.accountId, m.uid, true, m.folder)
-            .catch((err) => console.error('setSeen failed:', err))
+          window.api.messages.setSeen(m.accountId, m.uid, true, m.folder).catch((err) => {
+            if (cancelled) return
+            setMessage((current) => current && { ...current, seen: false })
+            toast.error(errorMessage(err))
+          })
         }
       })
       .catch(() => {
         if (cancelled) return
         setMessage(null)
-        setLoading(false)
+        setLoadState('failed')
       })
     return () => {
       cancelled = true
     }
-  }, [selected])
+  }, [selected, attempt, errorMessage, readOnlyPreview])
 
   const handlePrimaryAction = useCallback((): void => {
     if (!message || message.folder !== 'inbox') return
-    onMessageAction(primaryActionForMessage(message), message)
+    onMessageAction?.(primaryActionForMessage(message), message)
   }, [message, onMessageAction])
 
   const runReaderShortcut = useCallback(
@@ -1946,10 +1962,10 @@ function MessageReader({
       if (!message) return
       if (shortcut === 'primaryAction') {
         if (message.folder !== 'inbox') return
-        onMessageAction(primaryActionForMessage(message), message)
+        onMessageAction?.(primaryActionForMessage(message), message)
         return
       }
-      onMessageAction(shortcut, message)
+      onMessageAction?.(shortcut, message)
     },
     [message, onMessageAction, draftFeatureOn]
   )
@@ -1957,7 +1973,7 @@ function MessageReader({
   // R → Reply All, F → Forward, while a message is open and focus isn't in
   // an editable field (the message list listbox counts as non-editable).
   useEffect(() => {
-    if (!message || compose) return
+    if (!message || compose || readOnlyPreview) return
     function onKeyDown(event: KeyboardEvent): void {
       if (event.defaultPrevented) return
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
@@ -1977,7 +1993,7 @@ function MessageReader({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [message, compose, runReaderShortcut, draftFeatureOn])
+  }, [message, compose, runReaderShortcut, draftFeatureOn, readOnlyPreview])
 
   if (!selected) {
     return (
@@ -1987,11 +2003,37 @@ function MessageReader({
     )
   }
 
-  if (loading || !message) {
+  if (loadState === 'loading' || !message) {
     return (
-      <div className="bg-surface flex h-full items-center justify-center text-sm text-muted-foreground">
-        {t('common.loading')}
-      </div>
+      <article className="flex h-full flex-col">
+        {preview && (
+          <header className="shrink-0 border-b px-6 pt-5 pb-4">
+            <h1 className="text-xl font-semibold">{preview.subject || t('inbox.noSubject')}</h1>
+            <p className="mt-2 text-sm text-muted-foreground">{senderLabel(t, preview)}</p>
+          </header>
+        )}
+        <div
+          className="flex flex-1 flex-col items-center justify-center gap-2 text-sm text-muted-foreground"
+          role="status"
+        >
+          {t(
+            loadState === 'loading'
+              ? 'inbox.readerLoading'
+              : loadState === 'missing'
+                ? 'inbox.messageUnavailable'
+                : 'inbox.readerLoadFailed'
+          )}
+          {loadState === 'failed' && (
+            <button
+              type="button"
+              className="text-primary hover:underline"
+              onClick={() => setAttempt((value) => value + 1)}
+            >
+              {t('common.retry')}
+            </button>
+          )}
+        </div>
+      </article>
     )
   }
 
@@ -2022,20 +2064,11 @@ function MessageReader({
   async function handleSetCategory(categoryId: string | null): Promise<void> {
     if (!message) return
     if (message.categorizedAt !== null && message.categoryId === categoryId) return
-    const previous = {
-      categoryId: message.categoryId,
-      categorizedAt: message.categorizedAt,
-      aiPriority: message.aiPriority,
-      aiNeedsReply: message.aiNeedsReply
-    }
-    // A manual tag clears the AI priority/needs-reply verdict in the main
-    // process too, so drop them optimistically here.
+    const previous = { categoryId: message.categoryId, categorizedAt: message.categorizedAt }
     setMessage({
       ...message,
       categoryId,
-      categorizedAt: Date.now(),
-      aiPriority: null,
-      aiNeedsReply: null
+      categorizedAt: Date.now()
     })
     try {
       await window.api.messages.setCategory(message.accountId, message.uid, categoryId)
@@ -2105,33 +2138,39 @@ function MessageReader({
 
   return (
     <article className="flex h-full flex-col">
-      <MessageToolbar
-        t={t}
-        message={message}
-        onToggleSeen={handleToggleSeen}
-        onToggleFlagged={handleToggleFlagged}
-        readOnly={message.folder !== 'inbox'}
-        aiReady={aiReady}
-        draftFeatureOn={draftFeatureOn}
-        categories={categories}
-        allowUncategorized={allowUncategorized}
-        onSetCategory={handleSetCategory}
-        onPrimaryAction={handlePrimaryAction}
-        onReply={() => setCompose({ mode: 'reply' })}
-        onReplyAll={() => setCompose({ mode: 'replyAll' })}
-        onForward={() => setCompose({ mode: 'forward' })}
-        onReplyAllWithAi={() => setCompose({ mode: 'replyAll', aiPromptOpen: true })}
-        onReanalyze={handleReanalyze}
-        reanalyzing={reanalyzing}
-        onToggleNeedsReply={handleToggleNeedsReply}
-        onToggleImportant={handleToggleImportant}
-        onSummarizeThread={handleSummarizeThread}
-        summarizingThread={summarizingThread}
-        threadFeatureOn={threadFeatureOn}
-        senderGroupName={senderGroupName}
-        senderView={senderView}
-        senderPosition={senderPosition}
-      />
+      {readOnlyPreview ? (
+        <div className="flex min-h-11 shrink-0 items-center border-b px-4 text-xs text-muted-foreground">
+          {t('boards.readOnlyPreview')}
+        </div>
+      ) : (
+        <MessageToolbar
+          t={t}
+          message={message}
+          onToggleSeen={handleToggleSeen}
+          onToggleFlagged={handleToggleFlagged}
+          readOnly={message.folder !== 'inbox'}
+          aiReady={aiReady}
+          draftFeatureOn={draftFeatureOn}
+          categories={categories}
+          allowUncategorized={allowUncategorized}
+          onSetCategory={handleSetCategory}
+          onPrimaryAction={handlePrimaryAction}
+          onReply={() => setCompose({ mode: 'reply' })}
+          onReplyAll={() => setCompose({ mode: 'replyAll' })}
+          onForward={() => setCompose({ mode: 'forward' })}
+          onReplyAllWithAi={() => setCompose({ mode: 'replyAll', aiPromptOpen: true })}
+          onReanalyze={handleReanalyze}
+          reanalyzing={reanalyzing}
+          onToggleNeedsReply={handleToggleNeedsReply}
+          onToggleImportant={handleToggleImportant}
+          onSummarizeThread={handleSummarizeThread}
+          summarizingThread={summarizingThread}
+          threadFeatureOn={threadFeatureOn}
+          senderGroupName={senderGroupName}
+          senderView={senderView}
+          senderPosition={senderPosition}
+        />
+      )}
       <header className="shrink-0 border-b px-6 pt-5 pb-4">
         {((message.aiPriority === 'high' && !message.isVerification) || message.aiNeedsReply) && (
           <div className="mb-3 flex flex-wrap items-center gap-1.5">
@@ -2196,20 +2235,55 @@ function MessageReader({
             {message.to.map((a) => (a.name ? `${a.name} <${a.address}>` : a.address)).join(', ')}
           </div>
         )}
+        {boardItem?.verification && (
+          <div className="mt-3 space-y-1">
+            {boardItem.verification.platform && (
+              <p className="text-sm font-medium">{boardItem.verification.platform}</p>
+            )}
+            <SmartBoardCode item={boardItem} disabled={readOnlyPreview} />
+          </div>
+        )}
+        {(boardItem?.deadline || boardItem?.evidence) && (
+          <div className="mt-3 space-y-1 rounded-lg bg-muted/70 px-3 py-2 text-xs">
+            {boardItem.deadline && (
+              <p className="font-medium">
+                {t('boards.deadline', { time: boardDeadline(locale, boardItem.deadline) })}
+              </p>
+            )}
+            {boardItem.evidence && (
+              <>
+                <p className="text-muted-foreground">{t('boards.evidence')}</p>
+                <blockquote className="line-clamp-2 border-l-2 border-primary/50 pl-2">
+                  {boardItem.evidence}
+                </blockquote>
+                <button
+                  type="button"
+                  className="no-drag rounded-sm text-primary hover:underline"
+                  onClick={() => {
+                    originalBodyRef.current?.scrollIntoView({ block: 'nearest' })
+                    originalBodyRef.current?.focus()
+                  }}
+                >
+                  {t('boards.openOriginal')}
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </header>
       {message.bodyHtml ? (
         // Iframe scrolls its own content — give it the full remaining space.
-        <div className="min-h-0 flex-1">
+        <div ref={originalBodyRef} tabIndex={-1} className="min-h-0 flex-1">
           <SandboxedHtmlFrame
             iframeTitle={t('inbox.emailBodyTitle')}
             html={message.bodyHtml}
             attachments={message.inlineAttachments}
-            loadRemoteImages={loadRemoteImages}
-            onShortcut={compose ? null : runReaderShortcut}
+            loadRemoteImages={!readOnlyPreview && loadRemoteImages}
+            onShortcut={compose || readOnlyPreview ? null : runReaderShortcut}
           />
         </div>
       ) : message.bodyText ? (
-        <div className="flex-1 overflow-auto p-6">
+        <div ref={originalBodyRef} tabIndex={-1} className="flex-1 overflow-auto p-6">
           <pre className="font-sans text-sm whitespace-pre-wrap">{message.bodyText}</pre>
         </div>
       ) : (
@@ -2217,17 +2291,19 @@ function MessageReader({
           <p className="text-sm text-muted-foreground">{t('inbox.emptyBody')}</p>
         </div>
       )}
-      <ComposeDialog
-        open={compose !== null}
-        onOpenChange={(open) => {
-          if (!open) setCompose(null)
-        }}
-        mode={compose?.mode ?? 'reply'}
-        source={message}
-        accounts={accounts}
-        defaultAccountId={message.accountId}
-        initialAiPromptOpen={compose?.aiPromptOpen ?? false}
-      />
+      {!readOnlyPreview && (
+        <ComposeDialog
+          open={compose !== null}
+          onOpenChange={(open) => {
+            if (!open) setCompose(null)
+          }}
+          mode={compose?.mode ?? 'reply'}
+          source={message}
+          accounts={accounts}
+          defaultAccountId={message.accountId}
+          initialAiPromptOpen={compose?.aiPromptOpen ?? false}
+        />
+      )}
     </article>
   )
 }

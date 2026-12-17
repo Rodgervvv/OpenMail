@@ -28,6 +28,7 @@
     "check:sync": "node scripts/check-sync-crypto.mjs",
     "check:mail-protocol": "node scripts/check-mail-protocol.mjs",
     "check:mail-ai": "node scripts/check-mail-ai.mjs",
+    "check:smart-boards": "electron-vite build && node scripts/check-smart-boards.mjs",
     "check:sender-grouping": "node scripts/check-sender-grouping.mjs",
     "check:device-sync": "node scripts/check-device-sync.mjs",
     "check:updater": "node scripts/check-updater.mjs",
