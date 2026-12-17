@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, safeStorage } from 'electron'
 import { i18nError } from '../shared/i18n'
+import type { PermissionCopyKey } from '../shared/permissions'
 import {
   type Account,
   type AccountDraft,
@@ -20,6 +21,7 @@ import { deleteAllForAccount as deleteContactsForAccount } from './contacts-stor
 import { loginName } from './imap-test'
 import { normalizeServer } from './mail-server'
 import { deleteAllForAccount } from './messages-store'
+import { withKeychainPermission } from './permission-gate'
 
 const IMAP_PROVIDER_VALUES = new Set<ImapProvider>(IMAP_PROVIDERS.map((p) => p.value))
 const FETCH_WINDOW_VALUES = new Set<FetchWindow>(FETCH_WINDOWS.map((w) => w.value))
@@ -65,6 +67,16 @@ type PersistedFile = {
 }
 
 const DEFAULT_FILE: PersistedFile = { accounts: [] }
+let pendingWrite = Promise.resolve()
+
+function changeAccounts<T>(operation: (file: PersistedFile) => Promise<T>): Promise<T> {
+  const next = pendingWrite.then(async () => operation(await read()))
+  pendingWrite = next.then(
+    () => undefined,
+    () => undefined
+  )
+  return next
+}
 
 function accountsPath(): string {
   return join(app.getPath('userData'), 'accounts.json')
@@ -164,7 +176,15 @@ async function write(file: PersistedFile): Promise<void> {
       createdAt: a.createdAt
     }))
   }
-  await writeFile(accountsPath(), JSON.stringify(clean, null, 2), 'utf8')
+  const path = accountsPath()
+  const pending = `${path}.${randomUUID()}.tmp`
+  try {
+    await writeFile(pending, JSON.stringify(clean, null, 2), { encoding: 'utf8', mode: 0o600 })
+    await rename(pending, path)
+  } catch (error) {
+    await rm(pending, { force: true }).catch(() => {})
+    throw error
+  }
 }
 
 function toUi(account: PersistedAccount): Account {
@@ -188,53 +208,71 @@ export async function list(): Promise<Account[]> {
   return file.accounts.map(toUi)
 }
 
-export async function add(draft: AccountDraft): Promise<Account> {
-  if (!safeStorage.isEncryptionAvailable()) {
-    throw i18nError('errors.secureStorageStorePassword')
-  }
-  const imap = normalizeServer(draft.imap, 'imap')
-  const smtp = normalizeServer(draft.smtp, 'smtp')
-  const email = draft.email.trim()
-  const normalizedEmail = email.toLowerCase()
-  const file = await read()
-  if (file.accounts.some((a) => a.email.toLowerCase() === normalizedEmail)) {
-    throw i18nError('errors.account.exists', { email })
-  }
-
-  // The window is frozen into an absolute date at add time so the account's
-  // own backfill never drifts forward or gets pruned by the global setting.
-  const fetchWindow =
-    draft.fetchWindow && FETCH_WINDOW_VALUES.has(draft.fetchWindow)
-      ? draft.fetchWindow
-      : FETCH_WINDOW_DEFAULT
-  const persisted: PersistedAccount = {
-    id: randomUUID(),
-    provider: isProvider(draft.provider) ? draft.provider : 'custom',
-    email,
-    label: null,
-    username: loginName(draft),
-    imap,
-    smtp,
-    fetchWindow,
-    fetchHistoryFromMs: resolveFetchWindowMs(fetchWindow, Date.now()),
-    aiImportChoice: draft.analyzeOnAdd ? 'analyze' : 'skip',
-    encryptedPassword: safeStorage.encryptString(draft.password).toString('base64'),
-    createdAt: new Date().toISOString()
-  }
-  await write({ accounts: [...file.accounts, persisted] })
-  return toUi(persisted)
+function encryptPassword(password: string, copy: PermissionCopyKey): Promise<string> {
+  return withKeychainPermission(copy, () => {
+    if (!safeStorage.isEncryptionAvailable()) {
+      throw i18nError('errors.secureStorageStorePassword')
+    }
+    return safeStorage.encryptString(password).toString('base64')
+  })
 }
 
-export async function remove(id: string): Promise<void> {
-  const file = await read()
-  await write({ accounts: file.accounts.filter((a) => a.id !== id) })
-  try {
-    deleteAllForAccount(id)
-    deleteContactsForAccount(id)
-  } catch (err) {
-    // DB may not be initialized in tests / pre-init; safe to ignore.
-    console.warn('[accounts] failed to clear cached messages on remove:', err)
-  }
+export function add(draft: AccountDraft): Promise<Account> {
+  return changeAccounts(async (file) => {
+    const imap = normalizeServer(draft.imap, 'imap')
+    const smtp = normalizeServer(draft.smtp, 'smtp')
+    const email = draft.email.trim()
+    const normalizedEmail = email.toLowerCase()
+    if (file.accounts.some((a) => a.email.toLowerCase() === normalizedEmail)) {
+      throw i18nError('errors.account.exists', { email })
+    }
+
+    // The window is frozen into an absolute date at add time so the account's
+    // own backfill never drifts forward or gets pruned by the global setting.
+    const fetchWindow =
+      draft.fetchWindow && FETCH_WINDOW_VALUES.has(draft.fetchWindow)
+        ? draft.fetchWindow
+        : FETCH_WINDOW_DEFAULT
+    const persisted: PersistedAccount = {
+      id: randomUUID(),
+      provider: isProvider(draft.provider) ? draft.provider : 'custom',
+      email,
+      label: null,
+      username: loginName(draft),
+      imap,
+      smtp,
+      fetchWindow,
+      fetchHistoryFromMs: resolveFetchWindowMs(fetchWindow, Date.now()),
+      aiImportChoice: draft.analyzeOnAdd ? 'analyze' : 'skip',
+      encryptedPassword: await encryptPassword(draft.password, 'mailAccount'),
+      createdAt: new Date().toISOString()
+    }
+    await write({ accounts: [...file.accounts, persisted] })
+    return toUi(persisted)
+  })
+}
+
+export function updatePassword(id: string, password: string): Promise<Account> {
+  return changeAccounts(async (file) => {
+    const account = file.accounts.find((item) => item.id === id)
+    if (!account) throw i18nError('errors.account.notFound')
+    account.encryptedPassword = await encryptPassword(password, 'mailAccount')
+    await write(file)
+    return toUi(account)
+  })
+}
+
+export function remove(id: string): Promise<void> {
+  return changeAccounts(async (file) => {
+    await write({ accounts: file.accounts.filter((a) => a.id !== id) })
+    try {
+      deleteAllForAccount(id)
+      deleteContactsForAccount(id)
+    } catch (err) {
+      // DB may not be initialized in tests / pre-init; safe to ignore.
+      console.warn('[accounts] failed to clear cached messages on remove:', err)
+    }
+  })
 }
 
 /**
@@ -242,63 +280,72 @@ export async function remove(id: string): Promise<void> {
  * add-time fetch window and follows the Settings date again, which keeps the
  * Settings page the single authoritative source after a deliberate change.
  */
-export async function resetFetchWindows(): Promise<void> {
-  const file = await read()
-  for (const account of file.accounts) {
-    account.fetchWindow = null
-    account.fetchHistoryFromMs = null
-  }
-  await write(file)
+export function resetFetchWindows(): Promise<void> {
+  return changeAccounts(async (file) => {
+    for (const account of file.accounts) {
+      account.fetchWindow = null
+      account.fetchHistoryFromMs = null
+    }
+    await write(file)
+  })
 }
 
-export async function setLabel(id: string, label: string | null): Promise<Account> {
-  const file = await read()
-  const account = file.accounts.find((a) => a.id === id)
-  if (!account) throw new Error(`No account with id ${id}`)
-  const trimmed = label?.trim() ?? ''
-  account.label = trimmed.length > 0 ? trimmed : null
-  await write(file)
-  return toUi(account)
+export function setLabel(id: string, label: string | null): Promise<Account> {
+  return changeAccounts(async (file) => {
+    const account = file.accounts.find((a) => a.id === id)
+    if (!account) throw new Error(`No account with id ${id}`)
+    const trimmed = label?.trim() ?? ''
+    account.label = trimmed.length > 0 ? trimmed : null
+    await write(file)
+    return toUi(account)
+  })
 }
 
 /** Consume or clear the one-shot AI choice after the first sync. */
-export async function setAiImportChoice(id: string, choice: AiImportChoice | null): Promise<void> {
-  const file = await read()
-  const account = file.accounts.find((a) => a.id === id)
-  if (!account) return
-  if ((account.aiImportChoice ?? null) === choice) return
-  account.aiImportChoice = choice
-  await write(file)
+export function setAiImportChoice(id: string, choice: AiImportChoice | null): Promise<void> {
+  return changeAccounts(async (file) => {
+    const account = file.accounts.find((a) => a.id === id)
+    if (!account) return
+    if ((account.aiImportChoice ?? null) === choice) return
+    account.aiImportChoice = choice
+    await write(file)
+  })
 }
 
 /**
  * Reorder accounts to match the given sequence of ids. Any ids missing from the
  * input are kept at the end in their previous order; unknown ids are ignored.
  */
-export async function reorder(orderedIds: string[]): Promise<Account[]> {
-  const file = await read()
-  const byId = new Map(file.accounts.map((a) => [a.id, a]))
-  const seen = new Set<string>()
-  const reordered: PersistedAccount[] = []
-  for (const id of orderedIds) {
-    const account = byId.get(id)
-    if (!account || seen.has(id)) continue
-    reordered.push(account)
-    seen.add(id)
-  }
-  for (const account of file.accounts) {
-    if (!seen.has(account.id)) reordered.push(account)
-  }
-  await write({ accounts: reordered })
-  return reordered.map(toUi)
+export function reorder(orderedIds: string[]): Promise<Account[]> {
+  return changeAccounts(async (file) => {
+    const byId = new Map(file.accounts.map((a) => [a.id, a]))
+    const seen = new Set<string>()
+    const reordered: PersistedAccount[] = []
+    for (const id of orderedIds) {
+      const account = byId.get(id)
+      if (!account || seen.has(id)) continue
+      reordered.push(account)
+      seen.add(id)
+    }
+    for (const account of file.accounts) {
+      if (!seen.has(account.id)) reordered.push(account)
+    }
+    await write({ accounts: reordered })
+    return reordered.map(toUi)
+  })
 }
 
-export async function getPassword(id: string): Promise<string | null> {
+export async function getPassword(
+  id: string,
+  copy: PermissionCopyKey = 'mail'
+): Promise<string | null> {
   const file = await read()
   const account = file.accounts.find((a) => a.id === id)
   if (!account) return null
-  if (!safeStorage.isEncryptionAvailable()) {
-    throw i18nError('errors.secureStorageReadPassword')
-  }
-  return safeStorage.decryptString(Buffer.from(account.encryptedPassword, 'base64'))
+  return withKeychainPermission(copy, () => {
+    if (!safeStorage.isEncryptionAvailable()) {
+      throw i18nError('errors.secureStorageReadPassword')
+    }
+    return safeStorage.decryptString(Buffer.from(account.encryptedPassword, 'base64'))
+  })
 }

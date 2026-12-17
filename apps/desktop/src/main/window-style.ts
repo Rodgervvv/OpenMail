@@ -1,6 +1,6 @@
 import { app, type BrowserWindow, nativeTheme, systemPreferences } from 'electron'
 import type { ThemePreference, WindowStyle } from '../shared/settings'
-import { getCounts } from './messages-store'
+import { countUnreadInbox } from './messages-store'
 
 /**
  * Apply the user's window-chrome preference to a window.
@@ -63,8 +63,7 @@ export function systemAccentColor(): string | null {
 export function updateDockBadge(): void {
   if (process.platform !== 'darwin' && process.platform !== 'win32') return
   try {
-    const counts = getCounts()
-    const total = counts.inboxUnreadTotal
+    const total = countUnreadInbox()
     app.setBadgeCount(total > 0 ? total : 0)
   } catch {
     // The scheduler can fire before the DB is ready on a very early tick.

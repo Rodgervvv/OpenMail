@@ -1,4 +1,4 @@
-import type { Account, AccountDraft } from '../shared/settings'
+import type { Account, AccountDraft, AccountSetupPhase } from '../shared/settings'
 
 /**
  * Prove both mail directions before creating the persisted account. The
@@ -11,9 +11,13 @@ export async function validateAndAddAccount(
     testImap: (draft: AccountDraft) => Promise<void>
     testSmtp: (draft: AccountDraft) => Promise<void>
     save: (draft: AccountDraft) => Promise<Account>
-  }
+  },
+  progress?: (phase: AccountSetupPhase) => void
 ): Promise<Account> {
+  progress?.('incoming')
   await dependencies.testImap(draft)
+  progress?.('outgoing')
   await dependencies.testSmtp(draft)
+  progress?.('saving')
   return dependencies.save(draft)
 }

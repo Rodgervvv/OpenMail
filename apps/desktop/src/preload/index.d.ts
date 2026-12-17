@@ -1,4 +1,5 @@
 import type { ElectronAPI } from '@electron-toolkit/preload'
+import type { PermissionsApi } from '../shared/permissions'
 import type {
   AccountsApi,
   AiApi,
@@ -23,6 +24,7 @@ declare global {
       ai: AiApi
       contacts: ContactsApi
       deviceSync: DeviceSyncApi
+      permissions: PermissionsApi
       app: AppApi
     }
   }

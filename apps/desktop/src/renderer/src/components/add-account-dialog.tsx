@@ -41,6 +41,7 @@ import {
   SelectTrigger,
   SelectValue
 } from '@/components/ui/select'
+import { useAccountSetup } from '@/hooks/use-account-setup'
 import { useI18n } from '@/lib/i18n'
 
 type Props = {
@@ -69,7 +70,8 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
   const [smtp, setSmtp] = useState<MailServerConfig>(() => ({
     ...(providerEntry(DEFAULT_PROVIDER).smtp ?? MAIL_SERVER_DEFAULT.smtp)
   }))
-  const [submitting, setSubmitting] = useState(false)
+  const { pendingLabel, run } = useAccountSetup()
+  const submitting = pendingLabel !== null
   const [error, setError] = useState<string | null>(null)
   /** Whether an AI endpoint is ready, so the opt-in is meaningful. */
   const [aiReady, setAiReady] = useState(false)
@@ -88,7 +90,6 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
     setPassword('')
     setImap({ ...(providerEntry(DEFAULT_PROVIDER).imap ?? MAIL_SERVER_DEFAULT.imap) })
     setSmtp({ ...(providerEntry(DEFAULT_PROVIDER).smtp ?? MAIL_SERVER_DEFAULT.smtp) })
-    setSubmitting(false)
     setAdded(null)
     setError(null)
     setAiReady(false)
@@ -179,8 +180,7 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
 
   async function handleSubmit(event: React.FormEvent): Promise<void> {
     event.preventDefault()
-    if (!canSubmit) return
-    setSubmitting(true)
+    if (!canSubmit || submitting) return
     setError(null)
     const draft: AccountDraft = {
       provider,
@@ -193,14 +193,13 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
       analyzeOnAdd: aiReady && analyzeOnAdd
     }
     try {
-      const account = await window.api.accounts.add(draft)
+      const account = await run((operationId) => window.api.accounts.add(draft, operationId))
       onAdded(account, fetchWindow)
       // Keep the dialog up with a short confirmation: the first sync runs in
       // the background and a large backfill may take a while.
       setAdded(account)
     } catch (err) {
       setError(errorMessage(err))
-      setSubmitting(false)
     }
   }
 
@@ -266,7 +265,12 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
   const windowHint = FETCH_WINDOWS.find((w) => w.value === fetchWindow)
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next || !submitting) setOpen(next)
+      }}
+    >
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto">
         {added ? (
@@ -456,7 +460,10 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
             <p className="text-xs text-muted-foreground">{t('accounts.testNote')}</p>
 
             {error && (
-              <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+              <div
+                role="alert"
+                className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+              >
                 {error}
               </div>
             )}
@@ -467,9 +474,12 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
                   {t('common.cancel')}
                 </Button>
               </DialogClose>
+              <span className="sr-only" role="status">
+                {pendingLabel ? t(pendingLabel) : ''}
+              </span>
               <Button type="submit" disabled={!canSubmit || submitting}>
-                {submitting && <Loader2Icon className="animate-spin" />}
-                {submitting ? t('accounts.testing') : t('accounts.addButton')}
+                {submitting && <Loader2Icon className="motion-safe:animate-spin" />}
+                {t(pendingLabel ?? 'accounts.addButton')}
               </Button>
             </DialogFooter>
           </form>

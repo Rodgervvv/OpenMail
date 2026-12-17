@@ -23,10 +23,11 @@ import {
   SettingsIcon,
   TagIcon
 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ComposeDialog } from '@/components/compose-dialog'
+import { MailSyncControl } from '@/components/mail-sync-control'
 import { Button } from '@/components/ui/button'
 import {
   Sidebar,
@@ -42,6 +43,7 @@ import {
   SidebarMenuItem
 } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useDelayedPending } from '@/hooks/use-delayed-pending'
 import { useSmartBoardQuery } from '@/hooks/use-smart-board-query'
 import { categoryIconComponent } from '@/lib/category-icon'
 import { useI18n } from '@/lib/i18n'
@@ -103,6 +105,9 @@ export function AppSidebar(): React.JSX.Element {
   const { t, errorMessage } = useI18n()
   const location = useLocation()
   const pathname = location.pathname
+  const [, mailRoute, scope, view] = pathname.split('/')
+  const showGlobalIssues =
+    mailRoute === 'mail' && (Boolean(view) || scope === 'sent' || scope === 'drafts')
   const [accounts, setAccounts] = useState<Account[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [allowUncategorized, setAllowUncategorized] = useState(true)
@@ -119,6 +124,7 @@ export function AppSidebar(): React.JSX.Element {
   const [updateState, setUpdateState] = useState<UpdateState>({ status: 'idle' })
   const [installing, setInstalling] = useState(false)
   const [fetching, setFetching] = useState(false)
+  const showFetching = useDelayedPending(fetching)
 
   /**
    * Pull new mail from every account in one go. Results land through the
@@ -128,14 +134,7 @@ export function AppSidebar(): React.JSX.Element {
     if (fetching) return
     setFetching(true)
     try {
-      const summary = await window.api.sync.fetchAll()
-      if (summary.failed > 0 && summary.added === 0) {
-        toast.error(t('nav.fetchFailed'))
-      } else {
-        toast(
-          summary.added > 0 ? t('nav.fetchDone', { count: summary.added }) : t('nav.fetchNothing')
-        )
-      }
+      await window.api.sync.fetchAll()
     } catch (err) {
       toast.error(errorMessage(err))
     } finally {
@@ -192,24 +191,40 @@ export function AppSidebar(): React.JSX.Element {
     }
   }, [pathname])
 
-  const refreshCounts = useCallback(() => {
-    window.api.messages.counts().then((c) => {
-      setCounts(c)
-    })
+  useEffect(() => {
+    let timer: number | null = null
+    let disposed = false
+    let reading = false
+    let dirty = false
+    async function refreshCounts(): Promise<void> {
+      reading = true
+      try {
+        const counts = await window.api.messages.counts()
+        if (!disposed) setCounts(counts)
+      } catch (err) {
+        console.error('[mail] counts failed:', err)
+      } finally {
+        reading = false
+        if (dirty && !disposed) schedule()
+      }
+    }
+    function schedule(): void {
+      dirty = true
+      if (timer !== null || reading) return
+      timer = window.setTimeout(() => {
+        timer = null
+        dirty = false
+        void refreshCounts()
+      }, 120)
+    }
+    const off = window.api.messages.onChanged(schedule)
+    void refreshCounts()
+    return () => {
+      disposed = true
+      off()
+      if (timer !== null) window.clearTimeout(timer)
+    }
   }, [])
-
-  // Refresh on mount, on navigation, and whenever the main process tells us
-  // messages changed (sync finished, flag flipped, category reassigned).
-  useEffect(() => {
-    void pathname
-    refreshCounts()
-  }, [refreshCounts, pathname])
-
-  useEffect(() => {
-    return window.api.messages.onChanged(() => {
-      refreshCounts()
-    })
-  }, [refreshCounts])
 
   useEffect(() => {
     window.api.app.getUpdateState().then(setUpdateState)
@@ -247,16 +262,23 @@ export function AppSidebar(): React.JSX.Element {
                   variant="ghost"
                   size="sm"
                   onClick={handleFetchAll}
-                  disabled={fetching}
+                  disabled={fetching || accounts.length === 0}
                   className="no-drag w-full justify-start gap-2 text-muted-foreground"
                   aria-label={t('nav.fetchAll')}
                 >
-                  {fetching ? <Loader2Icon className="animate-spin" /> : <RefreshCwIcon />}
-                  <span>{fetching ? t('nav.fetchingAll') : t('nav.fetchAll')}</span>
+                  {showFetching ? (
+                    <Loader2Icon className="motion-safe:animate-spin" />
+                  ) : (
+                    <RefreshCwIcon />
+                  )}
+                  <span>{showFetching ? t('nav.fetchingAll') : t('nav.fetchAll')}</span>
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="right">{t('nav.fetchAllHint')}</TooltipContent>
             </Tooltip>
+            {showGlobalIssues && (
+              <MailSyncControl folder="inbox" hasAccounts={accounts.length > 0} issuesOnly />
+            )}
           </SidebarGroupContent>
         </SidebarGroup>
 

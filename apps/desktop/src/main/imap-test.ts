@@ -2,6 +2,7 @@ import { ImapFlow } from 'imapflow'
 import type { AccountDraft } from '../shared/settings'
 import { normalizeImapError } from './imap-errors'
 import { imapTransport, normalizeServer } from './mail-server'
+import { isPermissionDeniedError, withLocalNetworkPermission } from './permission-gate'
 
 function attachImapErrorHandler(client: ImapFlow, accountEmail: string): ImapFlow {
   client.on('error', (err) => {
@@ -39,8 +40,9 @@ export async function testImapAuth(draft: AccountDraft): Promise<void> {
   )
 
   try {
-    await client.connect()
+    await withLocalNetworkPermission('mailConnection', server.host, () => client.connect())
   } catch (err) {
+    if (isPermissionDeniedError(err)) throw err
     throw normalizeImapError(err, draft)
   }
 

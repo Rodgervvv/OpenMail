@@ -588,6 +588,8 @@ export type LibsqlConfig = {
  */
 export type DeviceSyncConfig = {
   enabled: boolean
+  /** Runtime activity, supplied by the device sync bridge. */
+  syncing?: boolean
   transport: DeviceSyncTransport | null
   webdav: WebDavConfig | null
   folder: FolderConfig | null
@@ -850,12 +852,16 @@ export function accountDisplayName(account: Account): string {
   return account.label?.trim() || account.email
 }
 
+export type AccountSetupPhase = 'incoming' | 'outgoing' | 'saving'
+
 export type AccountsApi = {
   list: () => Promise<Account[]>
   /** Attempts an IMAP login; resolves on success, rejects with a readable error on failure. */
   test: (draft: AccountDraft) => Promise<void>
   /** Tests first, then persists. Rejects without saving if the test fails. */
-  add: (draft: AccountDraft) => Promise<Account>
+  add: (draft: AccountDraft, operationId?: string) => Promise<Account>
+  updatePassword: (id: string, password: string, operationId?: string) => Promise<Account>
+  onSetupProgress: (handler: (operationId: string, phase: AccountSetupPhase) => void) => () => void
   remove: (id: string) => Promise<void>
   /** Set or clear the display label. Pass null/empty to clear. */
   setLabel: (id: string, label: string | null) => Promise<Account>
@@ -1109,7 +1115,13 @@ export type MessagesApi = {
   list: (query: MessagesQuery) => Promise<Message[]>
   get: (accountId: string, uid: number, folder?: MessageFolder) => Promise<MessageWithBody | null>
   /** Flip the \Seen flag; updates local cache optimistically and pushes to IMAP. */
-  setSeen: (accountId: string, uid: number, seen: boolean, folder?: MessageFolder) => Promise<void>
+  setSeen: (
+    accountId: string,
+    uid: number,
+    seen: boolean,
+    folder?: MessageFolder,
+    background?: boolean
+  ) => Promise<void>
   /** Flip the IMAP \Flagged flag (the "flagged" mailbox). */
   setFlagged: (accountId: string, uid: number, flagged: boolean) => Promise<void>
   /** Manually assign (or clear, when `categoryId` is null) the category for a message. */
@@ -1139,7 +1151,19 @@ export type MessagesApi = {
   setNeedsReply: (accountId: string, uid: number, needsReply: boolean) => Promise<void>
   /** Manual override of the AI priority verdict (`null` clears it). */
   setPriority: (accountId: string, uid: number, priority: AiPriority | null) => Promise<void>
-  onChanged: (handler: () => void) => () => void
+  onChanged: (handler: (change: MessagesChange) => void) => () => void
+  onMoveFailed: (handler: (failure: MailMoveFailure) => void) => () => void
+}
+
+export type MailMoveFailure = Pick<PendingArchiveBatch, 'id' | 'mode' | 'entries'> & {
+  retryable: PendingArchiveBatch['entries']
+}
+
+export type MessagesChange = {
+  accountId?: string
+  folder?: MessageFolder
+  /** Messages that were durably added in this update, scoped to account and folder. */
+  received?: { uid: number; uidValidity: number }[]
 }
 
 // ---------------------------------------------------------------------------
@@ -1224,18 +1248,57 @@ export type ContactsApi = {
   macDisconnect: () => Promise<MacContactsState>
 }
 
-/** Outcome of a manual fetch across every account. */
+export type MailSyncFailure =
+  | 'permission'
+  | 'offline'
+  | 'timeout'
+  | 'connection'
+  | 'credentials'
+  | 'server'
+  | 'unknown'
+
+export type MailFolderSyncStatus = {
+  phase: 'idle' | 'checking' | 'receiving' | 'succeeded' | 'failed' | 'unavailable'
+  round: number
+  received: number
+  manual: boolean
+  retrying: boolean
+  lastSuccessfulAt: number | null
+  finishedAt: number | null
+  failure: MailSyncFailure | null
+}
+
+export type MailAccountSyncStatus = {
+  accountId: string
+  email: string
+  label: string | null
+  folders: Record<MessageFolder, MailFolderSyncStatus>
+}
+
+export type MailSyncSnapshot = {
+  revision: number
+  accounts: MailAccountSyncStatus[]
+}
+
+export type MailFetchRequest = {
+  accountIds?: string[]
+  /** Continue the displayed result for the affected accounts. */
+  retry?: boolean
+}
+
+/** Outcome of a manual fetch across the requested accounts. */
 export type FetchSummary = {
   added: number
-  /** Accounts whose fetch failed (their error is logged, not fatal). */
   failed: number
 }
 
 export type SyncApi = {
   /** Trigger an immediate sync (single account or all). */
   trigger: (accountId?: string) => Promise<void>
-  /** Pull new mail from every account now, then report how much arrived. */
-  fetchAll: () => Promise<FetchSummary>
+  /** Pull new mail from all accounts or a specified set. */
+  fetchAll: (request?: MailFetchRequest) => Promise<FetchSummary>
+  getState: () => Promise<MailSyncSnapshot>
+  onState: (handler: (snapshot: MailSyncSnapshot) => void) => () => void
 }
 
 // ---------------------------------------------------------------------------
@@ -1281,8 +1344,7 @@ export type AiDraftReplyRequest = {
 
 /**
  * Request for the "Analyze again" action. Either one message (`accountId` +
- * `uid`) or a whole visible bucket (the list view's current `query`). The
- * main process clears the cached verdict and re-runs the AI pass immediately.
+ * `uid`) or a whole visible bucket (the list view's current `query`).
  */
 export type AiReanalyzeRequest = { accountId: string; uid: number } | { query: MessagesQuery }
 
@@ -1291,13 +1353,23 @@ export type AiReanalyzeResult = {
   queued: number
 }
 
+export type AiAnalysisProgress = {
+  status: 'queued' | 'running' | 'finished' | 'cancelled'
+  total: number
+  succeeded: number
+  failed: number
+}
+
 export type AiApi = {
   /** Classify a cached message using the configured provider + categories. */
   categorize: (accountId: string, uid: number) => Promise<CategorizationResult>
   /** Generate a reply body from the user's instruction + source message. */
   draftReply: (request: AiDraftReplyRequest) => Promise<string>
-  /** Clear the cached verdict and let the AI (re-)review these messages. */
-  reanalyze: (request: AiReanalyzeRequest) => Promise<AiReanalyzeResult>
+  /** Review the messages again, retaining existing results until replaced. */
+  reanalyze: (request: AiReanalyzeRequest, operationId?: string) => Promise<AiReanalyzeResult>
+  onAnalysisProgress: (
+    handler: (operationId: string, progress: AiAnalysisProgress) => void
+  ) => () => void
   /** One-paragraph catch-up digest of the messages currently in a bucket. */
   digest: (request: AiDigestRequest) => Promise<AiDigestResult>
   /** Summarize the whole conversation this message belongs to. */
@@ -1429,6 +1501,7 @@ export type AppApi = {
    * Bundle the app's log files with version + device info and prompt the user
    * to save it. Reveals the saved file in Finder on success.
    */
-  exportLogs: () => Promise<ExportLogsResult>
+  exportLogs: (operationId?: string) => Promise<ExportLogsResult>
+  onLogsWriting: (handler: (operationId: string) => void) => () => void
   onUpdateState: (handler: (state: UpdateState) => void) => () => void
 }

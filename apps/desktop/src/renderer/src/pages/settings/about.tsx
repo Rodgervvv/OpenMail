@@ -8,7 +8,7 @@ import {
   Loader2Icon,
   RefreshCwIcon
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { type TFunction, useI18n } from '@/lib/i18n'
 
@@ -55,15 +55,32 @@ export function SettingsAboutPage(): React.JSX.Element {
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [updateState, setUpdateState] = useState<UpdateState>({ status: 'idle' })
   const [manualError, setManualError] = useState<string | null>(null)
-  const [exporting, setExporting] = useState(false)
+  const [exporting, setExporting] = useState<'choosing' | 'writing' | null>(null)
+  const exportOperation = useRef<string | null>(null)
   const [exportStatus, setExportStatus] = useState<string | null>(null)
+  const [installing, setInstalling] = useState(false)
 
   useEffect(() => {
     window.api.app.info().then(setInfo)
     window.api.app.getUpdateState().then(setUpdateState)
-    const off = window.api.app.onUpdateState(setUpdateState)
-    return off
+    const offUpdate = window.api.app.onUpdateState((next) => {
+      setUpdateState(next)
+      if (next.status !== 'downloaded') setInstalling(false)
+    })
+    const offLogs = window.api.app.onLogsWriting((operation) => {
+      if (operation === exportOperation.current) setExporting('writing')
+    })
+    return () => {
+      offUpdate()
+      offLogs()
+    }
   }, [])
+
+  useEffect(() => {
+    if (!installing) return
+    const timer = window.setTimeout(() => setInstalling(false), 12_000)
+    return () => window.clearTimeout(timer)
+  }, [installing])
 
   const isBusy =
     updateState.status === 'checking' ||
@@ -81,8 +98,12 @@ export function SettingsAboutPage(): React.JSX.Element {
   }
 
   function handleInstall(): void {
-    window.api.app.quitAndInstall().catch(() => {
-      // Ignore — nothing actionable for the user.
+    setManualError(null)
+    const willRestart = updateState.status === 'downloaded' && !updateState.manualInstall
+    setInstalling(willRestart)
+    window.api.app.quitAndInstall().catch((error) => {
+      setManualError(errorMessage(error))
+      setInstalling(false)
     })
   }
 
@@ -93,17 +114,21 @@ export function SettingsAboutPage(): React.JSX.Element {
   }
 
   async function handleExportLogs(): Promise<void> {
+    if (exportOperation.current) return
+    const operation = crypto.randomUUID()
+    exportOperation.current = operation
     setExportStatus(null)
-    setExporting(true)
+    setExporting('choosing')
     try {
-      const result = await window.api.app.exportLogs()
+      const result = await window.api.app.exportLogs(operation)
       if (result.saved) {
         setExportStatus(t('about.logsSaved'))
       }
     } catch (err) {
       setExportStatus(t('about.logsExportFailed', { error: errorMessage(err) }))
     } finally {
-      setExporting(false)
+      exportOperation.current = null
+      setExporting(null)
     }
   }
 
@@ -147,24 +172,34 @@ export function SettingsAboutPage(): React.JSX.Element {
             variant="outline"
             size="sm"
             onClick={updateState.status === 'downloaded' ? handleInstall : handleCheck}
-            disabled={isBusy}
+            disabled={isBusy || installing}
           >
-            {updateState.status === 'checking' ? (
-              <Loader2Icon className="animate-spin" />
+            {updateState.status === 'checking' || installing ? (
+              <Loader2Icon className="motion-safe:animate-spin" />
             ) : updateState.status === 'downloading' || updateState.status === 'available' ? (
               <DownloadIcon />
             ) : (
               <RefreshCwIcon />
             )}
-            {updateState.status === 'downloaded'
-              ? updateState.manualInstall
-                ? t('about.openDownloadedUpdate')
-                : t('about.installOnQuit')
-              : t('about.checkForUpdates')}
+            {installing
+              ? t('nav.restarting')
+              : updateState.status === 'downloaded'
+                ? updateState.manualInstall
+                  ? t('about.openDownloadedUpdate')
+                  : t('about.installOnQuit')
+                : t('about.checkForUpdates')}
           </Button>
         </div>
-        {status && <p className="text-xs text-muted-foreground">{status}</p>}
-        {manualError && <p className="text-xs text-destructive">{manualError}</p>}
+        {status && (
+          <p role="status" className="text-xs text-muted-foreground">
+            {status}
+          </p>
+        )}
+        {manualError && (
+          <p role="alert" className="text-xs text-destructive">
+            {manualError}
+          </p>
+        )}
       </div>
 
       <div className="space-y-2">
@@ -175,12 +210,22 @@ export function SettingsAboutPage(): React.JSX.Element {
           variant="outline"
           size="sm"
           onClick={handleExportLogs}
-          disabled={exporting}
+          disabled={exporting !== null}
         >
-          {exporting ? <Loader2Icon className="animate-spin" /> : <FileTextIcon />}
-          {t('about.exportLogs')}
+          {exporting ? <Loader2Icon className="motion-safe:animate-spin" /> : <FileTextIcon />}
+          {t(
+            exporting === 'choosing'
+              ? 'about.choosingLogLocation'
+              : exporting === 'writing'
+                ? 'about.writingLogs'
+                : 'about.exportLogs'
+          )}
         </Button>
-        {exportStatus && <p className="text-xs text-muted-foreground">{exportStatus}</p>}
+        {exportStatus && (
+          <p role="status" className="text-xs text-muted-foreground">
+            {exportStatus}
+          </p>
+        )}
       </div>
     </section>
   )

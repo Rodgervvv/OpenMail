@@ -1,10 +1,13 @@
 import { electronAPI } from '@electron-toolkit/preload'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { UiLanguage } from '../shared/i18n'
+import type { PermissionsApi } from '../shared/permissions'
 import type {
   Account,
   AccountDraft,
+  AccountSetupPhase,
   AccountsApi,
+  AiAnalysisProgress,
   AiApi,
   AiApiConfig,
   AiApiCredentials,
@@ -41,10 +44,14 @@ import type {
   MacContactsImportResult,
   MacContactsState,
   MacContactsStatus,
+  MailFetchRequest,
+  MailMoveFailure,
+  MailSyncSnapshot,
   Message,
   MessageCounts,
   MessageFolder,
   MessagesApi,
+  MessagesChange,
   MessagesQuery,
   MessageWithBody,
   PendingArchiveBatch,
@@ -113,7 +120,19 @@ const settings: SettingsApi = {
 const accounts: AccountsApi = {
   list: () => ipcRenderer.invoke('accounts:list') as Promise<Account[]>,
   test: (draft: AccountDraft) => ipcRenderer.invoke('accounts:test', draft) as Promise<void>,
-  add: (draft: AccountDraft) => ipcRenderer.invoke('accounts:add', draft) as Promise<Account>,
+  add: (draft, operationId) =>
+    ipcRenderer.invoke('accounts:add', draft, operationId) as Promise<Account>,
+  updatePassword: (id, password, operationId) =>
+    ipcRenderer.invoke('accounts:updatePassword', id, password, operationId) as Promise<Account>,
+  onSetupProgress: (handler) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      operationId: string,
+      phase: AccountSetupPhase
+    ): void => handler(operationId, phase)
+    ipcRenderer.on('accounts:setupProgress', listener)
+    return () => ipcRenderer.removeListener('accounts:setupProgress', listener)
+  },
   remove: (id: string) => ipcRenderer.invoke('accounts:remove', id) as Promise<void>,
   setLabel: (id: string, label: string | null) =>
     ipcRenderer.invoke('accounts:setLabel', id, label) as Promise<Account>,
@@ -125,8 +144,21 @@ const messages: MessagesApi = {
   list: (query: MessagesQuery) => ipcRenderer.invoke('messages:list', query) as Promise<Message[]>,
   get: (accountId: string, uid: number, folder: MessageFolder = 'inbox') =>
     ipcRenderer.invoke('messages:get', accountId, uid, folder) as Promise<MessageWithBody | null>,
-  setSeen: (accountId: string, uid: number, seen: boolean, folder: MessageFolder = 'inbox') =>
-    ipcRenderer.invoke('messages:setSeen', accountId, uid, seen, folder) as Promise<void>,
+  setSeen: (
+    accountId: string,
+    uid: number,
+    seen: boolean,
+    folder: MessageFolder = 'inbox',
+    background = false
+  ) =>
+    ipcRenderer.invoke(
+      'messages:setSeen',
+      accountId,
+      uid,
+      seen,
+      folder,
+      background
+    ) as Promise<void>,
   setFlagged: (accountId: string, uid: number, flagged: boolean) =>
     ipcRenderer.invoke('messages:setFlagged', accountId, uid, flagged) as Promise<void>,
   setCategory: (accountId: string, uid: number, categoryId: string | null) =>
@@ -149,18 +181,33 @@ const messages: MessagesApi = {
     ipcRenderer.invoke('messages:setNeedsReply', accountId, uid, needsReply) as Promise<void>,
   setPriority: (accountId: string, uid: number, priority: AiPriority | null) =>
     ipcRenderer.invoke('messages:setPriority', accountId, uid, priority) as Promise<void>,
-  onChanged: (handler: () => void) => {
-    const listener = (): void => handler()
+  onChanged: (handler: (change: MessagesChange) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, change: MessagesChange = {}): void =>
+      handler(change)
     ipcRenderer.on('messages:changed', listener)
     return () => {
       ipcRenderer.removeListener('messages:changed', listener)
     }
+  },
+  onMoveFailed: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, failure: MailMoveFailure): void =>
+      handler(failure)
+    ipcRenderer.on('messages:moveFailed', listener)
+    return () => ipcRenderer.removeListener('messages:moveFailed', listener)
   }
 }
 
 const sync: SyncApi = {
   trigger: (accountId?: string) => ipcRenderer.invoke('sync:trigger', accountId) as Promise<void>,
-  fetchAll: () => ipcRenderer.invoke('sync:fetchAll') as Promise<FetchSummary>
+  fetchAll: (request?: MailFetchRequest) =>
+    ipcRenderer.invoke('sync:fetchAll', request) as Promise<FetchSummary>,
+  getState: () => ipcRenderer.invoke('sync:getState') as Promise<MailSyncSnapshot>,
+  onState: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, snapshot: MailSyncSnapshot): void =>
+      handler(snapshot)
+    ipcRenderer.on('sync:state', listener)
+    return () => ipcRenderer.removeListener('sync:state', listener)
+  }
 }
 
 const ai: AiApi = {
@@ -168,8 +215,17 @@ const ai: AiApi = {
     ipcRenderer.invoke('ai:categorize', accountId, uid) as Promise<CategorizationResult>,
   draftReply: (request: AiDraftReplyRequest) =>
     ipcRenderer.invoke('ai:draftReply', request) as Promise<string>,
-  reanalyze: (request: AiReanalyzeRequest) =>
-    ipcRenderer.invoke('ai:reanalyze', request) as Promise<AiReanalyzeResult>,
+  reanalyze: (request: AiReanalyzeRequest, operationId?: string) =>
+    ipcRenderer.invoke('ai:reanalyze', request, operationId) as Promise<AiReanalyzeResult>,
+  onAnalysisProgress: (handler) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      operationId: string,
+      progress: AiAnalysisProgress
+    ): void => handler(operationId, progress)
+    ipcRenderer.on('ai:analysisProgress', listener)
+    return () => ipcRenderer.removeListener('ai:analysisProgress', listener)
+  },
   digest: (request: AiDigestRequest) =>
     ipcRenderer.invoke('ai:digest', request) as Promise<AiDigestResult>,
   summarizeThread: (accountId: string, uid: number) =>
@@ -210,6 +266,22 @@ const deviceSync: DeviceSyncApi = {
   }
 }
 
+const permissions: PermissionsApi = {
+  getSnapshot: () => ipcRenderer.invoke('permissions:getSnapshot'),
+  respond: (id, decision) => ipcRenderer.invoke('permissions:respond', id, decision),
+  openSettings: (kind) => ipcRenderer.invoke('permissions:openSettings', kind),
+  onChanged: (handler) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      snapshot: Awaited<ReturnType<PermissionsApi['getSnapshot']>>
+    ): void => handler(snapshot)
+    ipcRenderer.on('permissions:changed', listener)
+    return () => {
+      ipcRenderer.removeListener('permissions:changed', listener)
+    }
+  }
+}
+
 const appApi: AppApi = {
   info: () => ipcRenderer.invoke('app:info') as Promise<AppInfo>,
   locale: () => ipcRenderer.invoke('app:locale') as Promise<string>,
@@ -237,7 +309,14 @@ const appApi: AppApi = {
   quitAndInstall: () => ipcRenderer.invoke('app:quitAndInstall') as Promise<void>,
   openExternal: (url: string) => ipcRenderer.invoke('app:openExternal', url) as Promise<void>,
   copyText: (text: string) => ipcRenderer.invoke('app:copyText', text) as Promise<void>,
-  exportLogs: () => ipcRenderer.invoke('app:exportLogs') as Promise<ExportLogsResult>,
+  exportLogs: (operationId) =>
+    ipcRenderer.invoke('app:exportLogs', operationId) as Promise<ExportLogsResult>,
+  onLogsWriting: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, operationId: string): void =>
+      handler(operationId)
+    ipcRenderer.on('app:logsWriting', listener)
+    return () => ipcRenderer.removeListener('app:logsWriting', listener)
+  },
   onUpdateState: (handler: (state: UpdateState) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, state: UpdateState): void => handler(state)
     ipcRenderer.on('app:updateState', listener)
@@ -271,6 +350,7 @@ const api = {
   ai,
   contacts,
   deviceSync,
+  permissions,
   smartBoards,
   app: appApi
 }

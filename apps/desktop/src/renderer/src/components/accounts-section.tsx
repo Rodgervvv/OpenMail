@@ -1,11 +1,20 @@
 import { type Account, FETCH_WINDOWS, IMAP_PROVIDERS } from '@shared/settings'
-import { ChevronDownIcon, ChevronUpIcon, MailIcon, PlusIcon, Trash2Icon } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import {
+  ChevronDownIcon,
+  ChevronUpIcon,
+  Loader2Icon,
+  MailIcon,
+  PlusIcon,
+  Trash2Icon
+} from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { toast } from 'sonner'
 import { AddAccountDialog } from '@/components/add-account-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { type TFunction, useT } from '@/lib/i18n'
+import { useAccountSetup } from '@/hooks/use-account-setup'
+import { type TFunction, useI18n } from '@/lib/i18n'
 
 function providerLabel(t: TFunction, value: Account['provider']): string {
   const entry = IMAP_PROVIDERS.find((p) => p.value === value)
@@ -19,7 +28,8 @@ function AccountRow({
   onMoveUp,
   onMoveDown,
   canMoveUp,
-  canMoveDown
+  canMoveDown,
+  removing
 }: {
   account: Account
   onChange: (next: Account) => void
@@ -28,9 +38,11 @@ function AccountRow({
   onMoveDown: () => void
   canMoveUp: boolean
   canMoveDown: boolean
+  removing: boolean
 }): React.JSX.Element {
-  const t = useT()
+  const { t, errorMessage } = useI18n()
   const [label, setLabel] = useState<string>(account.label ?? '')
+  const [saving, setSaving] = useState(false)
 
   // Keep local input in sync if the parent updates the account (e.g., after another save).
   useEffect(() => {
@@ -40,9 +52,17 @@ function AccountRow({
   async function commitLabel(): Promise<void> {
     const next = label.trim()
     const current = account.label ?? ''
-    if (next === current) return
-    const updated = await window.api.accounts.setLabel(account.id, next.length > 0 ? next : null)
-    onChange(updated)
+    if (next === current || saving || removing) return
+    setSaving(true)
+    try {
+      const updated = await window.api.accounts.setLabel(account.id, next.length > 0 ? next : null)
+      onChange(updated)
+    } catch (error) {
+      setLabel(current)
+      toast.error(errorMessage(error))
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -74,6 +94,7 @@ function AccountRow({
       <div className="min-w-0 flex-1 space-y-1">
         <Input
           value={label}
+          disabled={saving || removing}
           onChange={(e) => setLabel(e.target.value)}
           onBlur={commitLabel}
           onKeyDown={(e) => {
@@ -104,28 +125,158 @@ function AccountRow({
         variant="ghost"
         size="sm"
         onClick={onRemove}
+        disabled={removing}
         aria-label={t('accounts.remove', { email: account.email })}
       >
-        <Trash2Icon />
+        {removing ? <Loader2Icon className="motion-safe:animate-spin" /> : <Trash2Icon />}
       </Button>
     </li>
   )
 }
 
+function AccountCheck({
+  account,
+  serverIssue
+}: {
+  account: Account
+  serverIssue: boolean
+}): React.JSX.Element {
+  const { t, errorMessage } = useI18n()
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const { pendingLabel, run } = useAccountSetup()
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!serverIssue) input.current?.focus()
+  }, [serverIssue])
+  async function update(event: React.FormEvent): Promise<void> {
+    event.preventDefault()
+    if (!password || pendingLabel) return
+    setError(null)
+    setSaved(false)
+    try {
+      await run((operationId) =>
+        window.api.accounts.updatePassword(account.id, password, operationId)
+      )
+      setSaved(true)
+      setPassword('')
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+  if (serverIssue) {
+    return (
+      <section className="space-y-3 rounded-xl bg-muted/55 p-4" data-account-check={account.id}>
+        <div>
+          <h3 className="text-sm font-semibold">
+            {t('mailSync.checkAccount')} · {account.label || account.email}
+          </h3>
+          <p className="mt-1 text-xs text-muted-foreground">{account.email}</p>
+        </div>
+        <p className="text-sm text-muted-foreground">{t('mailSync.server')}</p>
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+          <dt className="font-medium">IMAP</dt>
+          <dd>
+            {account.imap.host}:{account.imap.port} · {account.imap.encryption}
+          </dd>
+          <dt className="font-medium">SMTP</dt>
+          <dd>
+            {account.smtp.host}:{account.smtp.port} · {account.smtp.encryption}
+          </dd>
+        </dl>
+        <Link to="/mail/inbox" className="mail-list-action text-primary inline-block text-sm">
+          {t('common.back')}
+        </Link>
+      </section>
+    )
+  }
+
+  return (
+    <form
+      onSubmit={update}
+      className="space-y-3 rounded-xl bg-muted/55 p-4"
+      data-account-check={account.id}
+    >
+      <div>
+        <h3 className="text-sm font-semibold">
+          {t('mailSync.checkAccount')} · {account.label || account.email}
+        </h3>
+        <p className="mt-1 text-xs text-muted-foreground">{account.email}</p>
+      </div>
+      <label htmlFor="account-replacement-password" className="block max-w-sm space-y-1">
+        <span className="text-xs font-medium">{t('accounts.appPassword')}</span>
+        <Input
+          id="account-replacement-password"
+          ref={input}
+          type="password"
+          autoComplete="new-password"
+          value={password}
+          onChange={(event) => {
+            setPassword(event.target.value)
+            setSaved(false)
+          }}
+          disabled={pendingLabel !== null}
+        />
+        <span className="text-xs text-muted-foreground">{t('accounts.checkCredentialsHint')}</span>
+      </label>
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+      {saved && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {t('accounts.credentialsSaved')}
+        </p>
+      )}
+      <Button type="submit" size="sm" disabled={!password || pendingLabel !== null}>
+        {pendingLabel && <Loader2Icon className="motion-safe:animate-spin" />}
+        {t(pendingLabel ?? 'accounts.updateCredentials')}
+      </Button>
+    </form>
+  )
+}
+
 export function AccountsSection(): React.JSX.Element {
-  const t = useT()
+  const { t, errorMessage } = useI18n()
   const navigate = useNavigate()
+  const [search] = useSearchParams()
   const [accounts, setAccounts] = useState<Account[] | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [removingId, setRemovingId] = useState<string | null>(null)
+  const [reordering, setReordering] = useState(false)
   /** The account just added, held until the dialog's confirmation is closed. */
   const [addedAccount, setAddedAccount] = useState<Account | null>(null)
 
   useEffect(() => {
-    window.api.accounts.list().then(setAccounts)
-  }, [])
+    void loadAttempt
+    let cancelled = false
+    window.api.accounts
+      .list()
+      .then((list) => {
+        if (!cancelled) setAccounts(list)
+      })
+      .catch((error) => {
+        if (!cancelled) setLoadError(errorMessage(error))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [loadAttempt, errorMessage])
 
   async function handleRemove(id: string): Promise<void> {
-    await window.api.accounts.remove(id)
-    setAccounts((current) => (current ? current.filter((a) => a.id !== id) : current))
+    if (removingId || reordering) return
+    setRemovingId(id)
+    try {
+      await window.api.accounts.remove(id)
+      setAccounts((current) => (current ? current.filter((a) => a.id !== id) : current))
+    } catch (error) {
+      toast.error(errorMessage(error))
+    } finally {
+      setRemovingId(null)
+    }
   }
 
   /** After the confirmation, jump to the new account's inbox where mail lands. */
@@ -133,7 +284,7 @@ export function AccountsSection(): React.JSX.Element {
     const account = addedAccount
     setAddedAccount(null)
     if (!account) return
-    navigate(`/inbox/${account.id}`)
+    navigate(`/mail/${account.id}/inbox`)
   }
 
   function handleUpdate(updated: Account): void {
@@ -143,22 +294,28 @@ export function AccountsSection(): React.JSX.Element {
   }
 
   async function handleMove(index: number, delta: -1 | 1): Promise<void> {
-    if (!accounts) return
+    if (!accounts || reordering || removingId) return
     const target = index + delta
     if (target < 0 || target >= accounts.length) return
     const next = accounts.slice()
     const [moved] = next.splice(index, 1)
     next.splice(target, 0, moved)
     setAccounts(next)
+    setReordering(true)
     try {
       const saved = await window.api.accounts.reorder(next.map((a) => a.id))
       setAccounts(saved)
     } catch (err) {
       // Revert on failure.
       setAccounts(accounts)
-      console.error('[accounts] reorder failed:', err)
+      toast.error(errorMessage(err))
+    } finally {
+      setReordering(false)
     }
   }
+
+  const inspect = search.get('inspect')
+  const checkedAccount = accounts?.find((account) => account.id === inspect)
 
   return (
     <section className="space-y-4">
@@ -182,7 +339,21 @@ export function AccountsSection(): React.JSX.Element {
         />
       </div>
 
-      {accounts === null ? (
+      {loadError ? (
+        <div role="status" className="space-y-2 text-sm text-muted-foreground">
+          <p>{loadError}</p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setLoadError(null)
+              setLoadAttempt((value) => value + 1)
+            }}
+          >
+            {t('common.retry')}
+          </Button>
+        </div>
+      ) : accounts === null ? (
         <div className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
           {t('common.loading')}
         </div>
@@ -202,11 +373,19 @@ export function AccountsSection(): React.JSX.Element {
               onRemove={() => handleRemove(account.id)}
               onMoveUp={() => handleMove(index, -1)}
               onMoveDown={() => handleMove(index, 1)}
-              canMoveUp={index > 0}
-              canMoveDown={index < accounts.length - 1}
+              canMoveUp={index > 0 && !reordering && removingId === null}
+              canMoveDown={index < accounts.length - 1 && !reordering && removingId === null}
+              removing={removingId === account.id}
             />
           ))}
         </ul>
+      )}
+      {checkedAccount && (
+        <AccountCheck
+          key={checkedAccount.id}
+          account={checkedAccount}
+          serverIssue={search.get('reason') === 'server'}
+        />
       )}
     </section>
   )

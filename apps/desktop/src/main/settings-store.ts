@@ -4,6 +4,7 @@ import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { app, safeStorage } from 'electron'
 import { i18nError, isUiLanguage, UI_LANGUAGE_DEFAULT, type UiLanguage } from '../shared/i18n'
+import type { PermissionCopyKey } from '../shared/permissions'
 import {
   AI_API_CONFIG_DEFAULT,
   AI_API_PROTOCOLS,
@@ -49,6 +50,7 @@ import {
   WINDOW_STYLES,
   type WindowStyle
 } from '../shared/settings'
+import { isPermissionDeniedError, withKeychainPermission } from './permission-gate'
 
 const AI_REPLY_INSTRUCTIONS_MAX = 4000
 
@@ -823,10 +825,13 @@ export async function setAiApi(credentials: AiApiCredentials): Promise<UiSetting
   if (credentials.clearKey) {
     encryptedApiKey = null
   } else if (credentials.apiKey !== undefined && credentials.apiKey.length > 0) {
-    if (!safeStorage.isEncryptionAvailable()) {
-      throw i18nError('errors.secureStorageStoreKey')
-    }
-    encryptedApiKey = safeStorage.encryptString(credentials.apiKey).toString('base64')
+    const apiKey = credentials.apiKey
+    encryptedApiKey = await withKeychainPermission('aiSave', () => {
+      if (!safeStorage.isEncryptionAvailable()) {
+        throw i18nError('errors.secureStorageStoreKey')
+      }
+      return safeStorage.encryptString(apiKey).toString('base64')
+    })
   }
   const next: PersistedSettings = {
     ...current,
@@ -862,14 +867,16 @@ export async function getAiApiConfig(): Promise<AiApiConfig | null> {
   return (await read()).aiApi
 }
 
-export async function getApiKey(): Promise<string | null> {
+export async function getApiKey(copy: PermissionCopyKey = 'aiUse'): Promise<string | null> {
   const settings = await read()
   const blob = settings.encryptedApiKey
   if (!blob) return null
-  if (!safeStorage.isEncryptionAvailable()) {
-    throw i18nError('errors.secureStorageReadKey')
-  }
-  return safeStorage.decryptString(Buffer.from(blob, 'base64'))
+  return withKeychainPermission(copy, () => {
+    if (!safeStorage.isEncryptionAvailable()) {
+      throw i18nError('errors.secureStorageReadKey')
+    }
+    return safeStorage.decryptString(Buffer.from(blob, 'base64'))
+  })
 }
 
 export async function setSyncFromMs(ms: number): Promise<UiSettings> {
@@ -1166,17 +1173,22 @@ function requireSecureStorage(): void {
   }
 }
 
-function encryptValue(value: string): string {
-  requireSecureStorage()
-  return safeStorage.encryptString(value).toString('base64')
+function encryptValue(value: string, copy: PermissionCopyKey): Promise<string> {
+  return withKeychainPermission(copy, () => {
+    requireSecureStorage()
+    return safeStorage.encryptString(value).toString('base64')
+  })
 }
 
-function decryptSecret(blob: string | null): string | null {
+async function decryptSecret(blob: string | null, copy: PermissionCopyKey): Promise<string | null> {
   if (!blob) return null
-  if (!safeStorage.isEncryptionAvailable()) return null
   try {
-    return safeStorage.decryptString(Buffer.from(blob, 'base64'))
+    return await withKeychainPermission(copy, () => {
+      if (!safeStorage.isEncryptionAvailable()) return null
+      return safeStorage.decryptString(Buffer.from(blob, 'base64'))
+    })
   } catch (err) {
+    if (isPermissionDeniedError(err)) throw err
     console.error('[settings] could not decrypt a device-sync secret:', err)
     return null
   }
@@ -1195,12 +1207,15 @@ function normalizeWebDavUrl(value: string | undefined, preset: 'jianguoyun' | 'c
  * from the stored config. Used both by "Test connection" (no writes) and by
  * configure (which then encrypts and persists them).
  */
-export async function resolveDeviceSyncSetup(setup: DeviceSyncSetup): Promise<DeviceSyncSecrets> {
+export async function resolveDeviceSyncSetup(
+  setup: DeviceSyncSetup,
+  copy: PermissionCopyKey = 'deviceSyncTest'
+): Promise<DeviceSyncSecrets> {
   const current = await read()
   const previous = current.deviceSync
   const passphrase = setup.passphrase?.trim()
     ? setup.passphrase.trim()
-    : decryptSecret(previous.encryptedPassphrase)
+    : await decryptSecret(previous.encryptedPassphrase, copy)
 
   if (setup.transport === 'webdav') {
     const input = setup.webdav
@@ -1208,7 +1223,7 @@ export async function resolveDeviceSyncSetup(setup: DeviceSyncSetup): Promise<De
     const username = input?.username.trim() ?? ''
     const password = input?.password?.trim()
       ? input.password.trim()
-      : decryptSecret(previous.webdav?.encryptedPassword ?? null)
+      : await decryptSecret(previous.webdav?.encryptedPassword ?? null, copy)
     if (!url || !username) throw i18nError('errors.deviceSync.missingFields')
     if (!password) throw i18nError('errors.deviceSync.missingFields')
     if (!passphrase) throw i18nError('errors.deviceSync.missingPassphrase')
@@ -1246,7 +1261,7 @@ export async function resolveDeviceSyncSetup(setup: DeviceSyncSetup): Promise<De
   const databaseUrl = setup.libsql?.databaseUrl.trim() ?? ''
   const authToken = setup.libsql?.authToken?.trim()
     ? setup.libsql.authToken.trim()
-    : decryptSecret(previous.libsql?.encryptedToken ?? null)
+    : await decryptSecret(previous.libsql?.encryptedToken ?? null, copy)
   if (!databaseUrl || !authToken) throw i18nError('errors.deviceSync.missingFields')
   return {
     transport: 'libsql',
@@ -1263,7 +1278,7 @@ export async function resolveDeviceSyncSetup(setup: DeviceSyncSetup): Promise<De
  * users do not lose it when they try a file transport.
  */
 export async function configureDeviceSync(setup: DeviceSyncSetup): Promise<UiSettings> {
-  const secrets = await resolveDeviceSyncSetup(setup)
+  const secrets = await resolveDeviceSyncSetup(setup, 'deviceSyncSave')
   const current = await read()
   const previous = current.deviceSync
   const next: PersistedDeviceSync = {
@@ -1284,7 +1299,7 @@ export async function configureDeviceSync(setup: DeviceSyncSetup): Promise<UiSet
       preset: setup.transport === 'webdav' ? (setup.webdav?.preset ?? 'custom') : 'custom',
       url: secrets.webdav.url,
       username: secrets.webdav.username,
-      encryptedPassword: encryptValue(secrets.webdav.password),
+      encryptedPassword: await encryptValue(secrets.webdav.password, 'deviceSyncSave'),
       directory: secrets.webdav.directory,
       allowSelfSigned: secrets.webdav.allowSelfSigned
     }
@@ -1295,10 +1310,12 @@ export async function configureDeviceSync(setup: DeviceSyncSetup): Promise<UiSet
   if (secrets.transport === 'libsql' && secrets.libsql) {
     next.libsql = {
       databaseUrl: secrets.libsql.databaseUrl,
-      encryptedToken: encryptValue(secrets.libsql.authToken)
+      encryptedToken: await encryptValue(secrets.libsql.authToken, 'deviceSyncSave')
     }
   }
-  next.encryptedPassphrase = secrets.passphrase ? encryptValue(secrets.passphrase) : null
+  next.encryptedPassphrase = secrets.passphrase
+    ? await encryptValue(secrets.passphrase, 'deviceSyncSave')
+    : null
 
   const nextSettings: PersistedSettings = { ...current, deviceSync: next }
   await write(nextSettings)
@@ -1322,14 +1339,16 @@ export async function disconnectDeviceSync(): Promise<UiSettings> {
  * or a stored secret can no longer be decrypted (e.g. the settings file was
  * copied from another machine, where safeStorage keys differ).
  */
-export async function getDeviceSyncSecrets(): Promise<DeviceSyncSecrets | null> {
+export async function getDeviceSyncSecrets(
+  copy: PermissionCopyKey = 'deviceSyncSync'
+): Promise<DeviceSyncSecrets | null> {
   const { deviceSync } = await read()
   if (!deviceSync.enabled || !deviceSync.transport) return null
-  const passphrase = decryptSecret(deviceSync.encryptedPassphrase)
+  const passphrase = await decryptSecret(deviceSync.encryptedPassphrase, copy)
 
   if (deviceSync.transport === 'webdav') {
     if (!deviceSync.webdav?.encryptedPassword) return null
-    const password = decryptSecret(deviceSync.webdav.encryptedPassword)
+    const password = await decryptSecret(deviceSync.webdav.encryptedPassword, copy)
     if (!password) return null
     return {
       transport: 'webdav',
@@ -1358,7 +1377,7 @@ export async function getDeviceSyncSecrets(): Promise<DeviceSyncSecrets | null> 
   }
 
   if (!deviceSync.libsql?.encryptedToken) return null
-  const authToken = decryptSecret(deviceSync.libsql.encryptedToken)
+  const authToken = await decryptSecret(deviceSync.libsql.encryptedToken, copy)
   if (!authToken) return null
   return {
     transport: 'libsql',

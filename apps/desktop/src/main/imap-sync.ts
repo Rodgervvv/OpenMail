@@ -1,7 +1,14 @@
+import { setImmediate as yieldToMain } from 'node:timers/promises'
 import { ImapFlow } from 'imapflow'
 import { simpleParser } from 'mailparser'
 import { i18nError } from '../shared/i18n'
-import { type Account, ARCHIVE_RETENTION_MS, type EmailAddress } from '../shared/settings'
+import type { PermissionCopyKey } from '../shared/permissions'
+import {
+  type Account,
+  ARCHIVE_RETENTION_MS,
+  type EmailAddress,
+  type MessageFolder
+} from '../shared/settings'
 import { getPassword } from './accounts-store'
 import { recordMessageAddresses } from './contacts-store'
 import {
@@ -33,6 +40,7 @@ import {
   updateFlags,
   upsertMessages
 } from './messages-store'
+import { withLocalNetworkPermission } from './permission-gate'
 import { noteBoardArrivals } from './smart-board-arrivals'
 import { extractVerificationCode } from './verification'
 
@@ -46,6 +54,15 @@ export type SyncResult = {
   deleted: number
 }
 
+export type ImapSyncProgress = { folder: MessageFolder } & (
+  | { type: 'receiving' | 'changed' | 'unavailable' }
+  | { type: 'stored'; uidValidity: number; uids: number[] }
+  | { type: 'succeeded'; at: number }
+  | { type: 'failed'; error: unknown }
+)
+
+type ReportSync = (event: ImapSyncProgress) => void
+
 const IMAP_SYNC_TIMEOUT_MS = 90_000
 /** Upper bound for a large backfill's extended timeout. */
 const IMAP_SYNC_TIMEOUT_MAX_MS = 30 * 60 * 1000
@@ -54,6 +71,7 @@ const IMAP_SYNC_TIMEOUT_MAX_MS = 30 * 60 * 1000
  * thousands of parsed bodies in memory before writing them to SQLite.
  */
 const FETCH_CHUNK_SIZE = 200
+const CACHE_BATCH_SIZE = 24
 
 function attachImapErrorHandler(client: ImapFlow, accountEmail: string): ImapFlow {
   client.on('error', (err) => {
@@ -79,39 +97,70 @@ function makeClient(account: Account, password: string): ImapFlow {
   )
 }
 
+function connectImapClient(
+  client: ImapFlow,
+  account: Account,
+  copy: PermissionCopyKey
+): Promise<void> {
+  return withLocalNetworkPermission(copy, account.imap.host, () => client.connect())
+}
+
 /** Lets a long backfill grow its timeout once the number of new messages is known. */
-type SyncTimeout = { extend: (ms: number) => void }
+type SyncTimeout = { extend: (ms: number) => void; check: () => void }
 
 async function withImapTimeout<T>(
   client: ImapFlow,
   accountEmail: string,
+  signal: AbortSignal | undefined,
   work: (timeout: SyncTimeout) => Promise<T>
 ): Promise<T> {
+  const startedAt = Date.now()
   let limitMs = IMAP_SYNC_TIMEOUT_MS
   let timeout: NodeJS.Timeout | null = null
-  const arm = (reject: (reason: Error) => void): void => {
-    if (timeout) clearTimeout(timeout)
-    timeout = setTimeout(() => {
-      console.error(`[imap] ${accountEmail} sync timed out after ${limitMs}ms`)
-      try {
-        client.close()
-      } catch {
-        // ignore forced-close failures
-      }
-      reject(new Error(`IMAP sync timed out for ${accountEmail}`))
-    }, limitMs)
+  let timeoutError: Error | null = null
+  const close = (): void => {
+    try {
+      client.close()
+    } catch {
+      // ignore forced-close failures
+    }
   }
+  const arm = (): void => {
+    if (timeout) clearTimeout(timeout)
+    timeout = setTimeout(
+      () => {
+        console.error(`[imap] ${accountEmail} sync timed out after ${limitMs}ms`)
+        timeoutError = Object.assign(new Error('IMAP sync timed out'), { code: 'ETIMEDOUT' })
+        close()
+      },
+      Math.max(0, limitMs - (Date.now() - startedAt))
+    )
+  }
+  const check = (): void => {
+    signal?.throwIfAborted()
+    if (timeoutError) throw timeoutError
+  }
+  check()
+  signal?.addEventListener('abort', close, { once: true })
+  arm()
   try {
-    return await Promise.race([
-      work({
-        extend: (ms) => {
-          limitMs = Math.min(Math.max(limitMs, ms), IMAP_SYNC_TIMEOUT_MAX_MS)
-        }
-      }),
-      new Promise<T>((_, reject) => arm(reject))
-    ])
+    const result = await work({
+      check,
+      extend: (ms) => {
+        const next = Math.min(Math.max(limitMs, ms), IMAP_SYNC_TIMEOUT_MAX_MS)
+        if (next === limitMs) return
+        limitMs = next
+        arm()
+      }
+    })
+    check()
+    return result
+  } catch (error) {
+    check()
+    throw error
   } finally {
     if (timeout) clearTimeout(timeout)
+    signal?.removeEventListener('abort', close)
   }
 }
 
@@ -256,25 +305,86 @@ async function parseFetchedMessage(msg: FetchableMessage): Promise<ParsedFetched
   }
 }
 
-/**
- * Sync the INBOX of one account into the local cache.
- * - Adds messages newer than `syncFromMs` (null = all mail) that aren't cached yet
- * - Updates flags for cached messages still in INBOX
- * - Marks missing-from-INBOX messages as archived; deletes them once their
- *   archive timestamp is older than `ARCHIVE_RETENTION_MS`
- * - Deletes messages older than `syncFromMs` (out of scope)
- * - Resets local cache if UIDVALIDITY changed
- */
+/** A failed SEARCH cannot be used to reconcile cached mail. */
+async function searchServerUids(
+  client: ImapFlow,
+  syncFromMs: number | null,
+  timeout: SyncTimeout
+): Promise<number[]> {
+  const uids = await client.search(syncFromMs === null ? {} : { since: new Date(syncFromMs) }, {
+    uid: true
+  })
+  timeout.check()
+  if (!Array.isArray(uids)) {
+    throw Object.assign(new Error('IMAP SEARCH did not return a UID list'), {
+      code: client.usable ? 'IMAP_SEARCH_FAILED' : 'EConnectionClosed'
+    })
+  }
+  return Array.from(new Set(uids.map(Number)))
+}
+
+/** Write the first available message promptly, then bound the size of cache writes. */
+async function fetchBodies(
+  client: ImapFlow,
+  uids: number[],
+  timeout: SyncTimeout,
+  save: (batch: ParsedFetchedMessage[]) => void
+): Promise<void> {
+  if (uids.length === 0) return
+  timeout.extend(IMAP_SYNC_TIMEOUT_MS + uids.length * 500)
+  uids.sort((a, b) => b - a)
+  let first = true
+  for (let start = 0; start < uids.length; start += FETCH_CHUNK_SIZE) {
+    let batch: ParsedFetchedMessage[] = []
+    const flush = (): void => {
+      if (batch.length === 0) return
+      timeout.check()
+      const pending = batch
+      batch = []
+      save(pending)
+      first = false
+    }
+    try {
+      for await (const message of client.fetch(
+        uids.slice(start, start + FETCH_CHUNK_SIZE),
+        { uid: true, envelope: true, flags: true, internalDate: true, source: true },
+        { uid: true }
+      )) {
+        timeout.check()
+        try {
+          const parsed = await parseFetchedMessage(message as FetchableMessage)
+          if (parsed) batch.push(parsed)
+        } catch (error) {
+          console.error(`[sync] failed to parse uid=${message.uid}:`, error)
+        }
+        if (batch.length > 0 && (first || batch.length >= CACHE_BATCH_SIZE)) {
+          flush()
+          await yieldToMain()
+        }
+      }
+    } finally {
+      flush()
+    }
+  }
+}
+
+/** Sync the INBOX and the available auxiliary folders into their local caches. */
 export async function syncAccount(
   account: Account,
-  syncFromMs: number | null
+  syncFromMs: number | null,
+  report: ReportSync,
+  signal?: AbortSignal
 ): Promise<SyncResult> {
-  const password = await getPassword(account.id)
-  if (!password) throw i18nError('errors.account.noPassword', { email: account.email })
+  const password = await getPassword(account.id, 'mail')
+  if (!password) {
+    throw Object.assign(i18nError('errors.account.noPassword', { email: account.email }), {
+      code: 'MISSING_CREDENTIALS'
+    })
+  }
 
   const client = makeClient(account, password)
-  return withImapTimeout(client, account.email, async (timeout) => {
-    await client.connect()
+  return withImapTimeout(client, account.email, signal, async (timeout) => {
+    await connectImapClient(client, account, 'mailNetwork')
 
     let added = 0
     let updated = 0
@@ -283,7 +393,9 @@ export async function syncAccount(
 
     try {
       const mailbox = await client.mailboxOpen('INBOX')
+      timeout.check()
       const uidValidity = Number(mailbox.uidValidity)
+      const serverUids = await searchServerUids(client, syncFromMs, timeout)
 
       const state = getSyncState(account.id)
       if (state.uidValidity !== null && state.uidValidity !== uidValidity) {
@@ -291,14 +403,12 @@ export async function syncAccount(
         // auxiliary Sent/Drafts caches have their own UIDVALIDITY state and
         // must survive an INBOX reset.
         deleteAllForAccount(account.id, { includeCompleted: false, includeFolders: false })
+        report({ folder: 'inbox', type: 'changed' })
       }
-
-      // A null floor means the account syncs every message in INBOX.
-      const serverUidsRaw =
-        (await client.search(syncFromMs === null ? {} : { since: new Date(syncFromMs) }, {
-          uid: true
-        })) || []
-      const serverUids = serverUidsRaw.map((n) => Number(n))
+      // Remember the new UID epoch even if the first pass in it only partly succeeds.
+      if (state.uidValidity !== uidValidity) {
+        setSyncState(account.id, uidValidity, state.lastSyncMs ?? 0)
+      }
 
       const localUids = new Set(listLocalUids(account.id, uidValidity))
       const completedUids = new Set(listCompletedUids(account.id, uidValidity))
@@ -306,54 +416,42 @@ export async function syncAccount(
       const newUids = serverUids.filter((uid) => !localUids.has(uid) && !completedUids.has(uid))
       const existingUids = serverUids.filter((uid) => localUids.has(uid) && !completedUids.has(uid))
 
-      // A large backfill is a real fetch, not a hang — give it time.
-      if (newUids.length > 0) timeout.extend(IMAP_SYNC_TIMEOUT_MS + newUids.length * 500)
-
       // --- Fetch full content for new messages, in chunks --------------------
-      for (let start = 0; start < newUids.length; start += FETCH_CHUNK_SIZE) {
-        const chunk = newUids.slice(start, start + FETCH_CHUNK_SIZE)
+      if (newUids.length > 0) report({ folder: 'inbox', type: 'receiving' })
+      await fetchBodies(client, newUids, timeout, (parsedBatch) => {
         const batch: UpsertMessage[] = []
-        for await (const msg of client.fetch(
-          chunk,
-          { uid: true, envelope: true, flags: true, internalDate: true, source: true },
-          { uid: true }
-        )) {
-          try {
-            const parsed = await parseFetchedMessage(msg as FetchableMessage)
-            if (!parsed) continue
-
-            const completedAt = completedAtForMessageId(account.id, parsed.messageId)
-            if (completedAt !== null) {
-              recordCompletedMapping({
-                accountId: account.id,
-                uidValidity,
-                uid: parsed.uid,
-                messageId: parsed.messageId,
-                dateMs: parsed.dateMs,
-                completedAt
-              })
-              continue
-            }
-
-            const verificationCode = extractVerificationCode(
-              parsed.subject,
-              parsed.bodyText || parsed.bodyHtml
-            )
-            batch.push({
+        for (const parsed of parsedBatch) {
+          const completedAt = completedAtForMessageId(account.id, parsed.messageId)
+          if (completedAt !== null) {
+            recordCompletedMapping({
               accountId: account.id,
               uidValidity,
-              ...parsed,
-              isVerification: verificationCode !== null,
-              verificationCode
+              uid: parsed.uid,
+              messageId: parsed.messageId,
+              dateMs: parsed.dateMs,
+              completedAt
             })
-          } catch (err) {
-            console.error(`[sync] failed to parse uid=${msg.uid} for ${account.email}:`, err)
+            continue
           }
+          const verificationCode = extractVerificationCode(
+            parsed.subject,
+            parsed.bodyText || parsed.bodyHtml
+          )
+          batch.push({
+            accountId: account.id,
+            uidValidity,
+            ...parsed,
+            isVerification: verificationCode !== null,
+            verificationCode
+          })
         }
+        if (batch.length === 0) return
         upsertMessages(batch)
         if (state.lastSyncMs !== null && state.uidValidity === uidValidity) {
           noteBoardArrivals(account.id, batch)
         }
+        added += batch.length
+        report({ folder: 'inbox', type: 'stored', uidValidity, uids: batch.map((m) => m.uid) })
         // Join any older rows already in this thread onto its true root.
         for (const m of batch) {
           if (m.threadKey && m.inReplyTo) {
@@ -364,7 +462,6 @@ export async function syncAccount(
             })
           }
         }
-        added += batch.length
         // Fold the new messages into the contacts address book. INBOX fetches
         // always represent received mail from the account owner's perspective
         // — sent messages go to a separate folder we don't sync. If the user
@@ -381,7 +478,7 @@ export async function syncAccount(
             fromOwner: m.from?.address.toLowerCase() === account.email.toLowerCase()
           })
         }
-      }
+      })
 
       // --- Refresh flags for messages we already have ------------------------
       for (let start = 0; start < existingUids.length; start += FETCH_CHUNK_SIZE) {
@@ -391,12 +488,15 @@ export async function syncAccount(
           const flags = Array.from((msg.flags as Set<string> | undefined) ?? [])
           updates.push({ uid: Number(msg.uid), flags })
         }
-        updateFlags(account.id, uidValidity, updates)
-        updated += updates.length
+        timeout.check()
+        const changed = updateFlags(account.id, uidValidity, updates)
+        if (changed > 0) report({ folder: 'inbox', type: 'changed' })
+        updated += changed
       }
 
       // --- Reconcile archived / out-of-window rows --------------------------
       // An all-mail window has no floor: keep every row and never prune by date.
+      timeout.check()
       const reconciled = reconcileInbox({
         accountId: account.id,
         uidValidity,
@@ -408,25 +508,47 @@ export async function syncAccount(
       archivedCount = reconciled.archived
       deletedCount = reconciled.deleted
 
-      setSyncState(account.id, uidValidity, Date.now())
+      const inboxFinishedAt = Date.now()
+      setSyncState(account.id, uidValidity, inboxFinishedAt)
+      if (reconciled.archived || reconciled.unarchived || reconciled.deleted) {
+        report({ folder: 'inbox', type: 'changed' })
+      }
+      report({ folder: 'inbox', type: 'succeeded', at: inboxFinishedAt })
 
       // Sent and drafts are auxiliary caches. A server that does not expose
       // them, or one flaky folder, must not fail the INBOX sync.
       try {
         const mailboxes = (await client.list()) as MailboxListEntry[]
+        timeout.check()
         for (const folder of ['sent', 'drafts'] as const) {
           const path = pickSpecialFolder(mailboxes, folder)
-          if (!path || path === 'INBOX') continue
+          if (!path || path === 'INBOX') {
+            report({ folder, type: 'unavailable' })
+            continue
+          }
           try {
-            const extra = await syncExtraFolder(client, account, folder, path, syncFromMs, timeout)
+            const extra = await syncExtraFolder(
+              client,
+              account,
+              folder,
+              path,
+              syncFromMs,
+              timeout,
+              report
+            )
             added += extra.added
             updated += extra.updated
             deletedCount += extra.deleted
           } catch (err) {
+            timeout.check()
+            report({ folder, type: 'failed', error: err })
             console.error(`[sync] ${folder} folder failed for ${account.email}:`, err)
           }
         }
       } catch (err) {
+        timeout.check()
+        for (const folder of ['sent', 'drafts'] as const)
+          report({ folder, type: 'failed', error: err })
         console.error(`[sync] could not list folders for ${account.email}:`, err)
       }
     } finally {
@@ -458,50 +580,39 @@ async function syncExtraFolder(
   folder: CachedFolder,
   path: string,
   syncFromMs: number | null,
-  timeout: SyncTimeout
+  timeout: SyncTimeout,
+  report: ReportSync
 ): Promise<{ added: number; updated: number; deleted: number }> {
   const mailbox = await client.mailboxOpen(path)
+  timeout.check()
   const uidValidity = Number(mailbox.uidValidity)
+  const serverUids = await searchServerUids(client, syncFromMs, timeout)
   const state = getFolderSyncState(account.id, folder)
   if (state.uidValidity !== null && state.uidValidity !== uidValidity) {
     deleteFolderMessages(account.id, folder)
+    report({ folder, type: 'changed' })
+  }
+  if (state.uidValidity !== uidValidity) {
+    setFolderSyncState(account.id, folder, uidValidity, state.lastSyncMs ?? 0)
   }
 
-  const serverUidsRaw =
-    (await client.search(syncFromMs === null ? {} : { since: new Date(syncFromMs) }, {
-      uid: true
-    })) || []
-  const serverUids = serverUidsRaw.map((n) => Number(n))
   const localUids = new Set(listFolderLocalUids(account.id, folder, uidValidity))
   const newUids = serverUids.filter((uid) => !localUids.has(uid))
   const existingUids = serverUids.filter((uid) => localUids.has(uid))
 
-  if (newUids.length > 0) timeout.extend(IMAP_SYNC_TIMEOUT_MS + newUids.length * 500)
-
   let added = 0
   let updated = 0
-  for (let start = 0; start < newUids.length; start += FETCH_CHUNK_SIZE) {
-    const chunk = newUids.slice(start, start + FETCH_CHUNK_SIZE)
-    const batch: UpsertFolderMessage[] = []
-    for await (const msg of client.fetch(
-      chunk,
-      { uid: true, envelope: true, flags: true, internalDate: true, source: true },
-      { uid: true }
-    )) {
-      try {
-        const parsed = await parseFetchedMessage(msg as FetchableMessage)
-        if (!parsed) continue
-        batch.push({
-          accountId: account.id,
-          folder,
-          uidValidity,
-          ...parsed
-        })
-      } catch (err) {
-        console.error(`[sync] failed to parse ${folder} uid=${msg.uid} for ${account.email}:`, err)
-      }
-    }
+  if (newUids.length > 0) report({ folder, type: 'receiving' })
+  await fetchBodies(client, newUids, timeout, (parsedBatch) => {
+    const batch: UpsertFolderMessage[] = parsedBatch.map((parsed) => ({
+      accountId: account.id,
+      folder,
+      uidValidity,
+      ...parsed
+    }))
     upsertFolderMessages(batch)
+    added += batch.length
+    report({ folder, type: 'stored', uidValidity, uids: batch.map((message) => message.uid) })
     for (const m of batch) {
       recordMessageAddresses({
         accountId: account.id,
@@ -513,8 +624,7 @@ async function syncExtraFolder(
         fromOwner: true
       })
     }
-    added += batch.length
-  }
+  })
 
   for (let start = 0; start < existingUids.length; start += FETCH_CHUNK_SIZE) {
     const chunk = existingUids.slice(start, start + FETCH_CHUNK_SIZE)
@@ -525,10 +635,13 @@ async function syncExtraFolder(
         flags: Array.from((msg.flags as Set<string> | undefined) ?? [])
       })
     }
-    updateFolderFlags(account.id, folder, uidValidity, updates)
-    updated += updates.length
+    timeout.check()
+    const changed = updateFolderFlags(account.id, folder, uidValidity, updates)
+    if (changed > 0) report({ folder, type: 'changed' })
+    updated += changed
   }
 
+  timeout.check()
   const deleted = reconcileFolder({
     accountId: account.id,
     folder,
@@ -536,7 +649,10 @@ async function syncExtraFolder(
     serverUids,
     syncFromMs: syncFromMs ?? 0
   })
-  setFolderSyncState(account.id, folder, uidValidity, Date.now())
+  const finishedAt = Date.now()
+  setFolderSyncState(account.id, folder, uidValidity, finishedAt)
+  if (deleted > 0) report({ folder, type: 'changed' })
+  report({ folder, type: 'succeeded', at: finishedAt })
   return { added, updated, deleted }
 }
 
@@ -546,11 +662,11 @@ async function syncExtraFolder(
  * optimistically elsewhere so the UI doesn't wait on the network.
  */
 export async function setMessageSeen(account: Account, uid: number, seen: boolean): Promise<void> {
-  const password = await getPassword(account.id)
+  const password = await getPassword(account.id, 'mailUpdate')
   if (!password) throw i18nError('errors.account.noPassword', { email: account.email })
 
   const client = makeClient(account, password)
-  await client.connect()
+  await connectImapClient(client, account, 'mailUpdate')
   try {
     await client.mailboxOpen('INBOX')
     if (seen) {
@@ -573,11 +689,11 @@ export async function setMessageFlagged(
   uid: number,
   flagged: boolean
 ): Promise<void> {
-  const password = await getPassword(account.id)
+  const password = await getPassword(account.id, 'mailUpdate')
   if (!password) throw i18nError('errors.account.noPassword', { email: account.email })
 
   const client = makeClient(account, password)
-  await client.connect()
+  await connectImapClient(client, account, 'mailUpdate')
   try {
     await client.mailboxOpen('INBOX')
     if (flagged) {
@@ -649,11 +765,11 @@ function pickArchiveMailbox(list: MailboxListEntry[]): string | null {
  * callers should update the local cache optimistically for a snappy UI.
  */
 export async function archiveMessage(account: Account, uid: number): Promise<void> {
-  const password = await getPassword(account.id)
+  const password = await getPassword(account.id, 'mailUpdate')
   if (!password) throw i18nError('errors.account.noPassword', { email: account.email })
 
   const client = makeClient(account, password)
-  await client.connect()
+  await connectImapClient(client, account, 'mailUpdate')
   try {
     const mailboxes = (await client.list()) as MailboxListEntry[]
     const destination = pickArchiveMailbox(mailboxes)
@@ -691,11 +807,11 @@ function pickTrashMailbox(list: MailboxListEntry[]): string | null {
  * `archived_at_ms` locally as usual; callers may also drop the local row.
  */
 export async function deleteMessageImap(account: Account, uid: number): Promise<void> {
-  const password = await getPassword(account.id)
+  const password = await getPassword(account.id, 'mailUpdate')
   if (!password) throw i18nError('errors.account.noPassword', { email: account.email })
 
   const client = makeClient(account, password)
-  await client.connect()
+  await connectImapClient(client, account, 'mailUpdate')
   try {
     const mailboxes = (await client.list()) as MailboxListEntry[]
     const destination = pickTrashMailbox(mailboxes)
@@ -723,11 +839,11 @@ export async function moveMessageToFolder(
   uid: number,
   folder: string
 ): Promise<void> {
-  const password = await getPassword(account.id)
+  const password = await getPassword(account.id, 'mailUpdate')
   if (!password) throw i18nError('errors.account.noPassword', { email: account.email })
 
   const client = makeClient(account, password)
-  await client.connect()
+  await connectImapClient(client, account, 'mailUpdate')
   try {
     // mailboxCreate throws if the folder already exists; that's fine — we
     // only care that the destination is there before the move.
@@ -757,7 +873,7 @@ export async function moveMessageToFolder(
  * folder by searching that header, since UIDs differ per folder.
  */
 export async function unarchiveMessage(account: Account, messageId: string): Promise<void> {
-  const password = await getPassword(account.id)
+  const password = await getPassword(account.id, 'mailUpdate')
   if (!password) throw i18nError('errors.account.noPassword', { email: account.email })
 
   // IMAP header search is typically a substring match, but servers differ
@@ -766,7 +882,7 @@ export async function unarchiveMessage(account: Account, messageId: string): Pro
   if (!bareId) throw new Error('Empty Message-Id; cannot locate in archive.')
 
   const client = makeClient(account, password)
-  await client.connect()
+  await connectImapClient(client, account, 'mailUpdate')
   try {
     const mailboxes = (await client.list()) as MailboxListEntry[]
     const hasFlag = (m: MailboxListEntry, flag: string): boolean => {

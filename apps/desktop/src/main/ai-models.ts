@@ -1,5 +1,6 @@
 import { AI_API_PROTOCOLS, type AiApiConfig, type AiModel } from '../shared/settings'
 import { parseExtraHeaders } from './ai-client'
+import { withLocalNetworkUrlPermission } from './permission-gate'
 
 /**
  * Listing models is a convenience, not a requirement: not every
@@ -47,7 +48,9 @@ function modelsEndpoint(
 
 export async function listModels(config: AiApiConfig, apiKey: string | null): Promise<AiModel[]> {
   const { url, headers } = modelsEndpoint(config, apiKey)
-  const res = await fetch(url, { headers })
+  const res = await withLocalNetworkUrlPermission('aiTestNetwork', config.baseUrl, () =>
+    fetch(url, { headers })
+  )
   if (!res.ok) {
     const body = await res.text().catch(() => '')
     throw new Error(`${labelFor(config.protocol)} /models ${res.status}: ${body.slice(0, 200)}`)

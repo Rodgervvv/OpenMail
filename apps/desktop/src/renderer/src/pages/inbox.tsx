@@ -1,5 +1,6 @@
 import {
   type Account,
+  type AiAnalysisProgress,
   type AiDigestResult,
   type AiThreadSummary,
   accountDisplayName,
@@ -16,6 +17,7 @@ import {
 } from '@shared/settings'
 import type { SmartBoardItem } from '@shared/smart-boards'
 import {
+  AlertCircleIcon,
   ArchiveRestoreIcon,
   BookOpenIcon,
   CheckIcon,
@@ -31,7 +33,6 @@ import {
   MailIcon,
   MailOpenIcon,
   MessagesSquareIcon,
-  RefreshCwIcon,
   ReplyAllIcon,
   ReplyIcon,
   SparklesIcon,
@@ -39,9 +40,10 @@ import {
   XIcon
 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ComposeDialog, type ComposeMode } from '@/components/compose-dialog'
+import { MailSyncControl } from '@/components/mail-sync-control'
 import { SmartBoardCode } from '@/components/smart-board-code'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import {
@@ -52,8 +54,11 @@ import {
   SelectValue
 } from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useDelayedPending } from '@/hooks/use-delayed-pending'
+import { messageKey, useMailMessages } from '@/hooks/use-mail-messages'
 import { categoryIconComponent } from '@/lib/category-icon'
 import { type TFunction, useI18n, useT } from '@/lib/i18n'
+import { useMailSyncSelection } from '@/lib/mail-sync'
 import { buildSanitizedEmailDocument } from '@/lib/sanitize-email'
 import {
   buildSenderGroups,
@@ -91,6 +96,12 @@ type MessageSelection = {
   uidValidity?: number
 }
 
+type ReaderRequestState =
+  | { key: string; status: 'loading' }
+  | { key: string; status: 'ready' }
+  | { key: string; status: 'missing' }
+  | { key: string; status: 'failed'; error: unknown }
+
 type SenderPane = {
   address: string
   open: boolean
@@ -109,14 +120,66 @@ function isSameMessage(
   )
 }
 
-function messageKey(
-  message: Pick<Message, 'accountId' | 'folder' | 'uidValidity' | 'uid'>
-): string {
-  return `${message.accountId}:${message.folder}:${message.uidValidity}:${message.uid}`
-}
-
 function rowKey(message: Pick<Message, 'accountId' | 'folder' | 'uid'>): string {
   return `${message.accountId}:${message.folder}:${message.uid}`
+}
+
+const NEAR_LIST_TOP = 18
+
+type MailScrollAnchor = {
+  view: 'root' | 'sender'
+  scroller: HTMLDivElement
+  scrollTop: number
+  focused: HTMLElement | null
+  rows: { key: string; representative: string | undefined; offset: number; date: number }[]
+}
+
+type MailScrollContext = { date: number }
+
+function captureMailAnchor(
+  scroller: HTMLDivElement | null,
+  view: MailScrollAnchor['view']
+): MailScrollAnchor | null {
+  if (!scroller || scroller.scrollTop <= NEAR_LIST_TOP) return null
+  const { top, bottom } = scroller.getBoundingClientRect()
+  const active = document.activeElement
+  const focused = active instanceof HTMLElement && scroller.contains(active) ? active : null
+  const rows: MailScrollAnchor['rows'] = []
+  let belowViewport = 0
+  for (const row of scroller.querySelectorAll<HTMLElement>('[data-mail-anchor]')) {
+    const bounds = row.getBoundingClientRect()
+    if (bounds.bottom <= top || !row.dataset.mailAnchor) continue
+    if (bounds.top >= bottom && ++belowViewport > 4) break
+    rows.push({
+      key: row.dataset.mailAnchor,
+      representative: row.dataset.mailRepresentative,
+      offset: bounds.top - top,
+      date: Number(row.dataset.mailDate)
+    })
+  }
+  return { view, scroller, scrollTop: scroller.scrollTop, focused, rows }
+}
+
+function MailListPlaceholder({
+  label,
+  visible
+}: {
+  label: string
+  visible: boolean
+}): React.JSX.Element {
+  return (
+    <div className="mail-list-placeholder" role="status">
+      <span className={visible ? 'mail-placeholder-label' : 'sr-only'}>{label}</span>
+      {visible &&
+        ['first', 'second', 'third', 'fourth'].map((key) => (
+          <div key={key} aria-hidden="true" className="mail-placeholder-row">
+            <span />
+            <span />
+            <span />
+          </div>
+        ))}
+    </div>
+  )
 }
 
 function messageElementId(
@@ -247,7 +310,6 @@ export function InboxPage({
   const params = useParams<{ accountId?: string; id?: string }>()
   const accountId = accountScoped ? params.accountId : undefined
   const categoryId = categoryScoped ? params.id : undefined
-  const [messages, setMessages] = useState<Message[] | null>(null)
   const [accounts, setAccounts] = useState<Account[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [allowUncategorized, setAllowUncategorized] = useState(true)
@@ -268,7 +330,6 @@ export function InboxPage({
     },
     [senderView]
   )
-  const [refreshing, setRefreshing] = useState(false)
   const [unreadOnly, setUnreadOnly] = useState(false)
   // Messages currently animating out of the list. We hold on to them with
   // a CSS height+opacity transition before firing the IPC call, so the row
@@ -281,7 +342,13 @@ export function InboxPage({
   const backButtonRef = useRef<HTMLButtonElement>(null)
   const rootOriginRef = useRef<{ address: string; itemId: string; scrollTop: number } | null>(null)
   const shouldFocusSelectedRef = useRef(false)
-  const lastRevealedSelectedIdRef = useRef<string | null>(null)
+  const lastRevealedSelectionRef = useRef<string | null>(null)
+  const pendingAnchors = useRef<MailScrollAnchor[]>([])
+  const rootScrollContextRef = useRef<MailScrollContext | null>(null)
+  const senderScrollContextRef = useRef<MailScrollContext | null>(null)
+  const processedArrivalsRef = useRef<Set<string>>(new Set())
+  const [rootNew, setRootNew] = useState<ReadonlySet<string>>(() => new Set())
+  const [senderNew, setSenderNew] = useState<ReadonlySet<string>>(() => new Set())
 
   useEffect(() => {
     isMountedRef.current = true
@@ -301,7 +368,10 @@ export function InboxPage({
       if (isMountedRef.current) {
         setCategories(s.categories)
         setAllowUncategorized(s.allowUncategorized)
-        setAiReady(isAiUsable(s) && s.aiFeatures.categorize)
+        const aiEnabled = isAiUsable(s)
+        setAiReady(aiEnabled && s.aiFeatures.categorize)
+        setDigestFeatureOn(aiEnabled && s.aiFeatures.digest)
+        setSenderGrouping(s.senderGrouping)
       }
     })
   }, [])
@@ -339,31 +409,49 @@ export function InboxPage({
     mailView
   ])
 
-  const loadMessages = useCallback(async () => {
-    const list = await window.api.messages.list(buildQuery())
-    if (!isMountedRef.current) return
-    setMessages(list)
-  }, [buildQuery])
+  const query = useMemo(buildQuery, [buildQuery])
+  const captureAnchors = useCallback(() => {
+    const rootAnchor = captureMailAnchor(rootListRef.current, 'root')
+    const senderAnchor = captureMailAnchor(senderListRef.current, 'sender')
+    pendingAnchors.current = [rootAnchor, senderAnchor].filter((anchor) => anchor !== null)
+    rootScrollContextRef.current = rootAnchor?.rows[0] ? { date: rootAnchor.rows[0].date } : null
+    senderScrollContextRef.current = senderAnchor?.rows[0]
+      ? { date: senderAnchor.rows[0].date }
+      : null
+  }, [])
+  const {
+    messages,
+    error: listError,
+    arrivals,
+    acknowledgeArrivals,
+    reload: loadMessages
+  } = useMailMessages(query, captureAnchors)
 
-  // Refetch when the route changes.
   useLayoutEffect(() => {
+    void query
     rootOriginRef.current = null
-    lastRevealedSelectedIdRef.current = null
+    lastRevealedSelectionRef.current = null
+    pendingAnchors.current = []
+    rootScrollContextRef.current = null
+    senderScrollContextRef.current = null
+    processedArrivalsRef.current = new Set()
     shouldFocusSelectedRef.current = false
     if (rootListRef.current) rootListRef.current.scrollTop = 0
-    setMessages(null)
     setRootSelection(null)
     setSenderPane(null)
     setUnreadOnly(false)
-    loadMessages()
-  }, [loadMessages])
+    setRootNew(new Set())
+    setSenderNew(new Set())
+  }, [query])
 
-  // Live updates from the main process.
   useEffect(() => {
-    return window.api.messages.onChanged(() => {
-      loadMessages()
+    if (!messages || exitingKeys.size === 0) return
+    const currentKeys = new Set(messages.map(rowKey))
+    setExitingKeys((previous) => {
+      const next = new Set([...previous].filter((key) => currentKeys.has(key)))
+      return next.size === previous.size ? previous : next
     })
-  }, [loadMessages])
+  }, [messages, exitingKeys.size])
 
   const accountById = useMemo(() => {
     const map = new Map<string, Account>()
@@ -414,33 +502,68 @@ export function InboxPage({
     // different message (at which point the filter can legitimately drop it).
     return messages.filter((m) => !m.seen || isSameMessage(rootSelection, m))
   }, [messages, unreadOnly, readOnlyFolder, rootSelection])
-  async function handleRefresh(): Promise<void> {
-    setRefreshing(true)
-    try {
-      await window.api.sync.trigger(accountId)
-      await loadMessages()
-    } finally {
-      if (isMountedRef.current) setRefreshing(false)
+  const syncFolder = query.folder ?? 'inbox'
+  const plainFolder = mailScoped && !unreadOnly && (mailView === 'inbox' || readOnlyFolder)
+  // The list only needs first-sync flags. Per-batch counts stay
+  // in the header, so changing those counts cannot repaint every mail row.
+  const mailboxState = useMailSyncSelection((snapshot) => {
+    if (!snapshot) return 'unknown'
+    const folders = snapshot.accounts
+      .filter((account) => !accountId || account.accountId === accountId)
+      .map((account) => account.folders[syncFolder])
+    if (folders.length === 0) return 'no-accounts'
+    if (
+      folders.some(
+        ({ phase, lastSuccessfulAt }) =>
+          !lastSuccessfulAt && (phase === 'idle' || phase === 'checking' || phase === 'receiving')
+      )
+    )
+      return 'first-fetch'
+    if (folders.some(({ phase, lastSuccessfulAt }) => phase === 'failed' && !lastSuccessfulAt)) {
+      return 'first-failed'
     }
-  }
+    return 'ready'
+  })
+  const hasAccounts =
+    mailboxState === 'unknown' ? accounts.length > 0 : mailboxState !== 'no-accounts'
+  const waitingForFirstFetch = plainFolder && mailboxState === 'first-fetch'
+  const firstFetchFailed = plainFolder && mailboxState === 'first-failed'
+  const listWaiting =
+    visibleMessages === null || (waitingForFirstFetch && visibleMessages.length === 0)
+  const showListPlaceholder = useDelayedPending(listWaiting && !listError)
 
-  const [analyzing, setAnalyzing] = useState(false)
-  /**
-   * Re-run the AI for the whole bucket currently on screen. Clears the cached
-   * verdict of every visible message and lets the background pass work through
-   * them — the same code path as a fresh sync, just user-triggered.
-   */
+  const [analysis, setAnalysis] = useState<AiAnalysisProgress | null>(null)
+  const analysisOperation = useRef<string | null>(null)
+  const analyzing = analysis?.status === 'queued' || analysis?.status === 'running'
+  useEffect(
+    () =>
+      window.api.ai.onAnalysisProgress((operation, progress) => {
+        if (analysisOperation.current !== operation) return
+        setAnalysis(progress)
+        if (progress.status === 'finished' || progress.status === 'cancelled') {
+          analysisOperation.current = null
+        }
+      }),
+    []
+  )
+
   async function handleAnalyzeAll(): Promise<void> {
-    if (!messages || messages.length === 0 || analyzing) return
-    setAnalyzing(true)
+    if (!messages?.length || analysisOperation.current) return
+    const operation = crypto.randomUUID()
+    analysisOperation.current = operation
+    setAnalysis({ status: 'queued', total: messages.length, succeeded: 0, failed: 0 })
     try {
-      const result = await window.api.ai.reanalyze({ query: buildQuery() })
-      toast(t('inbox.analyzeQueued', { count: result.queued }))
-      await loadMessages()
+      const result = await window.api.ai.reanalyze({ query }, operation)
+      if (result.queued === 0 && analysisOperation.current === operation) {
+        analysisOperation.current = null
+        setAnalysis(null)
+      }
     } catch (err) {
-      toast.error(errorMessage(err))
-    } finally {
-      if (isMountedRef.current) setAnalyzing(false)
+      if (analysisOperation.current === operation) {
+        analysisOperation.current = null
+        setAnalysis(null)
+        toast.error(errorMessage(err))
+      }
     }
   }
 
@@ -450,23 +573,21 @@ export function InboxPage({
   // when there's nothing to show (empty bucket / feature off / error).
   const [digest, setDigest] = useState<AiDigestResult | null>(null)
   const [digesting, setDigesting] = useState(false)
+  const [digestError, setDigestError] = useState<string | null>(null)
   const [digestOpen, setDigestOpen] = useState(true)
   const [digestFeatureOn, setDigestFeatureOn] = useState(false)
   const [senderGrouping, setSenderGrouping] =
     useState<SenderGroupingConfig>(SENDER_GROUPING_DEFAULT)
   const [savingGrouping, setSavingGrouping] = useState(false)
-
-  useEffect(() => {
-    window.api.settings.get().then((s) => {
-      if (isMountedRef.current) setDigestFeatureOn(s.aiFeatures.digest)
-    })
-  }, [])
-
-  useEffect(() => {
-    window.api.settings.get().then((s) => {
-      if (isMountedRef.current) setSenderGrouping(s.senderGrouping)
-    })
-  }, [])
+  const currentQuery = useRef(query)
+  useLayoutEffect(() => {
+    currentQuery.current = query
+    analysisOperation.current = null
+    setAnalysis(null)
+    setDigest(null)
+    setDigestError(null)
+    setDigesting(false)
+  }, [query])
 
   const toggleSenderGrouping = useCallback(
     async (patch: Partial<SenderGroupingConfig>): Promise<void> => {
@@ -553,18 +674,99 @@ export function InboxPage({
       : undefined
   const activeMessageId = senderView ? senderActiveMessageId : rootActiveMessageId
 
+  useLayoutEffect(() => {
+    const anchors = pendingAnchors.current
+    pendingAnchors.current = []
+    const freshArrivals = new Set<string>()
+    for (const id of arrivals) {
+      if (processedArrivalsRef.current.has(id)) continue
+      processedArrivalsRef.current.add(id)
+      freshArrivals.add(id)
+    }
+    for (const { view, scroller, scrollTop, rows, focused } of anchors) {
+      if (!scroller.isConnected || Math.abs(scroller.scrollTop - scrollTop) > 2) continue
+      const top = scroller.getBoundingClientRect().top
+      for (const row of rows) {
+        const replacement = scroller.querySelector<HTMLElement>(
+          `[data-mail-anchor="${CSS.escape(row.key)}"]`
+        )
+        if (replacement && replacement.dataset.mailRepresentative === row.representative) {
+          scroller.scrollTop += replacement.getBoundingClientRect().top - top - row.offset
+          break
+        }
+      }
+      if (view === 'root' && rootOriginRef.current) {
+        rootOriginRef.current.scrollTop = scroller.scrollTop
+      }
+      if (focused?.isConnected && document.activeElement === document.body) {
+        focused.focus({ preventScroll: true })
+      }
+    }
+    if (freshArrivals.size > 0) {
+      const rootContext = rootScrollContextRef.current
+      if (rootContext && (rootListRef.current?.scrollTop ?? 0) > NEAR_LIST_TOP) {
+        const above = visibleMessages
+          ?.filter(
+            (message) => message.date >= rootContext.date && freshArrivals.has(messageKey(message))
+          )
+          .map(messageKey)
+        if (above?.length) setRootNew((previous) => new Set([...previous, ...above]))
+      }
+      const senderContext = senderScrollContextRef.current
+      if (
+        senderPaneAddress !== null &&
+        senderContext &&
+        (senderListRef.current?.scrollTop ?? 0) > NEAR_LIST_TOP
+      ) {
+        const above = drilldownMessages
+          .filter(
+            (message) =>
+              message.date >= senderContext.date && freshArrivals.has(messageKey(message))
+          )
+          .map(messageKey)
+        if (above.length) setSenderNew((previous) => new Set([...previous, ...above]))
+      }
+    }
+    if (arrivals.size > 0) acknowledgeArrivals(arrivals)
+  }, [arrivals, acknowledgeArrivals, visibleMessages, drilldownMessages, senderPaneAddress])
+
+  const rootNewCount = useMemo(
+    () =>
+      rootNew.size > 0
+        ? (visibleMessages?.filter((message) => rootNew.has(messageKey(message))).length ?? 0)
+        : 0,
+    [rootNew, visibleMessages]
+  )
+  const senderNewCount = useMemo(
+    () =>
+      senderNew.size > 0
+        ? drilldownMessages.filter((message) => senderNew.has(messageKey(message))).length
+        : 0,
+    [senderNew, drilldownMessages]
+  )
+
+  function showNewMail(sender: boolean): void {
+    const scroller = sender ? senderListRef.current : rootListRef.current
+    const setNew = sender ? setSenderNew : setRootNew
+    const listbox = sender ? scroller : rootListboxRef.current
+    if (scroller) scroller.scrollTop = 0
+    setNew(new Set())
+    listbox?.focus({ preventScroll: true })
+  }
+
   async function handleDigest(): Promise<void> {
     if (digesting) return
     setDigesting(true)
+    setDigestError(null)
     try {
-      const result = await window.api.ai.digest({ query: buildQuery() })
-      if (!isMountedRef.current) return
-      setDigest(result.points.length > 0 ? result : null)
+      const result = await window.api.ai.digest({ query })
+      if (!isMountedRef.current || currentQuery.current !== query) return
+      if (result.points.length > 0) setDigest(result)
       setDigestOpen(true)
     } catch (err) {
-      toast.error(errorMessage(err))
+      if (isMountedRef.current && currentQuery.current === query) setDigestError(errorMessage(err))
     } finally {
-      if (isMountedRef.current) setDigesting(false)
+      if (isMountedRef.current && currentQuery.current === query) setDigesting(false)
     }
   }
 
@@ -639,7 +841,7 @@ export function InboxPage({
         const undo = (): void => {
           if (mode === 'unarchive') {
             window.api.messages.cancelPendingBatch(batch.id).catch((err) => {
-              console.error('cancelPendingBatch failed:', err)
+              toast.error(errorMessage(err))
             })
             return
           }
@@ -647,7 +849,7 @@ export function InboxPage({
             mode === 'complete'
               ? window.api.messages.uncomplete(entriesArg)
               : window.api.messages.complete(entriesArg)
-          inverse.catch((err) => console.error(`${mode} undo failed:`, err))
+          inverse.catch((err) => toast.error(errorMessage(err)))
         }
         const toastId = toast(label, {
           description,
@@ -666,12 +868,23 @@ export function InboxPage({
         activeActionRef.current = { toastId, selectionBefore, undo }
       } catch (err) {
         console.error(`${mode} enqueue failed:`, err)
+        setExitingKeys((previous) => {
+          const next = new Set(previous)
+          for (const entry of entries) next.delete(rowKey({ ...entry, folder: 'inbox' }))
+          return next
+        })
         toast.error(
-          mode === 'complete' ? t('inbox.toastCompleteFailed') : t('inbox.toastMoveFailed')
+          mode === 'complete' ? t('inbox.toastCompleteFailed') : t('inbox.toastMoveFailed'),
+          {
+            action: {
+              label: t('common.retry'),
+              onClick: () => void enqueueMessageAction(mode, entries, selectionBefore)
+            }
+          }
         )
       }
     },
-    [undoActiveBatch, t]
+    [undoActiveBatch, errorMessage, t]
   )
 
   const handleMessageAction = useCallback(
@@ -715,7 +928,6 @@ export function InboxPage({
         return next
       })
       window.setTimeout(() => {
-        if (!isMountedRef.current) return
         void enqueueMessageAction(
           action,
           [{ accountId: message.accountId, uid: message.uid, subject: message.subject ?? null }],
@@ -740,7 +952,6 @@ export function InboxPage({
       return next
     })
     window.setTimeout(() => {
-      if (!isMountedRef.current) return
       void enqueueMessageAction(
         'complete',
         targets.map((m) => ({ accountId: m.accountId, uid: m.uid, subject: m.subject })),
@@ -791,6 +1002,10 @@ export function InboxPage({
     return (
       <li
         key={messageKey(message)}
+        data-mail-anchor={messageKey(message)}
+        data-mail-representative={messageKey(message)}
+        data-mail-date={message.date}
+        data-mail-arrival={arrivals.has(messageKey(message))}
         className={cn(
           'mail-single-entry grid transition-[grid-template-rows,opacity] duration-200 ease-in-out',
           isExiting ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'
@@ -869,11 +1084,11 @@ export function InboxPage({
               {showDetails && groupingAllowed && (
                 <MessageMeta
                   message={message}
+                  aiReady={aiReady}
                   category={
                     message.categoryId ? (categoryById.get(message.categoryId) ?? null) : null
                   }
                   allowUncategorized={allowUncategorized}
-                  aiReady={aiReady}
                   account={!accountId ? (account ?? null) : null}
                 />
               )}
@@ -919,6 +1134,7 @@ export function InboxPage({
   useLayoutEffect(() => {
     if (!senderView) return
     if (senderListRef.current) senderListRef.current.scrollTop = 0
+    setSenderNew(new Set())
     backButtonRef.current?.focus({ preventScroll: true })
   }, [senderView])
 
@@ -927,7 +1143,7 @@ export function InboxPage({
     if (senderView || !origin) return
     rootOriginRef.current = null
     shouldFocusSelectedRef.current = false
-    lastRevealedSelectedIdRef.current = rootActiveMessageId ?? null
+    lastRevealedSelectionRef.current = rootSelection ? `root:${rowKey(rootSelection)}` : null
     const list = rootListRef.current
     if (list) list.scrollTop = origin.scrollTop
     const trigger =
@@ -935,7 +1151,7 @@ export function InboxPage({
       document.getElementById(origin.itemId) ??
       rootListboxRef.current
     trigger?.focus({ preventScroll: true })
-  }, [senderView, rootActiveMessageId])
+  }, [senderView, rootSelection])
 
   useEffect(() => {
     if (senderView && messages !== null && drilldownMessages.length === 0) handleReturnToRoot()
@@ -959,7 +1175,17 @@ export function InboxPage({
     const codeAction = renderVerificationCode(message)
     const stackDepth = senderStackDepth(group.messages.length)
     return (
-      <li key={`group:${group.key}`} className="mail-sender-stack" data-depth={stackDepth}>
+      <li
+        key={`group:${group.key}`}
+        className="mail-sender-stack"
+        data-depth={stackDepth}
+        data-mail-anchor={`group:${group.key}`}
+        data-mail-representative={messageKey(message)}
+        data-mail-date={message.date}
+        data-mail-arrival={
+          arrivals.size > 0 && group.messages.every((member) => arrivals.has(messageKey(member)))
+        }
+      >
         <div className="mail-sender-card" data-selected={isSelected}>
           <div
             role="option"
@@ -1128,22 +1354,22 @@ export function InboxPage({
 
   useEffect(() => {
     if (!selected || !activeMessageId) {
-      lastRevealedSelectedIdRef.current = null
+      lastRevealedSelectionRef.current = null
       return
     }
-    if (lastRevealedSelectedIdRef.current === activeMessageId && !shouldFocusSelectedRef.current)
-      return
+    const selectionKey = `${senderView ? 'sender' : 'root'}:${rowKey(selected)}`
+    if (lastRevealedSelectionRef.current === selectionKey && !shouldFocusSelectedRef.current) return
 
     const selectedItem = document.getElementById(activeMessageId)
     if (!selectedItem) return
 
-    lastRevealedSelectedIdRef.current = activeMessageId
+    lastRevealedSelectionRef.current = selectionKey
     if (shouldFocusSelectedRef.current) {
       selectedItem.focus({ preventScroll: true })
       shouldFocusSelectedRef.current = false
     }
     selectedItem.scrollIntoView({ block: 'nearest' })
-  }, [activeMessageId, selected])
+  }, [activeMessageId, selected, senderView])
 
   const visibleSenderCount = senderGroups.length
   const allMessagesCount = visibleMessages?.length ?? 0
@@ -1159,6 +1385,10 @@ export function InboxPage({
   const senderDisplayName = drilldownMessages[0]
     ? senderLabel(t, drilldownMessages[0])
     : (senderPaneAddress ?? '')
+  const selectedPreview = useMemo(
+    () => messages?.find((message) => isSameMessage(selected, message)),
+    [messages, selected]
+  )
 
   return (
     <ResizablePanelGroup orientation="horizontal" className="h-full">
@@ -1166,8 +1396,13 @@ export function InboxPage({
         <div className="mail-list-stage bg-surface" data-view={senderView ? 'sender' : 'root'}>
           <section className="mail-list-pane mail-list-root" inert={senderView}>
             <header className="drag flex min-h-[58px] shrink-0 items-center justify-between gap-2 px-4">
-              <h2 className="truncate text-lg font-semibold tracking-tight">{headerTitle}</h2>
-              <div className="flex items-center gap-1">
+              <h2
+                className="min-w-0 truncate text-lg font-semibold tracking-tight"
+                title={headerTitle}
+              >
+                {headerTitle}
+              </h2>
+              <div className="flex min-w-0 items-center gap-1">
                 {showUnreadToggle && (
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -1239,7 +1474,7 @@ export function InboxPage({
                       <button
                         type="button"
                         onClick={handleAnalyzeAll}
-                        disabled={analyzing || refreshing}
+                        disabled={analyzing}
                         className="no-drag rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-50"
                         aria-label={t('inbox.analyzeAll')}
                       >
@@ -1255,27 +1490,30 @@ export function InboxPage({
                     </TooltipContent>
                   </Tooltip>
                 )}
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      onClick={handleRefresh}
-                      disabled={refreshing}
-                      className="no-drag rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-50"
-                      aria-label={t('inbox.refresh')}
-                    >
-                      {refreshing ? (
-                        <Loader2Icon className="size-4 animate-spin" />
-                      ) : (
-                        <RefreshCwIcon className="size-4" />
-                      )}
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent>{t('inbox.syncNow')}</TooltipContent>
-                </Tooltip>
+                <MailSyncControl
+                  key={`${accountId ?? 'all'}:${syncFolder}`}
+                  accountId={accountId}
+                  folder={syncFolder}
+                  hasAccounts={hasAccounts}
+                  newMessageCount={rootNewCount}
+                  onShowNew={() => showNewMail(false)}
+                  dense={
+                    !readOnlyFolder &&
+                    Boolean(visibleMessages?.length) &&
+                    (aiReady || categoryScoped || otherScoped)
+                  }
+                />
               </div>
             </header>
-            <div ref={rootListRef} className="mail-list-scroll">
+            <div
+              ref={rootListRef}
+              className="mail-list-scroll"
+              onScroll={(event) => {
+                if (rootNewCount > 0 && event.currentTarget.scrollTop <= NEAR_LIST_TOP) {
+                  setRootNew(new Set())
+                }
+              }}
+            >
               {groupingAllowed && senderItemSequence.length > 0 && (
                 <div className="mail-list-summary">
                   <span className="min-w-0 truncate" title={listSummary}>
@@ -1287,6 +1525,42 @@ export function InboxPage({
                     saving={savingGrouping}
                     onToggle={() => void toggleSenderGrouping({ enabled: !senderGrouping.enabled })}
                   />
+                </div>
+              )}
+              {aiReady && analysis && (
+                <p role="status" className="mail-list-inline-status">
+                  {analysis.status === 'queued'
+                    ? t('inbox.analyzeQueued', { count: analysis.total })
+                    : analysis.status === 'running'
+                      ? t('inbox.analyzeProgress', {
+                          done: analysis.succeeded + analysis.failed,
+                          total: analysis.total
+                        })
+                      : analysis.status === 'cancelled'
+                        ? t('inbox.analyzeCancelled')
+                        : analysis.failed > 0
+                          ? t('inbox.analyzePartial', {
+                              failed: analysis.failed,
+                              succeeded: analysis.succeeded
+                            })
+                          : t('inbox.analyzeComplete', { count: analysis.succeeded })}
+                </p>
+              )}
+              {digesting && (
+                <p role="status" className="mail-list-inline-status">
+                  {t('inbox.digesting')}
+                </p>
+              )}
+              {digestError && (
+                <div role="alert" className="mail-list-inline-status">
+                  <span>{digestError}</span>
+                  <button
+                    type="button"
+                    onClick={handleDigest}
+                    className="mail-list-action mail-list-accent-text px-1.5"
+                  >
+                    {t('common.retry')}
+                  </button>
                 </div>
               )}
               {digest && digest.points.length > 0 && (
@@ -1328,6 +1602,57 @@ export function InboxPage({
                   )}
                 </div>
               )}
+              {listError && (
+                <div className="mail-list-inline-status" role="status">
+                  <span>{t('inbox.listLoadFailed')}</span>
+                  <button
+                    type="button"
+                    className="mail-list-action mail-list-accent-text px-1.5"
+                    onClick={loadMessages}
+                  >
+                    {t('common.retry')}
+                  </button>
+                </div>
+              )}
+              {!listError && listWaiting && (
+                <MailListPlaceholder
+                  label={t(visibleMessages === null ? 'inbox.readingCache' : 'mailSync.first')}
+                  visible={showListPlaceholder}
+                />
+              )}
+              {!listError && !listWaiting && visibleMessages?.length === 0 && (
+                <div className="px-2 py-6 text-sm text-muted-foreground">
+                  {firstFetchFailed ? (
+                    t('mailSync.unknown')
+                  ) : mailboxState === 'no-accounts' && plainFolder ? (
+                    <Link to="/settings/accounts" className="mail-list-accent-text">
+                      {t('accounts.emptyBody')}
+                    </Link>
+                  ) : unreadOnly ? (
+                    t('inbox.emptyUnread')
+                  ) : categoryId ? (
+                    t('inbox.emptyCategory')
+                  ) : otherScoped ? (
+                    t('inbox.emptyOther')
+                  ) : importantScoped ? (
+                    t('inbox.emptyImportant')
+                  ) : needsReplyScoped ? (
+                    t('inbox.emptyNeedsReply')
+                  ) : verificationScoped ? (
+                    t('inbox.emptyVerification')
+                  ) : mailScoped && mailView === 'unread' ? (
+                    t('inbox.emptyUnread')
+                  ) : mailScoped && mailView === 'flagged' ? (
+                    t('inbox.emptyFlagged')
+                  ) : mailScoped && mailView === 'drafts' ? (
+                    t('inbox.emptyDrafts')
+                  ) : mailScoped && mailView === 'sent' ? (
+                    t('inbox.emptySent')
+                  ) : (
+                    t('inbox.emptyInbox')
+                  )}
+                </div>
+              )}
               <div
                 ref={rootListboxRef}
                 className="mail-list-box"
@@ -1335,37 +1660,10 @@ export function InboxPage({
                 role="listbox"
                 aria-label={t('inbox.messagesAria')}
                 aria-activedescendant={rootActiveMessageId}
+                aria-busy={listWaiting && !listError}
                 onKeyDown={handleListKeyDown}
               >
-                {visibleMessages === null ? (
-                  <div className="px-2 py-6 text-sm text-muted-foreground">
-                    {t('common.loading')}
-                  </div>
-                ) : visibleMessages.length === 0 ? (
-                  <div className="px-2 py-6 text-sm text-muted-foreground">
-                    {unreadOnly
-                      ? t('inbox.emptyUnread')
-                      : categoryId
-                        ? t('inbox.emptyCategory')
-                        : otherScoped
-                          ? t('inbox.emptyOther')
-                          : importantScoped
-                            ? t('inbox.emptyImportant')
-                            : needsReplyScoped
-                              ? t('inbox.emptyNeedsReply')
-                              : verificationScoped
-                                ? t('inbox.emptyVerification')
-                                : mailScoped && mailView === 'unread'
-                                  ? t('inbox.emptyUnread')
-                                  : mailScoped && mailView === 'flagged'
-                                    ? t('inbox.emptyFlagged')
-                                    : mailScoped && mailView === 'drafts'
-                                      ? t('inbox.emptyDrafts')
-                                      : mailScoped && mailView === 'sent'
-                                        ? t('inbox.emptySent')
-                                        : t('inbox.emptyInbox')}
-                  </div>
-                ) : (
+                {visibleMessages && visibleMessages.length > 0 && (
                   <ul className="mail-list-items">
                     {senderItemSequence.map((item) => {
                       if (item.kind === 'group') return renderSenderGroupRow(item.group)
@@ -1382,15 +1680,26 @@ export function InboxPage({
             {senderPaneAddress !== null && (
               <>
                 <header className="drag shrink-0 px-3.5 pt-2.5 pb-3">
-                  <button
-                    ref={backButtonRef}
-                    type="button"
-                    onClick={handleReturnToRoot}
-                    className="mail-list-action mail-list-accent-text no-drag flex min-h-7 w-fit items-center gap-1 rounded-lg pr-1.5 pl-0.5 text-xs font-semibold"
-                  >
-                    <ChevronLeftIcon aria-hidden="true" className="size-3.5" />
-                    {t('inbox.senderGroupingBack')}
-                  </button>
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <button
+                      ref={backButtonRef}
+                      type="button"
+                      onClick={handleReturnToRoot}
+                      className="mail-list-action mail-list-accent-text no-drag flex min-h-7 w-fit shrink-0 items-center gap-1 rounded-lg pr-1.5 pl-0.5 text-xs font-semibold"
+                    >
+                      <ChevronLeftIcon aria-hidden="true" className="size-3.5" />
+                      {t('inbox.senderGroupingBack')}
+                    </button>
+                    {senderView && (
+                      <MailSyncControl
+                        accountId={accountId}
+                        folder={syncFolder}
+                        hasAccounts={hasAccounts}
+                        newMessageCount={senderNewCount}
+                        onShowNew={() => showNewMail(true)}
+                      />
+                    )}
+                  </div>
                   <div className="mt-2 flex min-w-0 items-center gap-2">
                     <SenderAvatar name={senderDisplayName} address={senderPaneAddress} />
                     <div className="min-w-0 flex-1">
@@ -1427,6 +1736,11 @@ export function InboxPage({
                   aria-label={t('inbox.senderGroupingAllMessages')}
                   aria-activedescendant={senderActiveMessageId}
                   onKeyDown={handleListKeyDown}
+                  onScroll={(event) => {
+                    if (senderNewCount > 0 && event.currentTarget.scrollTop <= NEAR_LIST_TOP) {
+                      setSenderNew(new Set())
+                    }
+                  }}
                 >
                   <ul className="mail-list-items">
                     {drilldownMessages.map((message) => renderMessageRow(message, true))}
@@ -1441,7 +1755,9 @@ export function InboxPage({
       <ResizablePanel id="reader" defaultSize="65%" minSize="35%">
         <div className="bg-surface h-full">
           <MessageReader
+            key={selected ? rowKey(selected) : 'unselected'}
             selected={selected}
+            preview={selectedPreview}
             accounts={accounts}
             onMessageAction={handleMessageAction}
             senderGroupName={senderView ? senderDisplayName : null}
@@ -1516,15 +1832,15 @@ function SenderAvatar({
 
 function MessageMeta({
   message,
+  aiReady,
   category,
   allowUncategorized,
-  aiReady,
   account
 }: {
   message: Message
+  aiReady: boolean
   category: Category | null
   allowUncategorized: boolean
-  aiReady: boolean
   account: Account | null
 }): React.JSX.Element | null {
   const t = useT()
@@ -1817,6 +2133,58 @@ function MessageToolbar({
   )
 }
 
+function ReaderLoadingState({ label }: { label: string }): React.JSX.Element {
+  return (
+    <div
+      className="mail-reader-body-state flex min-h-0 flex-1 flex-col"
+      role="status"
+      aria-live="polite"
+    >
+      <div className="mail-reader-loading-label">
+        <Loader2Icon aria-hidden="true" className="size-4 motion-safe:animate-spin" />
+        <span>{label}</span>
+      </div>
+      <div aria-hidden="true" className="mail-reader-skeleton">
+        <span />
+        <span />
+        <span />
+        <span />
+        <span />
+      </div>
+    </div>
+  )
+}
+
+function ReaderFailureState({
+  title,
+  reason,
+  retryLabel,
+  onRetry
+}: {
+  title: string
+  reason: string
+  retryLabel: string
+  onRetry: () => void
+}): React.JSX.Element {
+  return (
+    <div
+      className="mail-reader-body-state mail-reader-error flex min-h-0 flex-1 items-center justify-center"
+      role="alert"
+    >
+      <div className="flex min-w-0 max-w-md items-start gap-3">
+        <AlertCircleIcon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-destructive" />
+        <div className="min-w-0">
+          <p className="mail-reader-error-title">{title}</p>
+          <p className="mail-reader-error-reason">{reason}</p>
+          <button type="button" className="mail-reader-retry" onClick={onRetry}>
+            {retryLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function MessageReader({
   selected,
   preview,
@@ -1829,7 +2197,7 @@ export function MessageReader({
   readOnlyPreview = false
 }: {
   selected: MessageSelection | null
-  preview?: Message
+  preview: Message | undefined
   accounts: Account[]
   onMessageAction?: (
     action: MessageAction,
@@ -1845,8 +2213,20 @@ export function MessageReader({
   readOnlyPreview?: boolean
 }): React.JSX.Element {
   const { t, language: locale, errorMessage } = useI18n()
-  const [message, setMessage] = useState<MessageWithBody | null>(null)
-  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed' | 'missing'>('loading')
+  const selectedKey = selected
+    ? `${selected.accountId}:${selected.folder}:${selected.uidValidity ?? ''}:${selected.uid}`
+    : ''
+  const [storedMessage, setMessage] = useState<MessageWithBody | null>(null)
+  const [requestState, setRequestState] = useState<ReaderRequestState>({
+    key: '',
+    status: 'loading'
+  })
+  const activeRequest: ReaderRequestState =
+    selected && requestState.key === selectedKey
+      ? requestState
+      : { key: selectedKey, status: 'loading' }
+  const message = activeRequest.status === 'ready' ? storedMessage : null
+  const loadState = activeRequest.status
   const [attempt, setAttempt] = useState(0)
   const [loadRemoteImages, setLoadRemoteImages] = useState(false)
   const [categories, setCategories] = useState<Category[]>([])
@@ -1862,6 +2242,12 @@ export function MessageReader({
   const [summarizingThread, setSummarizingThread] = useState(false)
   const [threadFeatureOn, setThreadFeatureOn] = useState(false)
   const originalBodyRef = useRef<HTMLDivElement>(null)
+  const retryReader = useCallback((): void => {
+    if (!selectedKey) return
+    setMessage(null)
+    setRequestState({ key: selectedKey, status: 'loading' })
+    setAttempt((value) => value + 1)
+  }, [selectedKey])
 
   useEffect(() => {
     let cancelled = false
@@ -1872,14 +2258,6 @@ export function MessageReader({
       cancelled = true
     }
   }, [])
-
-  // Drop the summary card when the user opens a different message. (The
-  // effect body doesn't read `selected`; it exists so this runs on selection
-  // changes.)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs on selection change
-  useEffect(() => {
-    setThreadSummaryState(null)
-  }, [selected])
 
   // Read the user's preference whenever a different message is opened —
   // gives newly-toggled values a chance to take effect without a full reload.
@@ -1905,39 +2283,47 @@ export function MessageReader({
     void attempt
     if (!selected) {
       setMessage(null)
+      setRequestState({ key: '', status: 'loading' })
       return
     }
+    const requestKey = selectedKey
     let cancelled = false
-    setLoadState('loading')
+    setMessage(null)
+    setRequestState({ key: requestKey, status: 'loading' })
     window.api.messages
       .get(selected.accountId, selected.uid, selected.folder)
       .then((m) => {
         if (cancelled) return
         if (m && selected.uidValidity !== undefined && m.uidValidity !== selected.uidValidity) {
           setMessage(null)
-          setLoadState('missing')
+          setRequestState({ key: requestKey, status: 'missing' })
           return
         }
-        setLoadState(m ? 'ready' : 'missing')
+        if (!m) {
+          setMessage(null)
+          setRequestState({ key: requestKey, status: 'missing' })
+          return
+        }
         setMessage(m)
-        if (m && !m.seen && !readOnlyPreview) {
+        setRequestState({ key: requestKey, status: 'ready' })
+        if (!m.seen && !readOnlyPreview) {
           setMessage({ ...m, seen: true })
-          window.api.messages.setSeen(m.accountId, m.uid, true, m.folder).catch((err) => {
+          window.api.messages.setSeen(m.accountId, m.uid, true, m.folder, true).catch((err) => {
             if (cancelled) return
             setMessage((current) => current && { ...current, seen: false })
             toast.error(errorMessage(err))
           })
         }
       })
-      .catch(() => {
+      .catch((error) => {
         if (cancelled) return
         setMessage(null)
-        setLoadState('failed')
+        setRequestState({ key: requestKey, status: 'failed', error })
       })
     return () => {
       cancelled = true
     }
-  }, [selected, attempt, errorMessage, readOnlyPreview])
+  }, [selected, selectedKey, attempt, errorMessage, readOnlyPreview])
 
   const handlePrimaryAction = useCallback((): void => {
     if (!message || message.folder !== 'inbox') return
@@ -2003,36 +2389,37 @@ export function MessageReader({
     )
   }
 
-  if (loadState === 'loading' || !message) {
+  if (!message) {
+    const failureTitle = t(
+      loadState === 'missing' ? 'inbox.messageUnavailable' : 'inbox.readerLoadFailed'
+    )
+    const reportedReason =
+      activeRequest.status === 'failed' ? errorMessage(activeRequest.error).trim() : ''
+    const failureReason =
+      loadState === 'missing'
+        ? t('inbox.readerMissingReason')
+        : reportedReason && reportedReason !== failureTitle
+          ? reportedReason
+          : t('inbox.readerFailureUnknown')
     return (
-      <article className="flex h-full flex-col">
+      <article className="flex h-full flex-col" aria-busy={loadState === 'loading'}>
+        <div aria-hidden="true" className="mail-reader-placeholder-toolbar" />
         {preview && (
           <header className="shrink-0 border-b px-6 pt-5 pb-4">
             <h1 className="text-xl font-semibold">{preview.subject || t('inbox.noSubject')}</h1>
             <p className="mt-2 text-sm text-muted-foreground">{senderLabel(t, preview)}</p>
           </header>
         )}
-        <div
-          className="flex flex-1 flex-col items-center justify-center gap-2 text-sm text-muted-foreground"
-          role="status"
-        >
-          {t(
-            loadState === 'loading'
-              ? 'inbox.readerLoading'
-              : loadState === 'missing'
-                ? 'inbox.messageUnavailable'
-                : 'inbox.readerLoadFailed'
-          )}
-          {loadState === 'failed' && (
-            <button
-              type="button"
-              className="text-primary hover:underline"
-              onClick={() => setAttempt((value) => value + 1)}
-            >
-              {t('common.retry')}
-            </button>
-          )}
-        </div>
+        {loadState === 'loading' ? (
+          <ReaderLoadingState label={t('inbox.readerLoading')} />
+        ) : (
+          <ReaderFailureState
+            title={failureTitle}
+            reason={failureReason}
+            retryLabel={t('common.retry')}
+            onRetry={retryReader}
+          />
+        )}
       </article>
     )
   }
@@ -2044,7 +2431,7 @@ export function MessageReader({
     try {
       await window.api.messages.setSeen(message.accountId, message.uid, next, message.folder)
     } catch (err) {
-      console.error('setSeen failed:', err)
+      toast.error(errorMessage(err))
       setMessage((prev) => (prev ? { ...prev, seen: !next } : prev))
     }
   }
@@ -2056,7 +2443,7 @@ export function MessageReader({
     try {
       await window.api.messages.setFlagged(message.accountId, message.uid, next)
     } catch (err) {
-      console.error('setFlagged failed:', err)
+      toast.error(errorMessage(err))
       setMessage((prev) => (prev ? { ...prev, flagged: message.flagged } : prev))
     }
   }
@@ -2073,7 +2460,7 @@ export function MessageReader({
     try {
       await window.api.messages.setCategory(message.accountId, message.uid, categoryId)
     } catch (err) {
-      console.error('setCategory failed:', err)
+      toast.error(errorMessage(err))
       setMessage((prev) => (prev ? { ...prev, ...previous } : prev))
     }
   }
@@ -2082,14 +2469,12 @@ export function MessageReader({
   async function handleReanalyze(): Promise<void> {
     if (!message || reanalyzing) return
     setReanalyzing(true)
-    setMessage({ ...message, categorizedAt: null })
     try {
       await window.api.ai.reanalyze({ accountId: message.accountId, uid: message.uid })
       const fresh = await window.api.messages.get(message.accountId, message.uid, message.folder)
       if (fresh) setMessage(fresh)
     } catch (err) {
       toast.error(errorMessage(err))
-      setMessage((prev) => (prev ? { ...prev, categorizedAt: message.categorizedAt } : prev))
     } finally {
       setReanalyzing(false)
     }
@@ -2102,7 +2487,7 @@ export function MessageReader({
     try {
       await window.api.messages.setNeedsReply(message.accountId, message.uid, next)
     } catch (err) {
-      console.error('setNeedsReply failed:', err)
+      toast.error(errorMessage(err))
       setMessage((prev) => (prev ? { ...prev, aiNeedsReply: message.aiNeedsReply } : prev))
     }
   }
@@ -2114,7 +2499,7 @@ export function MessageReader({
     try {
       await window.api.messages.setPriority(message.accountId, message.uid, next)
     } catch (err) {
-      console.error('setPriority failed:', err)
+      toast.error(errorMessage(err))
       setMessage((prev) => (prev ? { ...prev, aiPriority: message.aiPriority } : prev))
     }
   }
@@ -2283,11 +2668,15 @@ export function MessageReader({
           />
         </div>
       ) : message.bodyText ? (
-        <div ref={originalBodyRef} tabIndex={-1} className="flex-1 overflow-auto p-6">
+        <div
+          ref={originalBodyRef}
+          tabIndex={-1}
+          className="mail-reader-body-ready flex-1 overflow-auto p-6"
+        >
           <pre className="font-sans text-sm whitespace-pre-wrap">{message.bodyText}</pre>
         </div>
       ) : (
-        <div className="flex-1 p-6">
+        <div className="mail-reader-body-ready flex-1 p-6">
           <p className="text-sm text-muted-foreground">{t('inbox.emptyBody')}</p>
         </div>
       )}
@@ -2339,12 +2728,23 @@ function SandboxedHtmlFrame({
   loadRemoteImages: boolean
   onShortcut?: ((shortcut: ReaderShortcut) => void) | null
 }): React.JSX.Element {
+  const { t, errorMessage } = useI18n()
   const { resolved: theme } = useTheme()
   const frameRef = useRef<HTMLIFrameElement | null>(null)
-  const srcDoc = useMemo(
-    () => buildSanitizedEmailDocument(html, attachments, { loadRemoteImages, theme }),
-    [html, attachments, loadRemoteImages, theme]
-  )
+  const [renderAttempt, setRenderAttempt] = useState(0)
+  const [loadedSrcDoc, setLoadedSrcDoc] = useState<string | null>(null)
+  const [frameFailed, setFrameFailed] = useState(false)
+  const prepared = useMemo(() => {
+    void renderAttempt
+    try {
+      return {
+        srcDoc: buildSanitizedEmailDocument(html, attachments, { loadRemoteImages, theme }),
+        error: null
+      }
+    } catch (error) {
+      return { srcDoc: null, error }
+    }
+  }, [html, attachments, loadRemoteImages, theme, renderAttempt])
 
   useEffect(() => {
     if (!onShortcut) return
@@ -2374,16 +2774,55 @@ function SandboxedHtmlFrame({
     return () => window.removeEventListener('message', onMessage)
   }, [onShortcut])
 
+  if (prepared.srcDoc === null || frameFailed) {
+    const failureTitle = t('inbox.readerLoadFailed')
+    const reportedReason = prepared.error === null ? '' : errorMessage(prepared.error).trim()
+    const failureReason =
+      !frameFailed && reportedReason && reportedReason !== failureTitle
+        ? reportedReason
+        : t('inbox.readerFrameFailed')
+    return (
+      <ReaderFailureState
+        title={failureTitle}
+        reason={failureReason}
+        retryLabel={t('common.retry')}
+        onRetry={() => {
+          setFrameFailed(false)
+          setLoadedSrcDoc(null)
+          setRenderAttempt((value) => value + 1)
+        }}
+      />
+    )
+  }
+
+  const srcDoc = prepared.srcDoc
+  const frameReady = loadedSrcDoc === srcDoc
+
   return (
-    <iframe
-      ref={frameRef}
-      title={iframeTitle}
-      // Scripts run in an opaque origin with a CSP nonce that only whitelists
-      // our shortcut bridge. Popups still route externally via main.
-      sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-      srcDoc={srcDoc}
-      className="block h-full w-full border-0 bg-transparent"
-      style={{ colorScheme: theme }}
-    />
+    <div className="relative h-full w-full">
+      {!frameReady && (
+        <div className="absolute inset-0">
+          <ReaderLoadingState label={t('inbox.readerLoading')} />
+        </div>
+      )}
+      <iframe
+        ref={frameRef}
+        title={iframeTitle}
+        // Scripts run in an opaque origin with a CSP nonce that only whitelists
+        // our shortcut bridge. Popups still route externally via main.
+        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+        srcDoc={srcDoc}
+        onLoad={() => setLoadedSrcDoc(srcDoc)}
+        onError={() => {
+          setLoadedSrcDoc(null)
+          setFrameFailed(true)
+        }}
+        className={cn(
+          'block h-full w-full border-0 bg-transparent motion-safe:transition-opacity motion-safe:duration-150',
+          frameReady ? 'opacity-100' : 'pointer-events-none opacity-0'
+        )}
+        style={{ colorScheme: theme }}
+      />
+    </div>
   )
 }
