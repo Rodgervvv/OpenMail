@@ -52,7 +52,11 @@ async function main() {
           }))
           builder.onLoad({ filter: /.*/, namespace: 'openmail-electron-stub' }, () => ({
             loader: 'js',
-            contents: `exports.app = { getPath: () => globalThis.__openmailAiTestDirectory }
+            contents: `exports.app = {
+  isPackaged: false,
+  getPath: () => globalThis.__openmailAiTestDirectory
+}
+exports.BrowserWindow = { getAllWindows: () => [] }
 exports.safeStorage = {
   isEncryptionAvailable: () => false,
   encryptString: () => { throw new Error('unexpected key encryption in mail/AI test') },
@@ -93,12 +97,6 @@ exports.generateText = async (options) => {
   }
 
   const module = { exports: {} }
-  const electronModule = await import('electron')
-  const electronStub = electronModule.default ?? electronModule
-  Object.assign(electronStub, {
-    app: { getPath: () => globalThis.__openmailAiTestDirectory }
-  })
-  require.cache.electron ??= { exports: electronStub }
   new Function(
     'module',
     'exports',
