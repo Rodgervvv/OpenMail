@@ -1,5 +1,3 @@
-export const version = "v2.1.0";
-
 export const launchContent = {
   zh: {
     nav: ["收件箱", "AI 接入", "智能板块", "常见问题"],
@@ -21,7 +19,8 @@ export const launchContent = {
     aiAlt: "AI API 接入设置中的协议、接口地址、认证方式和密钥输入框。",
     boards: "用一句话，定制邮件汇总板块",
     boardsBody: "智能板块采用插件式设计。「重要」「待处理」「验证码」各有一个开关，用哪个就开哪个。想让「待处理」只汇总客户的报价和交期？用自然语言写下要求，AI 就能生成筛选、分组和排序规则。",
-    status: "当前正式版 " + version + " 已内置智能板块。",
+    latestLabel: "最新版",
+    status: (release: string) => `当前正式版 ${release} 已内置智能板块。`,
     steps: [
       {
         label: "写下要求",
@@ -81,7 +80,8 @@ export const launchContent = {
     aiAlt: "AI API settings with protocol choices, base URL, authentication and key fields.",
     boards: "Describe the mail you want to see",
     boardsBody: "Important, To do and Verification codes work like plug-ins. Switch each board on or off independently. Want a list of quotes and delivery dates to confirm? Describe it in your own words and AI generates the filters, groups and sort order.",
-    status: "Smart boards are built into " + version + ".",
+    latestLabel: "Latest",
+    status: (release: string) => `Smart boards are built into ${release}.`,
     steps: [
       {
         label: "Describe",

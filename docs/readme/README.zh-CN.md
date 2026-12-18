@@ -157,25 +157,26 @@ npm run build
 
 **官网**
 
-公开地址：<https://openmail.rodger.top/>
+公开地址（唯一产品发布站点）：<https://openmail.rodger.top/>
 
 ```bash
 npm --prefix apps/site ci
 npm run site:dev
+NEXT_TELEMETRY_DISABLED=1 npm run site:build
 ./apps/site/deploy.sh
-GITHUB_PAGES=true NEXT_TELEMETRY_DISABLED=1 npm run site:build
 ```
 
-`deploy.sh` 构建根路径版本，并在个人服务器上原子切换 `/opt/openmail/current`。
-可选的 Pages 构建会将静态文件导出到 `apps/site/out`，并为资源路径加上
-`/OpenMail/` 前缀。
+`apps/site` 导出为静态文件。浏览器会读取 GitHub 最新的公开 Release，并自动
+更新页面显示的所有版本号；如果请求失败，页面会显示本地化的「最新版」，不会
+回退到过期版本。`deploy.sh` 构建根路径版本，并在个人服务器上原子切换
+`/opt/openmail/current`。GitHub Pages 不再作为发布目标。
 
 **仓库结构**
 
 | 路径 | 内容 |
 | --- | --- |
 | [`apps/desktop/`](../../apps/desktop/) | Electron + React 桌面客户端 |
-| [`apps/site/`](../../apps/site/) | 在 openmail.rodger.top 提供服务的 Next.js 官网；也支持 GitHub Pages 构建 |
+| [`apps/site/`](../../apps/site/) | 仅在 openmail.rodger.top 提供服务的 Next.js 产品发布站 |
 | [`packages/contracts/`](../../packages/contracts/) | 文案、服务商预设和同步格式的源头 |
 
 ## 社区

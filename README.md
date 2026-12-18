@@ -221,25 +221,28 @@ should be checked with the release artifacts on their target systems.
 
 **Website**
 
-Public site: <https://openmail.rodger.top/>
+Public site and only product release site: <https://openmail.rodger.top/>
 
 ```bash
 npm --prefix apps/site ci
 npm run site:dev
+NEXT_TELEMETRY_DISABLED=1 npm run site:build
 ./apps/site/deploy.sh
-GITHUB_PAGES=true NEXT_TELEMETRY_DISABLED=1 npm run site:build
 ```
 
-`deploy.sh` builds the root-path site and switches `/opt/openmail/current` on
-the personal server. The optional Pages build exports static files to
-`apps/site/out` and prefixes asset URLs with `/OpenMail/`.
+`apps/site` exports static files. The browser reads the latest public GitHub
+Release and updates every displayed version automatically; if that request
+fails, the site shows a localized “Latest” label rather than a stale version.
+`deploy.sh` builds the root-path site and atomically switches
+`/opt/openmail/current` on the personal server. GitHub Pages is not a
+deployment target.
 
 **Repository map**
 
 | Path | What's there |
 | --- | --- |
 | [`apps/desktop/`](apps/desktop/) | Electron + React desktop client |
-| [`apps/site/`](apps/site/) | Next.js site served at openmail.rodger.top; GitHub Pages build also supported |
+| [`apps/site/`](apps/site/) | Next.js product release site, served only at openmail.rodger.top |
 | [`packages/contracts/`](packages/contracts/) | Strings, provider presets and the sync format |
 
 ## Community

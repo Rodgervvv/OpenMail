@@ -18,7 +18,7 @@ RELEASE="${REMOTE}/releases/${REL}"
 echo "==> Building static site"
 (
   cd "$ROOT"
-  env -u GITHUB_PAGES npm run build
+  NEXT_TELEMETRY_DISABLED=1 npm run build
 )
 
 echo "==> Uploading ${REL}"

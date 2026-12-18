@@ -3,7 +3,7 @@
 import Image, { type StaticImageData } from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, Download, Mail, Maximize2, Plus, X, ZoomIn, ZoomOut } from "lucide-react";
-import { launchContent, version, type Locale } from "@/content/launch-content";
+import { launchContent, type Locale } from "@/content/launch-content";
 import stamp from "@/assets/air-mail.webp";
 import zhInbox from "@/assets/screens/zh-inbox.webp";
 import zhAi from "@/assets/screens/zh-ai.webp";
@@ -24,8 +24,19 @@ const screens = {
 };
 const repo = "https://github.com/Rodgervvv/OpenMail";
 const releases = repo + "/releases/latest";
+const latestReleaseApi = "https://api.github.com/repos/Rodgervvv/OpenMail/releases/latest";
 const license = repo + "/blob/main/LICENSE";
 const sections = ["source", "ai", "boards", "faq"];
+const releaseTagPattern = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
+function releaseTagFrom(value: unknown) {
+  if (typeof value !== "object" || value === null || !("tag_name" in value)) {
+    return null;
+  }
+  return typeof value.tag_name === "string" && releaseTagPattern.test(value.tag_name)
+    ? value.tag_name
+    : null;
+}
 
 function AirMail() {
   return (
@@ -53,18 +64,19 @@ function AirMail() {
   );
 }
 
-function Screenshot({ src, alt, locale, label, kind, step }: {
+function Screenshot({ src, alt, locale, label, kind, step, releaseLabel }: {
   src: StaticImageData;
   alt: string;
   locale: Locale;
   label: string;
   kind: "inbox" | "ai" | "boards";
   step?: number;
+  releaseLabel: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [zoom, setZoom] = useState(false);
   const c = launchContent[locale];
-  const caption = [version, label, c.sample].join(" · ");
+  const caption = [releaseLabel, label, c.sample].join(" · ");
 
   return (
     <figure className={`capture ${kind}-capture`}>
@@ -98,13 +110,40 @@ function Screenshot({ src, alt, locale, label, kind, step }: {
 export default function Home() {
   const [locale, setLocale] = useState<Locale>("zh");
   const [step, setStep] = useState(0);
+  const [releaseVersion, setReleaseVersion] = useState<string | null>(null);
   const c = launchContent[locale];
   const shots = screens[locale];
   const current = c.steps[step];
+  const releaseLabel = releaseVersion ?? c.latestLabel;
 
   useEffect(() => {
     document.documentElement.lang = locale === "zh" ? "zh-CN" : "en";
   }, [locale]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 8000);
+
+    fetch(latestReleaseApi, {
+      headers: { Accept: "application/vnd.github+json" },
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((release: unknown) => {
+        const tag = releaseTagFrom(release);
+        if (tag) {
+          setReleaseVersion(tag);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => window.clearTimeout(timeout));
+
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, []);
 
   const actions = (
     <div className="actions">
@@ -136,7 +175,7 @@ export default function Home() {
           <p className="lead">{c.lead}</p>
           <p className="intro">{c.intro}</p>
           <div className="meta">
-            <span>{version}</span><i />macOS &amp; Windows<i /><a href={license}>MIT</a>
+            <span>{releaseLabel}</span><i />macOS &amp; Windows<i /><a href={license}>MIT</a>
           </div>
           {actions}
           <a className="teaser" href="#boards"><span>{c.preview}</span>{c.teaser}<ArrowDownRight size={16} /></a>
@@ -145,7 +184,7 @@ export default function Home() {
         <section id="source">
           <h2>{c.open}</h2>
           <p className="body-copy">{c.openBody}</p>
-          <Screenshot src={shots.inbox} alt={c.inboxAlt} locale={locale} label={c.inbox} kind="inbox" />
+          <Screenshot src={shots.inbox} alt={c.inboxAlt} locale={locale} label={c.inbox} kind="inbox" releaseLabel={releaseLabel} />
         </section>
 
         <section id="ai" className="chapter">
@@ -155,11 +194,11 @@ export default function Home() {
             <p className="body-copy">{c.setup}</p>
             <p className="note">{c.optional}</p>
           </div>
-          <Screenshot src={shots.ai} alt={c.aiAlt} locale={locale} label={c.aiLabel} kind="ai" />
+          <Screenshot src={shots.ai} alt={c.aiAlt} locale={locale} label={c.aiLabel} kind="ai" releaseLabel={releaseLabel} />
         </section>
 
         <section id="boards" className="chapter">
-          <p className="status">{c.status}</p>
+          <p className="status">{c.status(releaseLabel)}</p>
           <h2>{c.boards}</h2>
           <p className="body-copy">{c.boardsBody}</p>
           <div className="steps" role="group" aria-label={c.gallery}>
@@ -169,7 +208,7 @@ export default function Home() {
           </div>
           <div aria-live="polite">
             <p className="story">{current.text}</p>
-            <Screenshot src={shots.steps[step]} alt={current.alt} locale={locale} label={current.label} kind="boards" step={step} />
+            <Screenshot src={shots.steps[step]} alt={current.alt} locale={locale} label={current.label} kind="boards" step={step} releaseLabel={releaseLabel} />
           </div>
         </section>
 
