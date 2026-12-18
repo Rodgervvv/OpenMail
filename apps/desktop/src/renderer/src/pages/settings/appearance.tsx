@@ -1,11 +1,13 @@
 import type { MessageKey } from '@shared/i18n'
 import {
+  APP_ICON_STYLES,
   THEME_PREFERENCES,
   type ThemePreference,
   WINDOW_STYLES,
   type WindowStyle
 } from '@shared/settings'
 import { CheckIcon } from 'lucide-react'
+import { APP_ICON_SOURCES } from '@/lib/app-icons'
 import { useI18n } from '@/lib/i18n'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
@@ -60,6 +62,8 @@ export function SettingsAppearancePage(): React.JSX.Element {
     setPreference,
     windowStyle,
     setWindowStyle,
+    iconStyle,
+    setIconStyle,
     useSystemAccent,
     setUseSystemAccent
   } = useTheme()
@@ -114,6 +118,51 @@ export function SettingsAppearancePage(): React.JSX.Element {
               onSelect={() => setPreference(option.value as ThemePreference)}
             />
           ))}
+        </fieldset>
+      </div>
+
+      <div className="space-y-3">
+        <h3 className="text-base font-semibold">{t('appearance.appIcon')}</h3>
+        <fieldset>
+          <legend className="sr-only">{t('appearance.appIcon')}</legend>
+          <div className="flex flex-wrap gap-4">
+            {APP_ICON_STYLES.map((option) => {
+              const active = option.value === iconStyle
+              return (
+                <label
+                  key={option.value}
+                  className="inline-flex w-20 cursor-pointer flex-col items-center gap-2 py-1"
+                >
+                  <input
+                    type="radio"
+                    name="app-icon-style"
+                    value={option.value}
+                    checked={active}
+                    onChange={() => setIconStyle(option.value)}
+                    className="peer sr-only"
+                  />
+                  <img
+                    src={APP_ICON_SOURCES[option.value]}
+                    alt=""
+                    className="size-12 object-contain"
+                    draggable={false}
+                  />
+                  <span
+                    className={cn(
+                      'flex items-center gap-1 rounded-sm text-xs peer-focus-visible:outline-2 peer-focus-visible:outline-ring',
+                      active ? 'font-medium text-primary' : 'text-muted-foreground'
+                    )}
+                  >
+                    {t(option.labelKey)}
+                  </span>
+                  <CheckIcon
+                    className={cn('size-3.5 text-primary', !active && 'invisible')}
+                    aria-hidden
+                  />
+                </label>
+              )
+            })}
+          </div>
         </fieldset>
       </div>
 

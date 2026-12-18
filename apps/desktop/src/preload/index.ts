@@ -26,6 +26,7 @@ import type {
   AiThreadSummary,
   AiUsageSummary,
   AppApi,
+  AppIconStyle,
   AppInfo,
   CategorizationResult,
   Category,
@@ -101,6 +102,8 @@ const settings: SettingsApi = {
     ipcRenderer.invoke('settings:setTheme', theme) as Promise<UiSettings>,
   setWindowStyle: (style: WindowStyle) =>
     ipcRenderer.invoke('settings:setWindowStyle', style) as Promise<UiSettings>,
+  setIconStyle: (style: AppIconStyle) =>
+    ipcRenderer.invoke('settings:setIconStyle', style) as Promise<UiSettings>,
   setUseSystemAccent: (enabled: boolean) =>
     ipcRenderer.invoke('settings:setUseSystemAccent', enabled) as Promise<UiSettings>,
   setSummaryLanguage: (language: SummaryLanguage) =>

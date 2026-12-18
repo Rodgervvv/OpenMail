@@ -395,6 +395,11 @@ export const en = {
   'appearance.styleTranslucent': 'Deep glass',
   'appearance.styleTranslucentHint':
     'A heavier blur with a thicker tint, so the desktop is only faintly visible.',
+  'appearance.appIcon': 'App icon',
+  'appearance.iconMonogram': 'Black OM',
+  'appearance.iconMonogramLight': 'Ivory OM',
+  'appearance.iconPortal': 'Violet loop',
+  'appearance.iconPortalDark': 'Mint loop',
   'appearance.accent': 'Accent color',
   'appearance.accentDescription':
     'Tint selections and focus rings with the color macOS is set to use.',

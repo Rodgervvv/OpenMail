@@ -1345,6 +1345,26 @@
     "en": "A heavier blur with a thicker tint, so the desktop is only faintly visible.",
     "zh-CN": "更深玻璃：模糊更重、色调更浓，桌面只隐约可见。"
   },
+  "appearance.appIcon": {
+    "en": "App icon",
+    "zh-CN": "应用图标"
+  },
+  "appearance.iconMonogram": {
+    "en": "Black OM",
+    "zh-CN": "墨黑 OM"
+  },
+  "appearance.iconMonogramLight": {
+    "en": "Ivory OM",
+    "zh-CN": "米白 OM"
+  },
+  "appearance.iconPortal": {
+    "en": "Violet loop",
+    "zh-CN": "紫色开放环"
+  },
+  "appearance.iconPortalDark": {
+    "en": "Mint loop",
+    "zh-CN": "青色开放环"
+  },
   "appearance.accent": {
     "en": "Accent color",
     "zh-CN": "强调色"

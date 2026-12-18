@@ -1,4 +1,7 @@
 import {
+  APP_ICON_STYLE_DEFAULT,
+  APP_ICON_STYLES,
+  type AppIconStyle,
   THEME_DEFAULT,
   type ThemePreference,
   WINDOW_STYLE_DEFAULT,
@@ -8,6 +11,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 
 const THEME_STORAGE_KEY = 'openmail:theme'
 const WINDOW_STYLE_STORAGE_KEY = 'openmail:window-style'
+const APP_ICON_STORAGE_KEY = 'openmail:app-icon'
 const ACCENT_STORAGE_KEY = 'openmail:system-accent'
 
 type Resolved = 'light' | 'dark'
@@ -18,6 +22,8 @@ type ThemeContextValue = {
   setPreference: (next: ThemePreference) => Promise<void>
   windowStyle: WindowStyle
   setWindowStyle: (next: WindowStyle) => Promise<void>
+  iconStyle: AppIconStyle
+  setIconStyle: (next: AppIconStyle) => Promise<void>
   useSystemAccent: boolean
   setUseSystemAccent: (next: boolean) => Promise<void>
 }
@@ -77,6 +83,16 @@ function initialWindowStyle(): WindowStyle {
   return WINDOW_STYLE_DEFAULT
 }
 
+function initialIconStyle(): AppIconStyle {
+  try {
+    const stored = localStorage.getItem(APP_ICON_STORAGE_KEY)
+    if (APP_ICON_STYLES.some((style) => style.value === stored)) return stored as AppIconStyle
+  } catch {
+    /* ignore */
+  }
+  return APP_ICON_STYLE_DEFAULT
+}
+
 function initialAccent(): boolean {
   try {
     return localStorage.getItem(ACCENT_STORAGE_KEY) !== 'false'
@@ -96,6 +112,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }): Reac
   const [preference, setPreferenceState] = useState<ThemePreference>(initialPreference)
   const [systemScheme, setSystemSchemeState] = useState<Resolved>('light')
   const [windowStyle, setWindowStyleState] = useState<WindowStyle>(initialWindowStyle)
+  const [iconStyle, setIconStyleState] = useState<AppIconStyle>(initialIconStyle)
   const [useSystemAccent, setUseSystemAccentState] = useState<boolean>(initialAccent)
 
   const resolved: Resolved = preference === 'system' ? systemScheme : preference
@@ -149,6 +166,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }): Reac
       if (cancelled) return
       setPreferenceState((prev) => (prev === current.theme ? prev : current.theme))
       setWindowStyleState((prev) => (prev === current.windowStyle ? prev : current.windowStyle))
+      setIconStyleState((prev) => (prev === current.iconStyle ? prev : current.iconStyle))
       setUseSystemAccentState((prev) =>
         prev === current.useSystemAccent ? prev : current.useSystemAccent
       )
@@ -173,6 +191,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }): Reac
   }, [windowStyle])
 
   useEffect(() => {
+    try {
+      localStorage.setItem(APP_ICON_STORAGE_KEY, iconStyle)
+    } catch {
+      /* ignore */
+    }
+  }, [iconStyle])
+
+  useEffect(() => {
     applyAccent(useSystemAccent, null)
     try {
       localStorage.setItem(ACCENT_STORAGE_KEY, String(useSystemAccent))
@@ -191,6 +217,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }): Reac
     await window.api.settings.setWindowStyle(next)
   }, [])
 
+  const setIconStyle = useCallback(async (next: AppIconStyle): Promise<void> => {
+    setIconStyleState(next)
+    await window.api.settings.setIconStyle(next)
+  }, [])
+
   const setUseSystemAccent = useCallback(async (next: boolean): Promise<void> => {
     setUseSystemAccentState(next)
     await window.api.settings.setUseSystemAccent(next)
@@ -204,6 +235,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }): Reac
         setPreference,
         windowStyle,
         setWindowStyle,
+        iconStyle,
+        setIconStyle,
         useSystemAccent,
         setUseSystemAccent
       }}
