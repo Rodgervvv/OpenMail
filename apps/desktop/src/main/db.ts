@@ -66,7 +66,8 @@ CREATE INDEX IF NOT EXISTS idx_completed_messages_date
 CREATE TABLE IF NOT EXISTS account_sync_state (
   account_id    TEXT PRIMARY KEY,
   uid_validity  INTEGER,
-  last_sync_ms  INTEGER
+  last_sync_ms  INTEGER,
+  max_uid       INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS inline_attachments (
@@ -132,6 +133,70 @@ CREATE TABLE IF NOT EXISTS folder_sync_state (
   uid_validity INTEGER,
   last_sync_ms INTEGER,
   PRIMARY KEY (account_id, folder)
+);
+
+-- Native folders and labels reported by each account's IMAP server. The
+-- canonical inbox/sent/drafts views stay separate: only those global views
+-- aggregate mail across accounts.
+CREATE TABLE IF NOT EXISTS mailboxes (
+  account_id     TEXT NOT NULL,
+  path           TEXT NOT NULL,
+  name           TEXT NOT NULL,
+  delimiter      TEXT NOT NULL DEFAULT '',
+  parent_path    TEXT NOT NULL DEFAULT '',
+  special_use    TEXT,
+  position       INTEGER NOT NULL DEFAULT 0,
+  updated_at_ms  INTEGER NOT NULL,
+  PRIMARY KEY (account_id, path)
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_mailboxes_account_position
+  ON mailboxes(account_id, position);
+
+CREATE TABLE IF NOT EXISTS native_mailbox_messages (
+  account_id    TEXT NOT NULL,
+  mailbox_path  TEXT NOT NULL,
+  uid_validity  INTEGER NOT NULL,
+  uid           INTEGER NOT NULL,
+  message_id    TEXT,
+  subject       TEXT,
+  from_name     TEXT,
+  from_address  TEXT,
+  to_json       TEXT NOT NULL DEFAULT '[]',
+  cc_json       TEXT NOT NULL DEFAULT '[]',
+  date_ms       INTEGER NOT NULL,
+  flags_json    TEXT NOT NULL DEFAULT '[]',
+  seen          INTEGER NOT NULL DEFAULT 0,
+  flagged       INTEGER NOT NULL DEFAULT 0,
+  snippet       TEXT,
+  body_text     TEXT,
+  body_html     TEXT,
+  fetched_at_ms INTEGER NOT NULL,
+  in_reply_to   TEXT,
+  thread_key    TEXT,
+  PRIMARY KEY (account_id, mailbox_path, uid_validity, uid)
+);
+
+CREATE INDEX IF NOT EXISTS idx_native_mailbox_messages_date
+  ON native_mailbox_messages(account_id, mailbox_path, date_ms DESC);
+
+CREATE TABLE IF NOT EXISTS native_mailbox_inline_attachments (
+  account_id    TEXT NOT NULL,
+  mailbox_path  TEXT NOT NULL,
+  uid_validity  INTEGER NOT NULL,
+  uid           INTEGER NOT NULL,
+  content_id    TEXT NOT NULL,
+  mime          TEXT NOT NULL,
+  bytes         BLOB NOT NULL,
+  PRIMARY KEY (account_id, mailbox_path, uid_validity, uid, content_id)
+);
+
+CREATE TABLE IF NOT EXISTS native_mailbox_sync_state (
+  account_id    TEXT NOT NULL,
+  mailbox_path  TEXT NOT NULL,
+  uid_validity  INTEGER,
+  last_sync_ms  INTEGER,
+  PRIMARY KEY (account_id, mailbox_path)
 );
 
 -- Per-account derived address book. Populated from every message we sync
@@ -375,6 +440,32 @@ function migrate(instance: DatabaseType): void {
   instance.exec(`CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_key)`)
   // Cross-device overlays are looked up by Message-Id every sync round.
   instance.exec(`CREATE INDEX IF NOT EXISTS idx_messages_message_id ON messages(message_id)`)
+
+  // Track the highest UID from the last successful inbox pass so messages
+  // brought in by a wider fetch window are not mistaken for new arrivals.
+  const syncCols = instance.prepare(`PRAGMA table_info(account_sync_state)`).all() as {
+    name: string
+  }[]
+  const syncNames = new Set(syncCols.map((column) => column.name))
+  if (!syncNames.has('max_uid')) {
+    instance.exec(`ALTER TABLE account_sync_state ADD COLUMN max_uid INTEGER`)
+    instance.exec(`
+      UPDATE account_sync_state
+      SET max_uid = MAX(
+        COALESCE((
+          SELECT MAX(uid) FROM messages
+          WHERE messages.account_id = account_sync_state.account_id
+            AND messages.uid_validity = account_sync_state.uid_validity
+        ), 0),
+        COALESCE((
+          SELECT MAX(uid) FROM completed_messages
+          WHERE completed_messages.account_id = account_sync_state.account_id
+            AND completed_messages.uid_validity = account_sync_state.uid_validity
+        ), 0)
+      )
+      WHERE max_uid IS NULL AND last_sync_ms > 0
+    `)
+  }
   // Backfill rows synced before thread tracking: their own Message-Id is the
   // best thread root we have (an old message might name a newer root, but
   // self-rooting groups replies one level off — acceptable.)

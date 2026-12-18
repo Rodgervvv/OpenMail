@@ -1,7 +1,7 @@
 import type { SmartBoardItem } from '@shared/smart-boards'
 import { CopyIcon } from 'lucide-react'
-import { toast } from 'sonner'
 import { useI18n } from '@/lib/i18n'
+import { notify } from '@/lib/notifications'
 import { boardDate } from '@/lib/smart-board-display'
 import { cn } from '@/lib/utils'
 
@@ -26,10 +26,10 @@ export function VerificationCodeBox({
         await onCopy()
       } else {
         await window.api.app.copyText(code)
-        toast.success(t('inbox.codeCopied'))
+        notify.completed(t('inbox.codeCopied'))
       }
     } catch (error) {
-      toast.error(errorMessage(error))
+      notify.failed(errorMessage(error))
     }
   }
 
@@ -66,11 +66,11 @@ export function SmartBoardCode({
   async function copyCode(): Promise<void> {
     if (!code) return
     await window.api.app.copyText(code)
-    toast.success(t('inbox.codeCopied'))
+    notify.completed(t('inbox.codeCopied'))
     if (message.folder === 'inbox' && !message.seen) {
       void window.api.messages
         .setSeen(message.accountId, message.uid, true, message.folder, true)
-        .catch((error) => toast.error(errorMessage(error)))
+        .catch((error) => notify.failed(errorMessage(error)))
     }
   }
 

@@ -78,15 +78,13 @@ type RealtimeWorker = {
 export function notifyChanged(
   accountId?: string,
   folder?: MessageFolder,
-  received?: MessagesChange['received'],
-  newMail?: boolean
+  received?: MessagesChange['received']
 ): void {
   for (const win of BrowserWindow.getAllWindows()) {
     win.webContents.send('messages:changed', {
       accountId,
       folder,
-      received,
-      newMail
+      received
     } satisfies MessagesChange)
   }
   scheduleDockBadge()
@@ -122,8 +120,10 @@ function getAccountStatus(account: Account): MailAccountSyncStatus {
         manual: false,
         retrying: false,
         lastSuccessfulAt:
-          (folder === 'inbox' ? getSyncState(account.id) : getFolderSyncState(account.id, folder))
-            .lastSyncMs || null,
+          (folder === 'inbox'
+            ? getSyncState(account.id)
+            : getFolderSyncState(account.id, folder as 'sent' | 'drafts')
+          ).lastSyncMs || null,
         finishedAt: null,
         failure: null
       }))
@@ -205,9 +205,9 @@ function reportProgress(account: MailAccountSyncStatus, event: ImapSyncProgress)
       folder.phase = 'receiving'
       break
     case 'stored': {
-      folder.received += event.uids.length
-      const received = event.uids.map((uid) => ({ uid, uidValidity: event.uidValidity }))
-      notifyChanged(account.accountId, event.folder, received, event.newMail)
+      folder.received += event.newMailUids.length
+      const received = event.newMailUids.map((uid) => ({ uid, uidValidity: event.uidValidity }))
+      notifyChanged(account.accountId, event.folder, received.length > 0 ? received : undefined)
       break
     }
     case 'succeeded':

@@ -26,7 +26,6 @@ import {
   Trash2Icon
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
   Command,
@@ -47,6 +46,7 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useI18n } from '@/lib/i18n'
+import { notify } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
 
 type LoadState = 'idle' | 'loading' | 'error'
@@ -245,7 +245,7 @@ export function SettingsAiPage(): React.JSX.Element {
       setSettings(next)
       setAiFeatures(next.aiFeatures)
     } catch (err) {
-      toast.error(errorMessage(err))
+      notify.failed(errorMessage(err))
     }
   }
 
@@ -254,9 +254,9 @@ export function SettingsAiPage(): React.JSX.Element {
     setUsageState('loading')
     try {
       setUsage(await window.api.settings.resetAiUsage())
-      toast(t('ai.usageReset'))
+      notify.completed(t('ai.usageReset'))
     } catch (err) {
-      toast.error(errorMessage(err))
+      notify.failed(errorMessage(err))
     } finally {
       setUsageState('idle')
     }
@@ -275,7 +275,7 @@ export function SettingsAiPage(): React.JSX.Element {
       if (previous) {
         setSettings((prev) => (prev ? { ...prev, summaryLanguage: previous } : prev))
       }
-      toast.error(errorMessage(err))
+      notify.failed(errorMessage(err))
     }
   }
 

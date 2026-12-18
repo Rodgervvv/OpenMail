@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -28,6 +28,18 @@ export async function runExtendedDeviceSyncChecks({ root }) {
 
     const folderRoot = join(tempRoot, 'folder-remote')
     await verifier.runConvergence('folder', { kind: 'folder', root: folderRoot })
+
+    const git = createGitFixtures(tempRoot)
+    await verifier.runConvergence(
+      'Git',
+      { kind: 'git', repoPath: git.cloneA, remote: 'origin', branch: 'main' },
+      { kind: 'git', repoPath: git.cloneB, remote: 'origin', branch: 'main' }
+    )
+    const dirtyNote = readFileSync(join(git.cloneA, 'local-note.txt'), 'utf8')
+    const readme = readFileSync(join(git.cloneA, 'README.md'), 'utf8')
+    if (dirtyNote !== 'keep this untracked\n' || readme !== 'seed\nlocal edit stays here\n') {
+      throw new Error('Git transport modified the working tree or unrelated local files')
+    }
 
     const webdav = await startWebDavServer()
     try {
@@ -106,11 +118,36 @@ export async function runExtendedDeviceSyncChecks({ root }) {
     }
 
     console.log(
-      'device sync: two isolated Node profiles converged through production Folder, WebDAV, and libSQL transports; legacy libSQL import and local network failures/timeout passed'
+      'device sync: two isolated Node profiles converged through production Folder, Git, WebDAV, and libSQL transports; Git left working trees untouched; legacy libSQL import and local network failures/timeout passed'
     )
   } finally {
     rmSync(tempRoot, { recursive: true, force: true })
   }
+}
+
+function createGitFixtures(tempRoot) {
+  const remote = join(tempRoot, 'git-remote.git')
+  const seed = join(tempRoot, 'git-seed')
+  const cloneA = join(tempRoot, 'git-clone-a')
+  const cloneB = join(tempRoot, 'git-clone-b')
+  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { stdio: 'pipe' })
+
+  execFileSync('git', ['init', '--bare', remote], { stdio: 'pipe' })
+  execFileSync('git', ['init', seed], { stdio: 'pipe' })
+  git(seed, 'symbolic-ref', 'HEAD', 'refs/heads/main')
+  git(seed, 'config', 'user.name', 'OpenMail Test')
+  git(seed, 'config', 'user.email', 'openmail-test@example.invalid')
+  writeFileSync(join(seed, 'README.md'), 'seed\n')
+  git(seed, 'add', 'README.md')
+  git(seed, 'commit', '-m', 'seed repository')
+  git(seed, 'remote', 'add', 'origin', remote)
+  git(seed, 'push', '-u', 'origin', 'main')
+
+  execFileSync('git', ['clone', remote, cloneA], { stdio: 'pipe' })
+  execFileSync('git', ['clone', remote, cloneB], { stdio: 'pipe' })
+  writeFileSync(join(cloneA, 'local-note.txt'), 'keep this untracked\n')
+  writeFileSync(join(cloneA, 'README.md'), 'seed\nlocal edit stays here\n')
+  return { cloneA, cloneB }
 }
 
 async function buildWorker(root, workerPath) {
@@ -188,7 +225,7 @@ function createProfileVerifier(workerPath, tempRoot) {
     return result
   }
 
-  async function runConvergence(label, transport) {
+  async function runConvergence(label, transport, secondTransport = transport) {
     const aPath = statePath(tempRoot, `${label}-a.json`)
     const bPath = statePath(tempRoot, `${label}-b.json`)
     writeState(aPath, createProfile('a', `${label} profile A`, 'Shared category A', 100))
@@ -197,7 +234,7 @@ function createProfileVerifier(workerPath, tempRoot) {
     const aFirst = await runProfile(aPath, profileRequest(transport, null, {}, true))
     assertPush(`A initial ${label} push`, aFirst.result, 5)
 
-    const bFirst = await runProfile(bPath, profileRequest(transport, null, {}))
+    const bFirst = await runProfile(bPath, profileRequest(secondTransport, null, {}))
     assertPush(`B initial ${label} merge`, bFirst.result, 5)
     assertCategory(bPath, 'Shared category B', `${label} profile B did not keep its newer category`)
 
@@ -224,7 +261,7 @@ function createProfileVerifier(workerPath, tempRoot) {
     writeState(bPath, bState)
     const bDelete = await runProfile(
       bPath,
-      profileRequest(transport, bFirst.result.pushedHash, bFirst.result.remoteEtags)
+      profileRequest(secondTransport, bFirst.result.pushedHash, bFirst.result.remoteEtags)
     )
     if (bDelete.result.pushedHash === null) {
       throw new Error(`${label} profile B did not push its deletion`)

@@ -1,13 +1,14 @@
-import type {
-  AiPriority,
-  CompletedBatch,
-  EmailAddress,
-  InlineAttachment,
-  Message,
-  MessageCounts,
-  MessageFolder,
-  MessagesQuery,
-  MessageWithBody
+import {
+  type AiPriority,
+  type CompletedBatch,
+  type EmailAddress,
+  type InlineAttachment,
+  type Message,
+  type MessageCounts,
+  type MessageFolder,
+  type MessagesQuery,
+  type MessageWithBody,
+  nativeMailboxPath
 } from '../shared/settings'
 import { getDb } from './db'
 import {
@@ -18,6 +19,12 @@ import {
   pruneFolderMessages,
   setFolderSeenLocal
 } from './folder-store'
+import {
+  deleteNativeMailboxMessages,
+  getMailbox,
+  getNativeMailboxMessage,
+  listNativeMailboxMessages
+} from './native-mailbox-store'
 
 type MessageRow = {
   account_id: string
@@ -243,6 +250,25 @@ const MESSAGE_COLUMNS = `account_id, uid_validity, uid, message_id, subject, fro
   archived_at_ms, completed_at_ms, in_reply_to, thread_key`
 
 export function listMessages(query: MessagesQuery): Message[] {
+  if (query.mailboxPath) {
+    if (!query.accountId) return []
+    const mailbox = getMailbox(query.accountId, query.mailboxPath)
+    if (!mailbox) return []
+    if (mailbox.path.toUpperCase() === 'INBOX' || mailbox.specialUse === '\\Inbox') {
+      return listMessages({ ...query, mailboxPath: undefined, folder: undefined, inbox: true })
+    }
+    if (mailbox.specialUse === '\\Sent') {
+      return listMessages({ ...query, mailboxPath: undefined, folder: 'sent' })
+    }
+    if (mailbox.specialUse === '\\Drafts') {
+      return listMessages({ ...query, mailboxPath: undefined, folder: 'drafts' })
+    }
+    return listNativeMailboxMessages({
+      accountId: query.accountId,
+      mailboxPath: mailbox.path,
+      limit: query.limit
+    })
+  }
   if (query.folder === 'sent' || query.folder === 'drafts') {
     return listFolderMessages(query)
   }
@@ -411,6 +437,7 @@ export function clearAiPriority(accountId: string, uid: number): boolean {
  * doesn't queue thousands of model calls from one click.
  */
 export function listRefsForReanalysis(query: MessagesQuery): { accountId: string; uid: number }[] {
+  if (query.mailboxPath) return []
   if (query.folder === 'sent' || query.folder === 'drafts') return []
   return listMessages({ ...query, limit: 1000 })
     .filter((m) => m.completedAt === null)
@@ -422,6 +449,10 @@ export function getMessage(
   uid: number,
   folder: MessageFolder = 'inbox'
 ): MessageWithBody | null {
+  const mailboxPath = nativeMailboxPath(folder)
+  if (mailboxPath) {
+    return getNativeMailboxMessage(accountId, uid, mailboxPath)
+  }
   if (folder === 'sent' || folder === 'drafts') {
     return getFolderMessage(accountId, uid, folder)
   }
@@ -1246,7 +1277,10 @@ export function deleteAllForAccount(
   const db = getDb()
   db.prepare(`DELETE FROM inline_attachments WHERE account_id = ?`).run(accountId)
   db.prepare(`DELETE FROM messages WHERE account_id = ?`).run(accountId)
-  if (includeFolders) deleteFolderMessages(accountId)
+  if (includeFolders) {
+    deleteFolderMessages(accountId)
+    deleteNativeMailboxMessages(accountId)
+  }
   if (includeCompleted) {
     db.prepare(`DELETE FROM completed_messages WHERE account_id = ?`).run(accountId)
     db.prepare(`DELETE FROM smart_board_completions WHERE account_id = ?`).run(accountId)
@@ -1318,23 +1352,39 @@ export function prunePermanent(
 export function getSyncState(accountId: string): {
   uidValidity: number | null
   lastSyncMs: number | null
+  maxUid: number | null
 } {
   const db = getDb()
   const row = db
-    .prepare(`SELECT uid_validity, last_sync_ms FROM account_sync_state WHERE account_id = ?`)
-    .get(accountId) as { uid_validity: number | null; last_sync_ms: number | null } | undefined
-  if (!row) return { uidValidity: null, lastSyncMs: null }
-  return { uidValidity: row.uid_validity, lastSyncMs: row.last_sync_ms }
+    .prepare(
+      `SELECT uid_validity, last_sync_ms, max_uid
+       FROM account_sync_state WHERE account_id = ?`
+    )
+    .get(accountId) as
+    | { uid_validity: number | null; last_sync_ms: number | null; max_uid: number | null }
+    | undefined
+  if (!row) return { uidValidity: null, lastSyncMs: null, maxUid: null }
+  return {
+    uidValidity: row.uid_validity,
+    lastSyncMs: row.last_sync_ms,
+    maxUid: row.max_uid
+  }
 }
 
-export function setSyncState(accountId: string, uidValidity: number, lastSyncMs: number): void {
+export function setSyncState(
+  accountId: string,
+  uidValidity: number,
+  lastSyncMs: number,
+  maxUid: number | null
+): void {
   const db = getDb()
   db.prepare(
-    `INSERT INTO account_sync_state (account_id, uid_validity, last_sync_ms)
-     VALUES (?, ?, ?)
+    `INSERT INTO account_sync_state (account_id, uid_validity, last_sync_ms, max_uid)
+     VALUES (?, ?, ?, ?)
      ON CONFLICT(account_id) DO UPDATE SET uid_validity = excluded.uid_validity,
-                                            last_sync_ms = excluded.last_sync_ms`
-  ).run(accountId, uidValidity, lastSyncMs)
+                                            last_sync_ms = excluded.last_sync_ms,
+                                            max_uid = excluded.max_uid`
+  ).run(accountId, uidValidity, lastSyncMs, maxUid)
 }
 
 /** Parse a References header into bare Message-Ids, in order. */

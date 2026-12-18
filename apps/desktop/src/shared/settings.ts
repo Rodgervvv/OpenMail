@@ -183,7 +183,7 @@ export type AiFeatureToggles = {
 
 export const AI_FEATURES_DEFAULT: AiFeatureToggles = {
   categorize: true,
-  summarize: true,
+  summarize: false,
   draftReplies: true,
   digest: true,
   threadSummary: true,
@@ -350,6 +350,8 @@ export const THEME_PREFERENCES: {
 ]
 
 export const THEME_DEFAULT: ThemePreference = 'system'
+
+export const USE_SYSTEM_ACCENT_DEFAULT = false
 
 /**
  * Menu-bar residency is opt-in so existing installs do not gain a new
@@ -564,36 +566,26 @@ export const AI_REPLY_PREFERENCES_DEFAULT: AiReplyPreferences = {
 
 /**
  * Where the encrypted sync snapshots live. File transports (`webdav`,
- * `folder`) work with any provider the user already has and are readable
- * without a VPN from mainland China; `libsql` keeps the old Turso setup
- * working for existing users. Every transport stores one encrypted snapshot
- * per device, so devices never write the same file and never conflict.
+ * `folder`, `git`) work with storage the user already controls; `libsql`
+ * keeps the old Turso setup working for existing users. Every transport
+ * stores one encrypted snapshot per device, so devices never write the same
+ * file and never conflict.
  */
-export type DeviceSyncTransport = 'webdav' | 'folder' | 'libsql'
+export type DeviceSyncTransport = 'webdav' | 'folder' | 'libsql' | 'git'
 
-/** WebDAV presets. `custom` covers NAS, Nextcloud and any other server. */
-export type WebDavPreset = 'jianguoyun' | 'custom'
-
-export const WEBDAV_PRESETS: {
-  value: WebDavPreset
-  labelKey: MessageKey
-  /** Pre-filled server URL (empty when the user must supply their own). */
-  url: string
-}[] = [
-  {
-    value: 'jianguoyun',
-    labelKey: 'deviceSync.presetJianguoyun',
-    url: 'https://dav.jianguoyun.com/dav/'
-  },
-  { value: 'custom', labelKey: 'deviceSync.presetCustom', url: '' }
-]
+/**
+ * New WebDAV setups are always user-supplied. The persisted shape keeps the
+ * preset field for older settings files; legacy vendor presets are folded into
+ * `custom` without promoting any provider.
+ */
+export type WebDavPreset = 'custom'
 
 /** The default folder created under the WebDAV root / sync folder. */
 export const DEVICE_SYNC_DIRECTORY = 'OpenMail'
 
 export type WebDavConfig = {
   preset: WebDavPreset
-  /** Base URL, e.g. `https://dav.jianguoyun.com/dav/`. */
+  /** Base URL, e.g. `https://dav.example.com/dav/`. */
   url: string
   username: string
   hasPassword: boolean
@@ -614,6 +606,15 @@ export type LibsqlConfig = {
   hasToken: boolean
 }
 
+export type GitConfig = {
+  /** Local clone whose configured remote receives the encrypted snapshots. */
+  repoPath: string
+  /** Remote name such as `origin`. Credentials stay in the system Git setup. */
+  remote: string
+  /** Remote branch. The transport never checks it out or changes the worktree. */
+  branch: string
+}
+
 /**
  * What the renderer sees about cross-device sync. Secrets (passphrase,
  * passwords, tokens) are never exposed — only `has*` booleans.
@@ -626,6 +627,7 @@ export type DeviceSyncConfig = {
   webdav: WebDavConfig | null
   folder: FolderConfig | null
   libsql: LibsqlConfig | null
+  git: GitConfig | null
   /** A passphrase is on file. Required for file transports. */
   hasPassphrase: boolean
   /** Epoch ms of the last successful sync, or null before the first. */
@@ -668,15 +670,24 @@ export type LibsqlSetup = {
   authToken?: string
 }
 
+export type GitSetup = {
+  repoPath: string
+  /** Defaults to `origin`. */
+  remote?: string
+  /** Empty uses the repository's currently checked-out branch. */
+  branch?: string
+}
+
 /** Payload for `deviceSync.test` / `deviceSync.configure`. */
 export type DeviceSyncSetup = {
   transport: DeviceSyncTransport
   webdav?: WebDavSetup
   folder?: FolderSetup
   libsql?: LibsqlSetup
+  git?: GitSetup
   /**
    * Encryption passphrase. Empty/undefined keeps the stored one. Required on
-   * first setup for `webdav` and `folder`.
+   * first setup for `webdav`, `folder` and `git`.
    */
   passphrase?: string
 }
@@ -904,6 +915,25 @@ export type AccountsApi = {
   reorder: (orderedIds: string[]) => Promise<Account[]>
 }
 
+/** A selectable folder or label reported by an account's IMAP server. */
+export type Mailbox = {
+  accountId: string
+  /** Server-side mailbox path used for IMAP selection. */
+  path: string
+  /** Native display name returned by the server. */
+  name: string
+  delimiter: string
+  parentPath: string
+  specialUse: string | null
+  position: number
+}
+
+export type MailboxesApi = {
+  list: () => Promise<Mailbox[]>
+  /** Refresh one server mailbox into the local read-only cache. */
+  sync: (accountId: string, path: string) => Promise<void>
+}
+
 // ---------------------------------------------------------------------------
 // Cached messages
 // ---------------------------------------------------------------------------
@@ -913,8 +943,20 @@ export type EmailAddress = {
   address: string
 }
 
-/** A cached server folder. AI categories and archive/completed apply to inbox only. */
-export type MessageFolder = 'inbox' | 'sent' | 'drafts'
+/**
+ * A cached server folder. Native account folders use `mailbox:<server path>`
+ * so their UID space and message identity stay separate from the canonical
+ * inbox/sent/drafts caches.
+ */
+export type MessageFolder = 'inbox' | 'sent' | 'drafts' | `mailbox:${string}`
+
+export function nativeMailboxFolder(path: string): MessageFolder {
+  return `mailbox:${path}`
+}
+
+export function nativeMailboxPath(folder: MessageFolder): string | null {
+  return folder.startsWith('mailbox:') ? folder.slice('mailbox:'.length) : null
+}
 
 /** Sidebar mail views. Unread and flagged are filters over the inbox folder. */
 export type MailView = 'inbox' | 'unread' | 'flagged' | 'drafts' | 'sent'
@@ -1033,6 +1075,8 @@ export type MessagesQuery = {
    * apply there.
    */
   folder?: MessageFolder
+  /** A native account folder. Special folders reuse their canonical cache. */
+  mailboxPath?: string
   /** Inbox only: return unread messages (`\Seen` not set). */
   unread?: boolean
   /** Inbox only: return messages with `\Flagged` set. */
@@ -1197,10 +1241,8 @@ export type MailMoveFailure = Pick<PendingArchiveBatch, 'id' | 'mode' | 'entries
 export type MessagesChange = {
   accountId?: string
   folder?: MessageFolder
-  /** Messages that were durably added in this update, scoped to account and folder. */
+  /** Genuinely new arrivals, scoped to account and folder. History imports are omitted. */
   received?: { uid: number; uidValidity: number }[]
-  /** True for arrivals in a previously synchronized inbox, excluding history imports. */
-  newMail?: boolean
 }
 
 // ---------------------------------------------------------------------------

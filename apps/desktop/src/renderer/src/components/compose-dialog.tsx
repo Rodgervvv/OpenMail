@@ -23,7 +23,6 @@ import {
   XIcon
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
 
 import { AddressInput } from '@/components/address-input'
 import { Button } from '@/components/ui/button'
@@ -45,6 +44,7 @@ import {
 } from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { type TFunction, useI18n } from '@/lib/i18n'
+import { notify } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
 
 export type ComposeMode = 'new' | 'reply' | 'replyAll' | 'forward'
@@ -363,7 +363,7 @@ export function ComposeDialog({
     if (!el) return
     const selection = captureSelection()
     if (!selection) {
-      toast(t('compose.selectTextFirst'))
+      notify.attention(t('compose.selectTextFirst'))
       return
     }
     const epoch = editEpoch.current
@@ -523,7 +523,7 @@ export function ComposeDialog({
     }
     try {
       await window.api.messages.send(draft)
-      toast.success(t('compose.sent'))
+      notify.completed(t('compose.sent'))
       onOpenChange(false)
     } catch (err) {
       setError(errorMessage(err))
@@ -779,8 +779,8 @@ export function ComposeDialog({
                   onClick={() => {
                     void window.api.app
                       .copyText(lateSuggestion)
-                      .then(() => toast.success(t('compose.aiSuggestionCopied')))
-                      .catch((err) => toast.error(errorMessage(err)))
+                      .then(() => notify.completed(t('compose.aiSuggestionCopied')))
+                      .catch((err) => notify.failed(errorMessage(err)))
                   }}
                 >
                   {t('compose.copyAiSuggestion')}

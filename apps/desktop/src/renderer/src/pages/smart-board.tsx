@@ -8,12 +8,12 @@ import {
 import { CheckCheckIcon, CheckIcon, Loader2Icon, XIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
-import { toast } from 'sonner'
 import { SmartBoardCode } from '@/components/smart-board-code'
 import { Button } from '@/components/ui/button'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { useSmartBoardQuery } from '@/hooks/use-smart-board-query'
 import { useI18n } from '@/lib/i18n'
+import { notify } from '@/lib/notifications'
 import { boardDeadline, smartBoardTitle } from '@/lib/smart-board-display'
 import { cn } from '@/lib/utils'
 import { MessageReader } from '@/pages/inbox'
@@ -84,19 +84,19 @@ export function SmartBoardView({
           }))
         )
         if (token) {
-          toast.success(t('boards.completed', { board: boardName }), {
+          notify.completed(t('boards.completed', { board: boardName }), {
             action: {
               label: t('common.undo'),
               onClick: () => {
                 void window.api.smartBoards
                   .undo(board, token)
-                  .catch((error) => toast.error(errorMessage(error)))
+                  .catch((error) => notify.failed(errorMessage(error)))
               }
             }
           })
         }
       } catch (error) {
-        toast.error(errorMessage(error))
+        notify.failed(errorMessage(error))
       } finally {
         inFlight.current.delete(item.key)
         setCompleting(new Set(inFlight.current))
@@ -124,19 +124,19 @@ export function SmartBoardView({
           }))
         )
         if (token) {
-          toast.success(t('boards.removedItem', { board: boardName }), {
+          notify.completed(t('boards.removedItem', { board: boardName }), {
             action: {
               label: t('common.undo'),
               onClick: () => {
                 void window.api.smartBoards
                   .unsuppress(board, token)
-                  .catch((error) => toast.error(errorMessage(error)))
+                  .catch((error) => notify.failed(errorMessage(error)))
               }
             }
           })
         }
       } catch (error) {
-        toast.error(errorMessage(error))
+        notify.failed(errorMessage(error))
       } finally {
         inFlight.current.delete(item.key)
         setRemoving(new Set(inFlight.current))
@@ -166,19 +166,19 @@ export function SmartBoardView({
     try {
       const token = await window.api.smartBoards.complete(board, refs)
       if (token) {
-        toast.success(t('boards.completedAll', { board: boardName, count: items.length }), {
+        notify.completed(t('boards.completedAll', { board: boardName, count: items.length }), {
           action: {
             label: t('common.undo'),
             onClick: () => {
               void window.api.smartBoards
                 .undo(board, token)
-                .catch((error) => toast.error(errorMessage(error)))
+                .catch((error) => notify.failed(errorMessage(error)))
             }
           }
         })
       }
     } catch (error) {
-      toast.error(errorMessage(error))
+      notify.failed(errorMessage(error))
     } finally {
       completingAllRef.current = false
       setCompletingAll(false)

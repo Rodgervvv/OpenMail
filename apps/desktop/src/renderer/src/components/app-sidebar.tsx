@@ -2,6 +2,7 @@ import {
   type Account,
   accountDisplayName,
   MAIL_VIEWS,
+  type Mailbox,
   type MailView,
   type MessageCounts,
   type UpdateState
@@ -11,6 +12,7 @@ import {
   DownloadIcon,
   FileTextIcon,
   FlagIcon,
+  FolderIcon,
   InboxIcon,
   Loader2Icon,
   MailOpenIcon,
@@ -21,7 +23,6 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { toast } from 'sonner'
 import { ComposeDialog } from '@/components/compose-dialog'
 import { MailSyncControl } from '@/components/mail-sync-control'
 import { Button } from '@/components/ui/button'
@@ -43,6 +44,8 @@ import { useDelayedPending } from '@/hooks/use-delayed-pending'
 import { useSmartBoardQuery } from '@/hooks/use-smart-board-query'
 import { APP_ICON_SOURCES } from '@/lib/app-icons'
 import { useI18n } from '@/lib/i18n'
+import { mailboxDisplayName } from '@/lib/mailbox-display'
+import { notify } from '@/lib/notifications'
 import { smartBoardIconComponent, smartBoardTitle } from '@/lib/smart-board-display'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
@@ -78,6 +81,14 @@ const MAIL_VIEW_ICONS = {
   sent: SendIcon
 }
 
+function nativeMailboxIcon(mailbox: Mailbox): typeof InboxIcon {
+  if (mailbox.path.toUpperCase() === 'INBOX' || mailbox.specialUse === '\\Inbox') return InboxIcon
+  if (mailbox.specialUse === '\\Sent') return SendIcon
+  if (mailbox.specialUse === '\\Drafts') return FileTextIcon
+  if (mailbox.specialUse === '\\Flagged') return FlagIcon
+  return FolderIcon
+}
+
 function mailViewCount(view: MailView, accountId: string | null, counts: MessageCounts): number {
   if (view === 'inbox' || view === 'unread') {
     return accountId ? (counts.inboxUnread[accountId] ?? 0) : counts.inboxUnreadTotal
@@ -107,6 +118,7 @@ export function AppSidebar(): React.JSX.Element {
   const showGlobalIssues =
     mailRoute === 'mail' && (Boolean(view) || scope === 'sent' || scope === 'drafts')
   const [accounts, setAccounts] = useState<Account[]>([])
+  const [mailboxes, setMailboxes] = useState<Mailbox[]>([])
   const [counts, setCounts] = useState<MessageCounts>(EMPTY_COUNTS)
   const { value: boards } = useSmartBoardQuery(window.api.smartBoards.overview, 60_000)
   const enabledBoards = (boards ?? [])
@@ -128,7 +140,7 @@ export function AppSidebar(): React.JSX.Element {
     try {
       await window.api.sync.fetchAll()
     } catch (err) {
-      toast.error(errorMessage(err))
+      notify.failed(errorMessage(err))
     } finally {
       setFetching(false)
     }
@@ -136,6 +148,21 @@ export function AppSidebar(): React.JSX.Element {
 
   useEffect(() => {
     window.api.accounts.list().then(setAccounts)
+  }, [])
+
+  useEffect(() => {
+    let disposed = false
+    const refresh = (): void => {
+      window.api.mailboxes.list().then((list) => {
+        if (!disposed) setMailboxes(list)
+      })
+    }
+    refresh()
+    const off = window.api.messages.onChanged(refresh)
+    return () => {
+      disposed = true
+      off()
+    }
   }, [])
 
   useEffect(() => {
@@ -281,11 +308,7 @@ export function AppSidebar(): React.JSX.Element {
         )}
 
         <SidebarGroup>
-          <SidebarGroupLabel>
-            {accounts.length === 1 && accounts[0]
-              ? accountDisplayName(accounts[0])
-              : t('nav.mailboxes')}
-          </SidebarGroupLabel>
+          <SidebarGroupLabel>{t('nav.mailboxes')}</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               {MAIL_VIEWS.map((view) => {
@@ -300,7 +323,7 @@ export function AppSidebar(): React.JSX.Element {
                     >
                       <Link to={path}>
                         <Icon />
-                        <span>{t(accounts.length > 1 ? view.allLabelKey : view.labelKey)}</span>
+                        <span>{t(view.allLabelKey)}</span>
                       </Link>
                     </SidebarMenuButton>
                     <CountBadge count={mailViewCount(view.id, null, counts)} />
@@ -311,35 +334,59 @@ export function AppSidebar(): React.JSX.Element {
           </SidebarGroupContent>
         </SidebarGroup>
 
-        {accounts.length > 1 &&
-          accounts.map((account) => (
+        {accounts.map((account) => {
+          const accountMailboxes = mailboxes
+            .filter((mailbox) => mailbox.accountId === account.id)
+            .sort((left, right) => left.position - right.position)
+          return (
             <SidebarGroup key={account.id}>
               <SidebarGroupLabel>{accountDisplayName(account)}</SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
-                  {MAIL_VIEWS.map((view) => {
-                    const path = `/mail/${account.id}/${view.id}`
-                    const Icon = MAIL_VIEW_ICONS[view.id]
-                    return (
-                      <SidebarMenuItem key={view.id}>
-                        <SidebarMenuButton
-                          asChild
-                          className="no-drag"
-                          isActive={location.pathname === path}
-                        >
-                          <Link to={path}>
-                            <Icon />
-                            <span>{t(view.labelKey)}</span>
-                          </Link>
-                        </SidebarMenuButton>
-                        <CountBadge count={mailViewCount(view.id, account.id, counts)} />
-                      </SidebarMenuItem>
-                    )
-                  })}
+                  {accountMailboxes.length > 0
+                    ? accountMailboxes.map((mailbox) => {
+                        const path = `/mailbox/${account.id}/${encodeURIComponent(mailbox.path)}`
+                        const Icon = nativeMailboxIcon(mailbox)
+                        const label = mailboxDisplayName(mailbox, t)
+                        return (
+                          <SidebarMenuItem key={mailbox.path}>
+                            <SidebarMenuButton
+                              asChild
+                              className="no-drag"
+                              isActive={location.pathname === path}
+                            >
+                              <Link to={path} title={mailbox.path}>
+                                <Icon />
+                                <span>{label}</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        )
+                      })
+                    : MAIL_VIEWS.map((view) => {
+                        const path = `/mail/${account.id}/${view.id}`
+                        const Icon = MAIL_VIEW_ICONS[view.id]
+                        return (
+                          <SidebarMenuItem key={view.id}>
+                            <SidebarMenuButton
+                              asChild
+                              className="no-drag"
+                              isActive={location.pathname === path}
+                            >
+                              <Link to={path}>
+                                <Icon />
+                                <span>{t(view.labelKey)}</span>
+                              </Link>
+                            </SidebarMenuButton>
+                            <CountBadge count={mailViewCount(view.id, account.id, counts)} />
+                          </SidebarMenuItem>
+                        )
+                      })}
                 </SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>
-          ))}
+          )
+        })}
       </SidebarContent>
       <SidebarFooter>
         {updateState.status === 'downloaded' && (

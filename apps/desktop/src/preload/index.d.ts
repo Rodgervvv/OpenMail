@@ -6,6 +6,7 @@ import type {
   AppApi,
   ContactsApi,
   DeviceSyncApi,
+  MailboxesApi,
   MenuBarApi,
   MessagesApi,
   SettingsApi,
@@ -19,6 +20,7 @@ declare global {
     api: {
       settings: SettingsApi
       accounts: AccountsApi
+      mailboxes: MailboxesApi
       messages: MessagesApi
       smartBoards: SmartBoardsApi
       sync: SyncApi

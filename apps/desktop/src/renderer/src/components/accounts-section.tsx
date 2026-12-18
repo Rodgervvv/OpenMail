@@ -9,12 +9,12 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { toast } from 'sonner'
 import { AddAccountDialog } from '@/components/add-account-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useAccountSetup } from '@/hooks/use-account-setup'
 import { type TFunction, useI18n } from '@/lib/i18n'
+import { notify } from '@/lib/notifications'
 
 function providerLabel(t: TFunction, value: Account['provider']): string {
   const entry = IMAP_PROVIDERS.find((p) => p.value === value)
@@ -59,7 +59,7 @@ function AccountRow({
       onChange(updated)
     } catch (error) {
       setLabel(current)
-      toast.error(errorMessage(error))
+      notify.failed(errorMessage(error))
     } finally {
       setSaving(false)
     }
@@ -273,7 +273,7 @@ export function AccountsSection(): React.JSX.Element {
       await window.api.accounts.remove(id)
       setAccounts((current) => (current ? current.filter((a) => a.id !== id) : current))
     } catch (error) {
-      toast.error(errorMessage(error))
+      notify.failed(errorMessage(error))
     } finally {
       setRemovingId(null)
     }
@@ -308,7 +308,7 @@ export function AccountsSection(): React.JSX.Element {
     } catch (err) {
       // Revert on failure.
       setAccounts(accounts)
-      toast.error(errorMessage(err))
+      notify.failed(errorMessage(err))
     } finally {
       setReordering(false)
     }

@@ -2,6 +2,7 @@ import { setImmediate as yieldToMain } from 'node:timers/promises'
 import { ImapFlow } from 'imapflow'
 import { simpleParser } from 'mailparser'
 import { i18nError } from '../shared/i18n'
+import { isNewMailUid } from '../shared/mail-arrivals'
 import type { PermissionCopyKey } from '../shared/permissions'
 import {
   type Account,
@@ -40,6 +41,18 @@ import {
   updateFlags,
   upsertMessages
 } from './messages-store'
+import {
+  deleteNativeMailboxMessages,
+  getMailbox,
+  getNativeMailboxSyncState,
+  listNativeMailboxLocalUids,
+  reconcileNativeMailbox,
+  replaceMailboxes,
+  setNativeMailboxSyncState,
+  type UpsertNativeMailboxMessage,
+  updateNativeMailboxFlags,
+  upsertNativeMailboxMessages
+} from './native-mailbox-store'
 import { withLocalNetworkPermission } from './permission-gate'
 import { noteBoardArrivals } from './smart-board-arrivals'
 import { extractVerificationCode } from './verification'
@@ -56,7 +69,7 @@ export type SyncResult = {
 
 export type ImapSyncProgress = { folder: MessageFolder } & (
   | { type: 'receiving' | 'changed' | 'unavailable' }
-  | { type: 'stored'; uidValidity: number; uids: number[]; newMail?: boolean }
+  | { type: 'stored'; uidValidity: number; uids: number[]; newMailUids: number[] }
   | { type: 'succeeded'; at: number }
   | { type: 'failed'; error: unknown }
 )
@@ -392,12 +405,14 @@ export async function syncAccount(
     let deletedCount = 0
 
     try {
+      const mailboxes = await discoverMailboxes(client, account, timeout, report)
       const mailbox = await client.mailboxOpen('INBOX')
       timeout.check()
       const uidValidity = Number(mailbox.uidValidity)
       const serverUids = await searchServerUids(client, syncFromMs, timeout)
 
       const state = getSyncState(account.id)
+      const previousMaxUid = state.uidValidity === uidValidity ? state.maxUid : null
       if (state.uidValidity !== null && state.uidValidity !== uidValidity) {
         // UIDVALIDITY changed — wipe the INBOX cache for this account. The
         // auxiliary Sent/Drafts caches have their own UIDVALIDITY state and
@@ -407,7 +422,7 @@ export async function syncAccount(
       }
       // Remember the new UID epoch even if the first pass in it only partly succeeds.
       if (state.uidValidity !== uidValidity) {
-        setSyncState(account.id, uidValidity, state.lastSyncMs ?? 0)
+        setSyncState(account.id, uidValidity, state.lastSyncMs ?? 0, null)
       }
 
       const localUids = new Set(listLocalUids(account.id, uidValidity))
@@ -447,9 +462,12 @@ export async function syncAccount(
         }
         if (batch.length === 0) return
         upsertMessages(batch)
-        const newMail = (state.lastSyncMs ?? 0) > 0 && state.uidValidity === uidValidity
-        if (newMail) {
-          noteBoardArrivals(account.id, batch)
+        const arrivals =
+          previousMaxUid === null
+            ? []
+            : batch.filter((message) => isNewMailUid(message.uid, previousMaxUid))
+        if (arrivals.length > 0) {
+          noteBoardArrivals(account.id, arrivals)
         }
         added += batch.length
         report({
@@ -457,7 +475,7 @@ export async function syncAccount(
           type: 'stored',
           uidValidity,
           uids: batch.map((m) => m.uid),
-          newMail
+          newMailUids: arrivals.map((message) => message.uid)
         })
         // Join any older rows already in this thread onto its true root.
         for (const m of batch) {
@@ -516,7 +534,11 @@ export async function syncAccount(
       deletedCount = reconciled.deleted
 
       const inboxFinishedAt = Date.now()
-      setSyncState(account.id, uidValidity, inboxFinishedAt)
+      let nextMaxUid = previousMaxUid ?? 0
+      for (const uid of serverUids) nextMaxUid = Math.max(nextMaxUid, uid)
+      for (const uid of localUids) nextMaxUid = Math.max(nextMaxUid, uid)
+      for (const uid of completedUids) nextMaxUid = Math.max(nextMaxUid, uid)
+      setSyncState(account.id, uidValidity, inboxFinishedAt, nextMaxUid)
       if (reconciled.archived || reconciled.unarchived || reconciled.deleted) {
         report({ folder: 'inbox', type: 'changed' })
       }
@@ -525,8 +547,6 @@ export async function syncAccount(
       // Sent and drafts are auxiliary caches. A server that does not expose
       // them, or one flaky folder, must not fail the INBOX sync.
       try {
-        const mailboxes = (await client.list()) as MailboxListEntry[]
-        timeout.check()
         for (const folder of ['sent', 'drafts'] as const) {
           const path = pickSpecialFolder(mailboxes, folder)
           if (!path || path === 'INBOX') {
@@ -576,6 +596,48 @@ export async function syncAccount(
   })
 }
 
+/** Read and persist the account's native folder/label names after login. */
+async function discoverMailboxes(
+  client: ImapFlow,
+  account: Account,
+  timeout: SyncTimeout,
+  report: ReportSync
+): Promise<MailboxListEntry[]> {
+  try {
+    const mailboxes = (await client.list()) as MailboxListEntry[]
+    timeout.check()
+    const discovered = mailboxes
+      .filter((entry) => {
+        const flags = Array.from(entry.flags ?? [])
+        return !flags.includes('\\Noselect') && !flags.includes('\\NonExistent')
+      })
+      .map((entry) => ({
+        path: entry.path,
+        name: entry.name || entry.path.split(entry.delimiter || '/').pop() || entry.path,
+        delimiter: entry.delimiter ?? '',
+        parentPath: entry.parentPath ?? '',
+        specialUse: entry.specialUse ?? null
+      }))
+    if (!discovered.some((entry) => entry.path.toUpperCase() === 'INBOX')) {
+      discovered.unshift({
+        path: 'INBOX',
+        name: 'INBOX',
+        delimiter: discovered[0]?.delimiter ?? '/',
+        parentPath: '',
+        specialUse: '\\Inbox'
+      })
+    }
+    if (replaceMailboxes(account.id, discovered)) {
+      report({ folder: 'inbox', type: 'changed' })
+    }
+    return mailboxes
+  } catch (error) {
+    timeout.check()
+    console.error(`[sync] could not list folders for ${account.email}:`, error)
+    return []
+  }
+}
+
 /**
  * Sync one non-INBOX folder (Sent or Drafts) into its own cache table.
  * There is no archive/completed state here: rows that left the server folder
@@ -619,7 +681,13 @@ async function syncExtraFolder(
     }))
     upsertFolderMessages(batch)
     added += batch.length
-    report({ folder, type: 'stored', uidValidity, uids: batch.map((message) => message.uid) })
+    report({
+      folder,
+      type: 'stored',
+      uidValidity,
+      uids: batch.map((message) => message.uid),
+      newMailUids: []
+    })
     for (const m of batch) {
       recordMessageAddresses({
         accountId: account.id,
@@ -661,6 +729,97 @@ async function syncExtraFolder(
   if (deleted > 0) report({ folder, type: 'changed' })
   report({ folder, type: 'succeeded', at: finishedAt })
   return { added, updated, deleted }
+}
+
+/**
+ * Fetch one native account folder or label on demand. Canonical inbox, sent
+ * and drafts folders are already covered by the normal sync and intentionally
+ * share those caches instead of being duplicated here.
+ */
+export async function syncNativeMailbox(
+  account: Account,
+  mailboxPath: string,
+  syncFromMs: number | null
+): Promise<void> {
+  const mailbox = getMailbox(account.id, mailboxPath)
+  if (!mailbox) throw new Error('Mailbox is not available for this account')
+  if (
+    mailbox.path.toUpperCase() === 'INBOX' ||
+    mailbox.specialUse === '\\Inbox' ||
+    mailbox.specialUse === '\\Sent' ||
+    mailbox.specialUse === '\\Drafts'
+  ) {
+    return
+  }
+
+  const password = await getPassword(account.id, 'mail')
+  if (!password) {
+    throw Object.assign(i18nError('errors.account.noPassword', { email: account.email }), {
+      code: 'MISSING_CREDENTIALS'
+    })
+  }
+  const client = makeClient(account, password)
+  await withImapTimeout(client, account.email, undefined, async (timeout) => {
+    await connectImapClient(client, account, 'mailNetwork')
+    try {
+      const opened = await client.mailboxOpen(mailbox.path)
+      timeout.check()
+      const uidValidity = Number(opened.uidValidity)
+      const serverUids = await searchServerUids(client, syncFromMs, timeout)
+      const state = getNativeMailboxSyncState(account.id, mailbox.path)
+      if (state.uidValidity !== null && state.uidValidity !== uidValidity) {
+        deleteNativeMailboxMessages(account.id, mailbox.path)
+      }
+      if (state.uidValidity !== uidValidity) {
+        setNativeMailboxSyncState(account.id, mailbox.path, uidValidity, state.lastSyncMs ?? 0)
+      }
+
+      const localUids = new Set(listNativeMailboxLocalUids(account.id, mailbox.path, uidValidity))
+      const newUids = serverUids.filter((uid) => !localUids.has(uid))
+      const existingUids = serverUids.filter((uid) => localUids.has(uid))
+      await fetchBodies(client, newUids, timeout, (parsedBatch) => {
+        const batch: UpsertNativeMailboxMessage[] = parsedBatch.map((parsed) => ({
+          accountId: account.id,
+          mailboxPath: mailbox.path,
+          uidValidity,
+          ...parsed
+        }))
+        upsertNativeMailboxMessages(batch)
+      })
+
+      for (let start = 0; start < existingUids.length; start += FETCH_CHUNK_SIZE) {
+        const chunk = existingUids.slice(start, start + FETCH_CHUNK_SIZE)
+        const updates: { uid: number; flags: string[] }[] = []
+        for await (const message of client.fetch(
+          chunk,
+          { uid: true, flags: true },
+          { uid: true }
+        )) {
+          updates.push({
+            uid: Number(message.uid),
+            flags: Array.from((message.flags as Set<string> | undefined) ?? [])
+          })
+        }
+        timeout.check()
+        updateNativeMailboxFlags(account.id, mailbox.path, uidValidity, updates)
+      }
+
+      reconcileNativeMailbox({
+        accountId: account.id,
+        mailboxPath: mailbox.path,
+        uidValidity,
+        serverUids,
+        syncFromMs: syncFromMs ?? 0
+      })
+      setNativeMailboxSyncState(account.id, mailbox.path, uidValidity, Date.now())
+    } finally {
+      try {
+        await client.logout()
+      } catch {
+        // ignore
+      }
+    }
+  })
 }
 
 /**
@@ -719,6 +878,9 @@ export async function setMessageFlagged(
 
 type MailboxListEntry = {
   path: string
+  name?: string
+  delimiter?: string
+  parentPath?: string
   specialUse?: string
   flags?: Set<string> | string[]
 }

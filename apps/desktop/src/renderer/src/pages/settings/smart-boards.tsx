@@ -18,12 +18,12 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useI18n } from '@/lib/i18n'
+import { notify } from '@/lib/notifications'
 import { smartBoardIconComponent, smartBoardTitle } from '@/lib/smart-board-display'
 import { cn } from '@/lib/utils'
 import { SmartBoardView } from '@/pages/smart-board'
@@ -115,7 +115,7 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
     try {
       setBoards(await window.api.smartBoards.setEnabled(board.id, !board.enabled))
     } catch (error) {
-      toast.error(errorMessage(error))
+      notify.failed(errorMessage(error))
     } finally {
       setToggling(null)
     }
@@ -131,7 +131,7 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
       })
       if (active.current) setPreview(result)
     } catch (error) {
-      if (active.current) toast.error(errorMessage(error))
+      if (active.current) notify.failed(errorMessage(error))
     } finally {
       if (active.current) setGenerating(false)
     }
@@ -152,9 +152,9 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
       })
       setSelectedId(saved.id)
       setPreview(null)
-      toast.success(t(saved.enabled ? 'boards.applied' : 'boards.appliedHidden'))
+      notify.completed(t(saved.enabled ? 'boards.applied' : 'boards.appliedHidden'))
     } catch (error) {
-      if (active.current) toast.error(errorMessage(error))
+      if (active.current) notify.failed(errorMessage(error))
     } finally {
       if (active.current) setApplying(false)
     }
@@ -167,9 +167,9 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
       const created = await window.api.smartBoards.duplicate(selected.id)
       await reloadBoards()
       setSelectedId(created.id)
-      toast.success(t('boards.duplicated'))
+      notify.completed(t('boards.duplicated'))
     } catch (error) {
-      toast.error(errorMessage(error))
+      notify.failed(errorMessage(error))
     } finally {
       setBusyAction(null)
     }
@@ -182,9 +182,9 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
     try {
       setBoards(await window.api.smartBoards.remove(selected.id))
       setSelectedId('important')
-      toast.success(t('boards.removed'))
+      notify.completed(t('boards.removed'))
     } catch (error) {
-      toast.error(errorMessage(error))
+      notify.failed(errorMessage(error))
     } finally {
       setBusyAction(null)
     }
@@ -197,9 +197,9 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
       const saved = await window.api.smartBoards.resetDefault(selected.id)
       await reloadBoards()
       setEdits((current) => ({ ...current, [saved.id]: saved.description }))
-      toast.success(t('boards.resetDone'))
+      notify.completed(t('boards.resetDone'))
     } catch (error) {
-      toast.error(errorMessage(error))
+      notify.failed(errorMessage(error))
     } finally {
       setBusyAction(null)
     }
@@ -216,7 +216,7 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
     try {
       setBoards(await window.api.smartBoards.reorder(next.map((item) => item.id)))
     } catch (error) {
-      toast.error(errorMessage(error))
+      notify.failed(errorMessage(error))
     } finally {
       setBusyAction(null)
     }

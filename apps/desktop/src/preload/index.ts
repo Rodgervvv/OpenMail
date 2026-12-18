@@ -46,6 +46,8 @@ import type {
   MacContactsImportResult,
   MacContactsState,
   MacContactsStatus,
+  Mailbox,
+  MailboxesApi,
   MailFetchRequest,
   MailMoveFailure,
   MailSyncSnapshot,
@@ -201,6 +203,11 @@ const messages: MessagesApi = {
     ipcRenderer.on('messages:moveFailed', listener)
     return () => ipcRenderer.removeListener('messages:moveFailed', listener)
   }
+}
+
+const mailboxes: MailboxesApi = {
+  list: () => ipcRenderer.invoke('mailboxes:list') as Promise<Mailbox[]>,
+  sync: (accountId, path) => ipcRenderer.invoke('mailboxes:sync', accountId, path) as Promise<void>
 }
 
 const sync: SyncApi = {
@@ -379,6 +386,7 @@ const smartBoards: SmartBoardsApi = {
 const api = {
   settings,
   accounts,
+  mailboxes,
   messages,
   sync,
   ai,

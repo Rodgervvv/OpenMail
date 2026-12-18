@@ -7,6 +7,7 @@ import {
   type Category,
   type CompletedBatch,
   isAiUsable,
+  type Mailbox,
   type MailView,
   type Message,
   type MessagesQuery,
@@ -32,6 +33,7 @@ import {
   MailIcon,
   MailOpenIcon,
   MessagesSquareIcon,
+  RefreshCwIcon,
   ReplyAllIcon,
   ReplyIcon,
   SparklesIcon,
@@ -40,7 +42,6 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { toast } from 'sonner'
 import { ComposeDialog, type ComposeMode } from '@/components/compose-dialog'
 import { MailSyncControl } from '@/components/mail-sync-control'
 import { SmartBoardCode, VerificationCodeBox } from '@/components/smart-board-code'
@@ -58,6 +59,8 @@ import { messageKey, useMailMessages } from '@/hooks/use-mail-messages'
 import { categoryIconComponent } from '@/lib/category-icon'
 import { type TFunction, useI18n, useT } from '@/lib/i18n'
 import { useMailSyncSelection } from '@/lib/mail-sync'
+import { mailboxDisplayName } from '@/lib/mailbox-display'
+import { dismissNotification, notify } from '@/lib/notifications'
 import { buildSanitizedEmailDocument } from '@/lib/sanitize-email'
 import {
   buildSenderGroups,
@@ -273,6 +276,8 @@ type Props = {
   /** The five standard mailbox views (inbox/unread/flagged/drafts/sent). */
   mailScoped?: boolean
   mailView?: MailView
+  /** A native account folder opened from the per-account sidebar section. */
+  mailboxPath?: string
   /**
    * When set, the page reads `:id` from the URL, filters by that category id,
    * and shows the category name as the header. Without it, every non-archived
@@ -298,6 +303,7 @@ export function InboxPage({
   accountScoped = false,
   mailScoped = false,
   mailView = 'inbox',
+  mailboxPath,
   categoryScoped = false,
   otherScoped = false,
   importantScoped = false,
@@ -314,6 +320,7 @@ export function InboxPage({
   const accountId = accountScoped ? params.accountId : undefined
   const categoryId = categoryScoped ? params.id : undefined
   const [accounts, setAccounts] = useState<Account[]>([])
+  const [mailboxes, setMailboxes] = useState<Mailbox[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [allowUncategorized, setAllowUncategorized] = useState(true)
   /** Whether the AI endpoint is configured, so AI-only affordances stay hidden. */
@@ -364,6 +371,9 @@ export function InboxPage({
     window.api.accounts.list().then((list) => {
       if (isMountedRef.current) setAccounts(list)
     })
+    window.api.mailboxes.list().then((list) => {
+      if (isMountedRef.current) setMailboxes(list)
+    })
   }, [])
 
   useEffect(() => {
@@ -381,7 +391,9 @@ export function InboxPage({
 
   const buildQuery = useCallback((): MessagesQuery => {
     const query: MessagesQuery = { accountId, limit: 1000 }
-    if (categoryId) {
+    if (mailboxPath) {
+      query.mailboxPath = mailboxPath
+    } else if (categoryId) {
       query.categoryId = categoryId
     } else if (otherScoped) {
       query.other = true
@@ -403,6 +415,7 @@ export function InboxPage({
     return query
   }, [
     accountId,
+    mailboxPath,
     categoryId,
     otherScoped,
     importantScoped,
@@ -429,6 +442,27 @@ export function InboxPage({
     acknowledgeArrivals,
     reload: loadMessages
   } = useMailMessages(query, captureAnchors)
+
+  const [mailboxSyncError, setMailboxSyncError] = useState<string | null>(null)
+  const [nativeMailboxSyncing, setNativeMailboxSyncing] = useState(Boolean(mailboxPath))
+
+  const runMailboxSync = useCallback(async (): Promise<void> => {
+    if (!mailboxPath || !accountId) return
+    setNativeMailboxSyncing(true)
+    setMailboxSyncError(null)
+    try {
+      await window.api.mailboxes.sync(accountId, mailboxPath)
+      if (isMountedRef.current) loadMessages()
+    } catch (error) {
+      if (isMountedRef.current) setMailboxSyncError(errorMessage(error))
+    } finally {
+      if (isMountedRef.current) setNativeMailboxSyncing(false)
+    }
+  }, [accountId, errorMessage, loadMessages, mailboxPath])
+
+  useEffect(() => {
+    if (mailboxPath) void runMailboxSync()
+  }, [mailboxPath, runMailboxSync])
 
   useLayoutEffect(() => {
     void query
@@ -504,25 +538,33 @@ export function InboxPage({
 
   const currentAccount = accountId ? accountById.get(accountId) : undefined
   const currentCategory = categoryId ? categories.find((c) => c.id === categoryId) : undefined
+  const currentMailbox = mailboxPath
+    ? mailboxes.find((mailbox) => mailbox.accountId === accountId && mailbox.path === mailboxPath)
+    : undefined
   const accountLabel = currentAccount ? accountDisplayName(currentAccount) : t('nav.inbox')
   const multiAccount = accounts.length > 1
-  const readOnlyFolder = mailScoped && (mailView === 'drafts' || mailView === 'sent')
+  const readOnlyFolder =
+    Boolean(mailboxPath) || (mailScoped && (mailView === 'drafts' || mailView === 'sent'))
   const showUnreadToggle = !readOnlyFolder && !(mailScoped && mailView === 'unread')
-  const headerTitle = categoryId
-    ? (currentCategory?.name ?? t('inbox.unknownCategory'))
-    : otherScoped
-      ? allowUncategorized
-        ? t('nav.other')
-        : t('nav.inbox')
-      : importantScoped
-        ? t('inbox.titleImportant')
-        : needsReplyScoped
-          ? t('inbox.titleNeedsReply')
-          : verificationScoped
-            ? t('inbox.titleVerification')
-            : mailScoped
-              ? mailViewTitle(t, mailView, accountLabel, Boolean(accountId), multiAccount)
-              : t('nav.inbox')
+  const headerTitle = mailboxPath
+    ? currentMailbox
+      ? mailboxDisplayName(currentMailbox, t)
+      : mailboxDisplayName({ path: mailboxPath }, t)
+    : categoryId
+      ? (currentCategory?.name ?? t('inbox.unknownCategory'))
+      : otherScoped
+        ? allowUncategorized
+          ? t('nav.other')
+          : t('nav.inbox')
+        : importantScoped
+          ? t('inbox.titleImportant')
+          : needsReplyScoped
+            ? t('inbox.titleNeedsReply')
+            : verificationScoped
+              ? t('inbox.titleVerification')
+              : mailScoped
+                ? mailViewTitle(t, mailView, accountLabel, Boolean(accountId), multiAccount)
+                : t('nav.inbox')
   // The renderer tracks the currently-undoable local/server action and its
   // toast so Cmd+Z and the Undo button have a concrete inverse to fire.
   const activeActionRef = useRef<{
@@ -540,7 +582,8 @@ export function InboxPage({
     return messages.filter((m) => !m.seen || isSameMessage(rootSelection, m))
   }, [messages, unreadOnly, readOnlyFolder, rootSelection])
   const syncFolder = query.folder ?? 'inbox'
-  const plainFolder = mailScoped && !unreadOnly && (mailView === 'inbox' || readOnlyFolder)
+  const plainFolder =
+    mailScoped && !mailboxPath && !unreadOnly && (mailView === 'inbox' || readOnlyFolder)
   // The list only needs first-sync flags. Per-batch counts stay
   // in the header, so changing those counts cannot repaint every mail row.
   const mailboxState = useMailSyncSelection((snapshot) => {
@@ -566,8 +609,11 @@ export function InboxPage({
   const waitingForFirstFetch = plainFolder && mailboxState === 'first-fetch'
   const firstFetchFailed = plainFolder && mailboxState === 'first-failed'
   const listWaiting =
-    visibleMessages === null || (waitingForFirstFetch && visibleMessages.length === 0)
-  const showListPlaceholder = useDelayedPending(listWaiting && !listError)
+    visibleMessages === null ||
+    nativeMailboxSyncing ||
+    (waitingForFirstFetch && visibleMessages.length === 0)
+  const listFailed = listError || mailboxSyncError !== null
+  const showListPlaceholder = useDelayedPending(listWaiting && !listFailed)
 
   const [analysis, setAnalysis] = useState<AiAnalysisProgress | null>(null)
   const analysisOperation = useRef<string | null>(null)
@@ -599,7 +645,7 @@ export function InboxPage({
       if (analysisOperation.current === operation) {
         analysisOperation.current = null
         setAnalysis(null)
-        toast.error(errorMessage(err))
+        notify.failed(errorMessage(err))
       }
     }
   }
@@ -637,7 +683,7 @@ export function InboxPage({
         if (isMountedRef.current) setSenderGrouping(saved.senderGrouping)
       } catch (err) {
         if (isMountedRef.current) setSenderGrouping(senderGrouping)
-        toast.error(errorMessage(err))
+        notify.failed(errorMessage(err))
       } finally {
         if (isMountedRef.current) setSavingGrouping(false)
       }
@@ -815,9 +861,9 @@ export function InboxPage({
       if (message.folder === 'inbox' && !message.seen) {
         await window.api.messages.setSeen(message.accountId, message.uid, true, message.folder)
       }
-      toast.success(t('inbox.codeCopied'))
+      notify.completed(t('inbox.codeCopied'))
     } catch (err) {
-      toast.error(errorMessage(err))
+      notify.failed(errorMessage(err))
     }
   }
 
@@ -839,7 +885,7 @@ export function InboxPage({
     const active = activeActionRef.current
     if (!active) return
     activeActionRef.current = null
-    toast.dismiss(active.toastId)
+    dismissNotification(active.toastId)
     if (active.selectionBefore) setSelected(active.selectionBefore)
     // Clear exit animations so the restored rows slide back in at full height
     // instead of being left in the collapsed state.
@@ -857,7 +903,7 @@ export function InboxPage({
 
       const previousToast = activeActionRef.current?.toastId
       activeActionRef.current = null
-      if (previousToast !== undefined) toast.dismiss(previousToast)
+      if (previousToast !== undefined) dismissNotification(previousToast)
 
       try {
         const entriesArg = entries.map((e) => ({ accountId: e.accountId, uid: e.uid }))
@@ -878,7 +924,7 @@ export function InboxPage({
         const undo = (): void => {
           if (mode === 'unarchive') {
             window.api.messages.cancelPendingBatch(batch.id).catch((err) => {
-              toast.error(errorMessage(err))
+              notify.failed(errorMessage(err))
             })
             return
           }
@@ -886,9 +932,9 @@ export function InboxPage({
             mode === 'complete'
               ? window.api.messages.uncomplete(entriesArg)
               : window.api.messages.complete(entriesArg)
-          inverse.catch((err) => toast.error(errorMessage(err)))
+          inverse.catch((err) => notify.failed(errorMessage(err)))
         }
-        const toastId = toast(label, {
+        const toastId = notify.completed(label, {
           description,
           duration,
           action: {
@@ -910,7 +956,7 @@ export function InboxPage({
           for (const entry of entries) next.delete(rowKey({ ...entry, folder: 'inbox' }))
           return next
         })
-        toast.error(
+        notify.failed(
           mode === 'complete' ? t('inbox.toastCompleteFailed') : t('inbox.toastMoveFailed'),
           {
             action: {
@@ -1516,19 +1562,41 @@ export function InboxPage({
                     </TooltipContent>
                   </Tooltip>
                 )}
-                <MailSyncControl
-                  key={`${accountId ?? 'all'}:${syncFolder}`}
-                  accountId={accountId}
-                  folder={syncFolder}
-                  hasAccounts={hasAccounts}
-                  newMessageCount={rootNewCount}
-                  onShowNew={() => showNewMail(false)}
-                  dense={
-                    !readOnlyFolder &&
-                    Boolean(visibleMessages?.length) &&
-                    (aiReady || categoryScoped || otherScoped)
-                  }
-                />
+                {!mailboxPath && (
+                  <MailSyncControl
+                    key={`${accountId ?? 'all'}:${syncFolder}`}
+                    accountId={accountId}
+                    folder={syncFolder}
+                    hasAccounts={hasAccounts}
+                    newMessageCount={rootNewCount}
+                    onShowNew={() => showNewMail(false)}
+                    dense={
+                      !readOnlyFolder &&
+                      Boolean(visibleMessages?.length) &&
+                      (aiReady || categoryScoped || otherScoped)
+                    }
+                  />
+                )}
+                {mailboxPath && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={() => void runMailboxSync()}
+                        disabled={nativeMailboxSyncing}
+                        className="no-drag rounded p-1 text-muted-foreground hover:bg-muted disabled:opacity-50"
+                        aria-label={t('inbox.refresh')}
+                      >
+                        {nativeMailboxSyncing ? (
+                          <Loader2Icon className="size-4 motion-safe:animate-spin" />
+                        ) : (
+                          <RefreshCwIcon className="size-4" />
+                        )}
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>{t('inbox.refresh')}</TooltipContent>
+                  </Tooltip>
+                )}
               </div>
             </header>
             <div
@@ -1628,27 +1696,32 @@ export function InboxPage({
                   )}
                 </div>
               )}
-              {listError && (
+              {listFailed && (
                 <div className="mail-list-inline-status" role="status">
                   <span>{t('inbox.listLoadFailed')}</span>
                   <button
                     type="button"
                     className="mail-list-action mail-list-accent-text px-1.5"
-                    onClick={loadMessages}
+                    onClick={() => {
+                      if (mailboxSyncError) void runMailboxSync()
+                      else loadMessages()
+                    }}
                   >
                     {t('common.retry')}
                   </button>
                 </div>
               )}
-              {!listError && listWaiting && (
+              {!listFailed && listWaiting && (
                 <MailListPlaceholder
                   label={t(visibleMessages === null ? 'inbox.readingCache' : 'mailSync.first')}
                   visible={showListPlaceholder}
                 />
               )}
-              {!listError && !listWaiting && visibleMessages?.length === 0 && (
+              {!listFailed && !listWaiting && visibleMessages?.length === 0 && (
                 <div className="px-2 py-6 text-sm text-muted-foreground">
-                  {firstFetchFailed ? (
+                  {mailboxPath ? (
+                    t('inbox.emptyMailbox')
+                  ) : firstFetchFailed ? (
                     t('mailSync.unknown')
                   ) : mailboxState === 'no-accounts' && plainFolder ? (
                     <Link to="/settings/accounts" className="mail-list-accent-text">
@@ -1686,7 +1759,7 @@ export function InboxPage({
                 role="listbox"
                 aria-label={t('inbox.messagesAria')}
                 aria-activedescendant={rootActiveMessageId}
-                aria-busy={listWaiting && !listError}
+                aria-busy={listWaiting && !listFailed}
                 onKeyDown={handleListKeyDown}
               >
                 {visibleMessages && visibleMessages.length > 0 && (
@@ -1716,7 +1789,7 @@ export function InboxPage({
                       <ChevronLeftIcon aria-hidden="true" className="size-3.5" />
                       {t('inbox.senderGroupingBack')}
                     </button>
-                    {senderView && (
+                    {senderView && !mailboxPath && (
                       <MailSyncControl
                         accountId={accountId}
                         folder={syncFolder}
@@ -2367,7 +2440,7 @@ export function MessageReader({
           window.api.messages.setSeen(m.accountId, m.uid, true, m.folder, true).catch((err) => {
             if (cancelled) return
             setMessage((current) => current && { ...current, seen: false })
-            toast.error(errorMessage(err))
+            notify.failed(errorMessage(err))
           })
         }
       })
@@ -2487,7 +2560,7 @@ export function MessageReader({
     try {
       await window.api.messages.setSeen(message.accountId, message.uid, next, message.folder)
     } catch (err) {
-      toast.error(errorMessage(err))
+      notify.failed(errorMessage(err))
       setMessage((prev) => (prev ? { ...prev, seen: !next } : prev))
     }
   }
@@ -2499,7 +2572,7 @@ export function MessageReader({
     try {
       await window.api.messages.setFlagged(message.accountId, message.uid, next)
     } catch (err) {
-      toast.error(errorMessage(err))
+      notify.failed(errorMessage(err))
       setMessage((prev) => (prev ? { ...prev, flagged: message.flagged } : prev))
     }
   }
@@ -2516,7 +2589,7 @@ export function MessageReader({
     try {
       await window.api.messages.setCategory(message.accountId, message.uid, categoryId)
     } catch (err) {
-      toast.error(errorMessage(err))
+      notify.failed(errorMessage(err))
       setMessage((prev) => (prev ? { ...prev, ...previous } : prev))
     }
   }
@@ -2530,7 +2603,7 @@ export function MessageReader({
       const fresh = await window.api.messages.get(message.accountId, message.uid, message.folder)
       if (fresh) setMessage(fresh)
     } catch (err) {
-      toast.error(errorMessage(err))
+      notify.failed(errorMessage(err))
     } finally {
       setReanalyzing(false)
     }
@@ -2543,7 +2616,7 @@ export function MessageReader({
     try {
       await window.api.messages.setNeedsReply(message.accountId, message.uid, next)
     } catch (err) {
-      toast.error(errorMessage(err))
+      notify.failed(errorMessage(err))
       setMessage((prev) => (prev ? { ...prev, aiNeedsReply: message.aiNeedsReply } : prev))
     }
   }
@@ -2555,7 +2628,7 @@ export function MessageReader({
     try {
       await window.api.messages.setPriority(message.accountId, message.uid, next)
     } catch (err) {
-      toast.error(errorMessage(err))
+      notify.failed(errorMessage(err))
       setMessage((prev) => (prev ? { ...prev, aiPriority: message.aiPriority } : prev))
     }
   }
@@ -2571,7 +2644,7 @@ export function MessageReader({
       const result = await window.api.ai.summarizeThread(message.accountId, message.uid)
       setThreadSummaryState(result)
     } catch (err) {
-      toast.error(errorMessage(err))
+      notify.failed(errorMessage(err))
     } finally {
       setSummarizingThread(false)
     }

@@ -11,9 +11,9 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/lib/i18n'
+import { notify } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
 
 function statusKey(
@@ -90,7 +90,7 @@ export function SettingsPermissionsPage(): React.JSX.Element {
       setContacts(nextContacts)
       setHasAccounts(accountList.length > 0)
     } catch (error) {
-      toast.error(errorMessage(error))
+      notify.failed(errorMessage(error))
     } finally {
       setRefreshing(false)
     }
@@ -109,14 +109,14 @@ export function SettingsPermissionsPage(): React.JSX.Element {
       await window.api.sync.fetchAll()
       await refresh()
     } catch (error) {
-      toast.error(errorMessage(error))
+      notify.failed(errorMessage(error))
     } finally {
       setFetching(false)
     }
   }
 
   function handleOpenSettings(target: 'contacts' | 'localNetwork'): void {
-    window.api.permissions.openSettings(target).catch((error) => toast.error(errorMessage(error)))
+    window.api.permissions.openSettings(target).catch((error) => notify.failed(errorMessage(error)))
   }
 
   const keychainStatus = snapshot?.statuses.keychain ?? 'needs'

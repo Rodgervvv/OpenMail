@@ -51,6 +51,7 @@ import {
   THEME_DEFAULT,
   type ThemePreference,
   type UiSettings,
+  USE_SYSTEM_ACCENT_DEFAULT,
   WINDOW_STYLE_DEFAULT,
   WINDOW_STYLES,
   type WindowStyle
@@ -81,7 +82,7 @@ export type SyncMeta = {
 }
 
 type PersistedWebDav = {
-  preset: 'jianguoyun' | 'custom'
+  preset: 'custom'
   url: string
   username: string
   /** Encrypted password, base64-encoded. */
@@ -96,12 +97,19 @@ type PersistedLibsql = {
   encryptedToken: string | null
 }
 
+type PersistedGit = {
+  repoPath: string
+  remote: string
+  branch: string
+}
+
 type PersistedDeviceSync = {
   enabled: boolean
   transport: DeviceSyncTransport | null
   webdav: PersistedWebDav | null
   folderPath: string
   libsql: PersistedLibsql | null
+  git: PersistedGit | null
   /** Encrypted E2E passphrase, base64-encoded. */
   encryptedPassphrase: string | null
   lastSyncedAt: number | null
@@ -130,6 +138,7 @@ export type DeviceSyncSecrets = {
   } | null
   folderPath: string | null
   libsql: { databaseUrl: string; authToken: string } | null
+  git: { repoPath: string; remote: string; branch: string } | null
   passphrase: string | null
 }
 
@@ -266,6 +275,7 @@ function emptyDeviceSync(): PersistedDeviceSync {
     webdav: null,
     folderPath: '',
     libsql: null,
+    git: null,
     encryptedPassphrase: null,
     lastSyncedAt: null,
     lastError: null,
@@ -281,7 +291,9 @@ function emptyDeviceSync(): PersistedDeviceSync {
 }
 
 function sanitizeTransport(value: unknown): DeviceSyncTransport | null {
-  return value === 'webdav' || value === 'folder' || value === 'libsql' ? value : null
+  return value === 'webdav' || value === 'folder' || value === 'libsql' || value === 'git'
+    ? value
+    : null
 }
 
 function sanitizeDeviceSync(value: unknown): PersistedDeviceSync {
@@ -294,7 +306,7 @@ function sanitizeDeviceSync(value: unknown): PersistedDeviceSync {
     const url = typeof w.url === 'string' ? w.url.trim() : ''
     if (url) {
       webdav = {
-        preset: w.preset === 'jianguoyun' ? 'jianguoyun' : 'custom',
+        preset: 'custom',
         url,
         username: typeof w.username === 'string' ? w.username.trim() : '',
         encryptedPassword:
@@ -322,6 +334,19 @@ function sanitizeDeviceSync(value: unknown): PersistedDeviceSync {
     }
   }
 
+  let git: PersistedGit | null = null
+  if (raw.git && typeof raw.git === 'object') {
+    const g = raw.git as Partial<PersistedGit>
+    const repoPath = typeof g.repoPath === 'string' ? g.repoPath.trim() : ''
+    if (repoPath) {
+      git = {
+        repoPath,
+        remote: typeof g.remote === 'string' && g.remote.trim() ? g.remote.trim() : 'origin',
+        branch: typeof g.branch === 'string' ? g.branch.trim() : ''
+      }
+    }
+  }
+
   const transport = sanitizeTransport(raw.transport)
   const deviceName =
     typeof raw.deviceName === 'string' && raw.deviceName.trim()
@@ -334,6 +359,7 @@ function sanitizeDeviceSync(value: unknown): PersistedDeviceSync {
     webdav,
     folderPath: typeof raw.folderPath === 'string' ? raw.folderPath.trim() : '',
     libsql,
+    git,
     encryptedPassphrase:
       typeof raw.encryptedPassphrase === 'string' && raw.encryptedPassphrase.length > 0
         ? raw.encryptedPassphrase
@@ -408,7 +434,7 @@ function makeInitialSettings(): PersistedSettings {
     windowStyle: WINDOW_STYLE_DEFAULT,
     iconStyle: APP_ICON_STYLE_DEFAULT,
     menuBar: { ...MENU_BAR_DEFAULT },
-    useSystemAccent: true,
+    useSystemAccent: USE_SYSTEM_ACCENT_DEFAULT,
     summaryLanguage: SUMMARY_LANGUAGE_DEFAULT,
     uiLanguage: UI_LANGUAGE_DEFAULT,
     deviceSync: emptyDeviceSync(),
@@ -737,7 +763,10 @@ async function read(): Promise<PersistedSettings> {
       windowStyle: sanitizeWindowStyle(parsed.windowStyle),
       iconStyle: sanitizeAppIconStyle(parsed.iconStyle),
       menuBar: sanitizeMenuBar(parsed.menuBar),
-      useSystemAccent: typeof parsed.useSystemAccent === 'boolean' ? parsed.useSystemAccent : true,
+      useSystemAccent:
+        typeof parsed.useSystemAccent === 'boolean'
+          ? parsed.useSystemAccent
+          : USE_SYSTEM_ACCENT_DEFAULT,
       summaryLanguage: sanitizeSummaryLanguage(parsed.summaryLanguage),
       uiLanguage: sanitizeUiLanguage(parsed.uiLanguage),
       deviceSync: resolveDeviceSync(parsed),
@@ -825,6 +854,7 @@ function toDeviceSyncUi(sync: PersistedDeviceSync): DeviceSyncConfig {
           hasToken: Boolean(sync.libsql.encryptedToken)
         }
       : null,
+    git: sync.git ? { ...sync.git } : null,
     hasPassphrase: Boolean(sync.encryptedPassphrase),
     lastSyncedAt: sync.lastSyncedAt,
     lastError: sync.lastError,
@@ -1239,9 +1269,8 @@ async function decryptSecret(blob: string | null, copy: PermissionCopyKey): Prom
   }
 }
 
-function normalizeWebDavUrl(value: string | undefined, preset: 'jianguoyun' | 'custom'): string {
+function normalizeWebDavUrl(value: string | undefined): string {
   let url = (value ?? '').trim()
-  if (!url && preset === 'jianguoyun') url = 'https://dav.jianguoyun.com/dav/'
   if (!url) return ''
   if (!/^https?:\/\//i.test(url)) url = `https://${url}`
   return `${url.replace(/\/+$/, '')}/`
@@ -1264,7 +1293,7 @@ export async function resolveDeviceSyncSetup(
 
   if (setup.transport === 'webdav') {
     const input = setup.webdav
-    const url = normalizeWebDavUrl(input?.url, input?.preset ?? 'custom')
+    const url = normalizeWebDavUrl(input?.url)
     const username = input?.username.trim() ?? ''
     const password = input?.password?.trim()
       ? input.password.trim()
@@ -1283,6 +1312,7 @@ export async function resolveDeviceSyncSetup(
       },
       folderPath: null,
       libsql: null,
+      git: null,
       passphrase
     }
   }
@@ -1296,6 +1326,25 @@ export async function resolveDeviceSyncSetup(
       webdav: null,
       folderPath: path,
       libsql: null,
+      git: null,
+      passphrase
+    }
+  }
+
+  if (setup.transport === 'git') {
+    const repoPath = setup.git?.repoPath.trim() ?? ''
+    if (!repoPath) throw i18nError('errors.deviceSync.missingFields')
+    if (!passphrase) throw i18nError('errors.deviceSync.missingPassphrase')
+    return {
+      transport: 'git',
+      webdav: null,
+      folderPath: null,
+      libsql: null,
+      git: {
+        repoPath,
+        remote: setup.git?.remote?.trim() || 'origin',
+        branch: setup.git?.branch?.trim() ?? ''
+      },
       passphrase
     }
   }
@@ -1313,6 +1362,7 @@ export async function resolveDeviceSyncSetup(
     webdav: null,
     folderPath: null,
     libsql: { databaseUrl, authToken },
+    git: null,
     passphrase
   }
 }
@@ -1341,7 +1391,7 @@ export async function configureDeviceSync(setup: DeviceSyncSetup): Promise<UiSet
 
   if (secrets.transport === 'webdav' && secrets.webdav) {
     next.webdav = {
-      preset: setup.transport === 'webdav' ? (setup.webdav?.preset ?? 'custom') : 'custom',
+      preset: 'custom',
       url: secrets.webdav.url,
       username: secrets.webdav.username,
       encryptedPassword: await encryptValue(secrets.webdav.password, 'deviceSyncSave'),
@@ -1357,6 +1407,9 @@ export async function configureDeviceSync(setup: DeviceSyncSetup): Promise<UiSet
       databaseUrl: secrets.libsql.databaseUrl,
       encryptedToken: await encryptValue(secrets.libsql.authToken, 'deviceSyncSave')
     }
+  }
+  if (secrets.transport === 'git' && secrets.git) {
+    next.git = { ...secrets.git }
   }
   next.encryptedPassphrase = secrets.passphrase
     ? await encryptValue(secrets.passphrase, 'deviceSyncSave')
@@ -1406,6 +1459,7 @@ export async function getDeviceSyncSecrets(
       },
       folderPath: null,
       libsql: null,
+      git: null,
       passphrase
     }
   }
@@ -1417,6 +1471,19 @@ export async function getDeviceSyncSecrets(
       webdav: null,
       folderPath: deviceSync.folderPath,
       libsql: null,
+      git: null,
+      passphrase
+    }
+  }
+
+  if (deviceSync.transport === 'git') {
+    if (!deviceSync.git?.repoPath) return null
+    return {
+      transport: 'git',
+      webdav: null,
+      folderPath: null,
+      libsql: null,
+      git: { ...deviceSync.git },
       passphrase
     }
   }
@@ -1429,6 +1496,7 @@ export async function getDeviceSyncSecrets(
     webdav: null,
     folderPath: null,
     libsql: { databaseUrl: deviceSync.libsql.databaseUrl, authToken },
+    git: null,
     passphrase
   }
 }

@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { decryptSnapshot, encryptSnapshot } from '../src/main/device-sync/crypto.ts'
 import { runSyncRound } from '../src/main/device-sync/engine.ts'
 import { createFolderTransport } from '../src/main/device-sync/folder.ts'
+import { createGitTransport } from '../src/main/device-sync/git.ts'
 import { createLibsqlTransport } from '../src/main/device-sync/libsql.ts'
 import { createWebDavTransport } from '../src/main/device-sync/webdav.ts'
 
@@ -43,6 +44,7 @@ async function run() {
 
 function transportFor(spec, passphrase) {
   if (spec.kind === 'folder') return createFolderTransport(spec.root)
+  if (spec.kind === 'git') return createGitTransport(spec)
   if (spec.kind === 'webdav') {
     return createWebDavTransport({
       url: spec.url,
