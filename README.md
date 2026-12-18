@@ -89,7 +89,7 @@ The macOS `.zip` files are used by the updater. For a first install, choose the
 
 ### First launch notes
 
-These notes describe the current `v2.1.0` artifacts. Always follow the notes on
+These notes describe the current `v2.2.0` artifacts. Always follow the notes on
 the release you download.
 
 - **macOS:** the build is ad-hoc signed and not notarized. If macOS blocks the
