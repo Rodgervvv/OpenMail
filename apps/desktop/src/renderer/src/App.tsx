@@ -10,7 +10,6 @@ import {
   useNavigate,
   useParams
 } from 'react-router-dom'
-import { toast } from 'sonner'
 
 import { ComposeDialog } from '@/components/compose-dialog'
 import { MainLayout } from '@/components/main-layout'
@@ -19,6 +18,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { LanguageProvider, useI18n } from '@/lib/i18n'
 import { MailSyncProvider } from '@/lib/mail-sync'
+import { notify } from '@/lib/notifications'
 import { ThemeProvider } from '@/lib/theme'
 import { InboxPage } from '@/pages/inbox'
 import { MenuBarPage } from '@/pages/menu-bar'
@@ -176,6 +176,12 @@ function MailPage({ accountScoped = false }: { accountScoped?: boolean }): React
   return <InboxPage mailScoped accountScoped={accountScoped} mailView={folder} />
 }
 
+function NativeMailboxPage(): React.JSX.Element {
+  const { accountId, path } = useParams<{ accountId?: string; path?: string }>()
+  if (!accountId || !path) return <Navigate to="/mail/inbox" replace />
+  return <InboxPage key={`${accountId}:${path}`} mailScoped accountScoped mailboxPath={path} />
+}
+
 function SmartBoardRoute(): React.JSX.Element {
   const { boardId } = useParams<{ boardId: string }>()
   if (!boardId) return <Navigate to="/mail/inbox" replace />
@@ -195,15 +201,14 @@ function MainApplication(): React.JSX.Element {
     let timer: number | undefined
     const arrivals = new Set<string>()
     const off = window.api.messages.onChanged((change) => {
-      if (change.folder !== 'inbox' || !change.newMail || !change.accountId || !change.received)
-        return
+      if (change.folder !== 'inbox' || !change.accountId || !change.received?.length) return
       for (const ref of change.received)
         arrivals.add(JSON.stringify([change.accountId, ref.uidValidity, ref.uid]))
       if (timer !== undefined) return
       timer = window.setTimeout(() => {
         timer = undefined
         if (arrivals.size)
-          toast.success(t('nav.fetchDone', { count: arrivals.size }), { id: 'new-mail-arrivals' })
+          notify.info(t('nav.fetchDone', { count: arrivals.size }), { id: 'new-mail-arrivals' })
         arrivals.clear()
       }, 700)
     })
@@ -215,7 +220,7 @@ function MainApplication(): React.JSX.Element {
   useEffect(
     () =>
       window.api.messages.onMoveFailed((failure) => {
-        toast.error(t('inbox.toastMoveFailed'), {
+        notify.failed(t('inbox.toastMoveFailed'), {
           id: `mail-move-${failure.mode}-${failure.id}`,
           description: t('inbox.toastMessageCount', { count: failure.entries.length }),
           action:
@@ -231,7 +236,7 @@ function MainApplication(): React.JSX.Element {
                       failure.mode === 'archive'
                         ? window.api.messages.archive(messages)
                         : window.api.messages.unarchive(messages)
-                    retry.catch((error) => toast.error(errorMessage(error)))
+                    retry.catch((error) => notify.failed(errorMessage(error)))
                   }
                 }
               : undefined
@@ -263,6 +268,7 @@ function MainApplication(): React.JSX.Element {
           <Route path="/" element={<Navigate to="/mail/inbox" replace />} />
           <Route path="/mail/:folder" element={<MailPage />} />
           <Route path="/mail/:accountId/:folder" element={<MailPage accountScoped />} />
+          <Route path="/mailbox/:accountId/:path" element={<NativeMailboxPage />} />
           <Route path="/boards/:boardId" element={<SmartBoardRoute />} />
           <Route path="/important" element={<Navigate to="/boards/important" replace />} />
           <Route path="/award" element={<Navigate to="/boards/important" replace />} />

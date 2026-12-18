@@ -32,6 +32,7 @@
     "check:menu-bar": "electron-vite build && node scripts/check-menu-bar.mjs",
     "check:smart-boards": "electron-vite build && node scripts/check-smart-boards.mjs",
     "check:sender-grouping": "node scripts/check-sender-grouping.mjs",
+    "check:mailbox-labels": "node scripts/check-mailbox-labels.mjs",
     "check:device-sync": "node scripts/check-device-sync.mjs",
     "check:updater": "node scripts/check-updater.mjs",
     "check:packaged": "node scripts/smoke-packaged.mjs",

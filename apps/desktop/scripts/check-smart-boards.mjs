@@ -870,12 +870,18 @@ try {
       win.webContents.send('messages:changed', {
         accountId,
         folder: 'inbox',
-        received: [{ uid, uidValidity: 1 }],
-        newMail: true
+        received: [{ uid, uidValidity: 1 }]
       })
     }
   })
   await reopened.getByText('收到 2 封新邮件。', { exact: true }).waitFor()
+  assert.equal(
+    await reopened
+      .locator('[data-sonner-toast]')
+      .filter({ hasText: '收到 2 封新邮件。' })
+      .getAttribute('data-type'),
+    'info'
+  )
   assert.equal(
     await reopened.locator('[data-sonner-toast]').filter({ hasText: '收到 2 封新邮件。' }).count(),
     1

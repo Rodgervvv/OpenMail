@@ -3,4 +3,5 @@ export { classifyMailSyncFailure, normalizeImapError } from '../src/main/imap-er
 export { imapTransport, normalizeServer, smtpTransport } from '../src/main/mail-server'
 export { normalizeSmtpError } from '../src/main/smtp-error'
 export { computeReconnectDelay } from '../src/main/sync-scheduler'
+export { isNewMailUid } from '../src/shared/mail-arrivals'
 export { summarizeMailSync } from '../src/shared/mail-sync-summary'

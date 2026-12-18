@@ -14,12 +14,12 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { toast } from 'sonner'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useDelayedPending } from '@/hooks/use-delayed-pending'
 import { type TFunction, useI18n } from '@/lib/i18n'
 import { useMailSync } from '@/lib/mail-sync'
+import { notify } from '@/lib/notifications'
 
 function requiresSettings(failure: MailSyncFailure | null): boolean {
   return failure === 'credentials' || failure === 'server'
@@ -101,7 +101,7 @@ export function MailSyncControl({
     try {
       await window.api.sync.fetchAll({ ...request, accountIds })
     } catch {
-      toast.error(t('mailSync.unknown'))
+      notify.failed(t('mailSync.unknown'))
     } finally {
       for (const key of keys) calls.delete(key)
       setRequesting(new Set(calls))

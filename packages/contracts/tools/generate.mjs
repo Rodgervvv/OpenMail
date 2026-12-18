@@ -284,13 +284,88 @@ ${presets}
 `
 }
 
+function base64Chunks(value, width = 12000) {
+  const chunks = []
+  for (let index = 0; index < value.length; index += width) {
+    chunks.push(value.slice(index, index + width))
+  }
+  return chunks
+}
+
+function renderMobileContracts(messagesText, providersText, syncVectorsText) {
+  const encoded = {
+    messages: Buffer.from(messagesText, 'utf8').toString('base64'),
+    providers: Buffer.from(providersText, 'utf8').toString('base64'),
+    syncVectors: Buffer.from(syncVectorsText, 'utf8').toString('base64')
+  }
+  const swiftChunks = (value) =>
+    base64Chunks(value)
+      .map((chunk) => `    "${chunk}"`)
+      .join(',\n')
+  const kotlinChunks = (value) =>
+    base64Chunks(value)
+      .map((chunk) => `        "${chunk}"`)
+      .join(',\n')
+  const swift = `/**
+ * Generated from packages/contracts by packages/contracts/tools/generate.mjs.
+ * Do not edit by hand. Run \`npm run contracts:generate\` after changing a contract.
+ */
+import Foundation
+
+public enum MobileContracts {
+    public static let providersJSONBase64: String = [
+${swiftChunks(encoded.providers)}
+    ].joined()
+
+    public static let messagesJSONBase64: String = [
+${swiftChunks(encoded.messages)}
+    ].joined()
+
+    public static let syncVectorsJSONBase64: String = [
+${swiftChunks(encoded.syncVectors)}
+    ].joined()
+}
+`
+  const kotlin = `/**
+ * Generated from packages/contracts by packages/contracts/tools/generate.mjs.
+ * Do not edit by hand. Run \`npm run contracts:generate\` after changing a contract.
+ */
+package com.rodgervvv.openmail.generated
+
+object MobileContracts {
+    val providersJSONBase64: String = listOf(
+${kotlinChunks(encoded.providers)}
+    ).joinToString("")
+
+    val messagesJSONBase64: String = listOf(
+${kotlinChunks(encoded.messages)}
+    ).joinToString("")
+
+    val syncVectorsJSONBase64: String = listOf(
+${kotlinChunks(encoded.syncVectors)}
+    ).joinToString("")
+}
+`
+  return [
+    ['apps/ios/OpenMail/Generated/MobileContracts.generated.swift', swift],
+    [
+      'apps/android/app/src/main/java/com/rodgervvv/openmail/generated/MobileContracts.kt',
+      kotlin
+    ]
+  ]
+}
+
 function build() {
-  const messages = validateMessages(readJson(join(CONTRACTS, 'i18n/messages.json')))
-  const providers = validateProviders(readJson(join(CONTRACTS, 'providers.json')), messages)
+  const messagesText = readFileSync(join(CONTRACTS, 'i18n/messages.json'), 'utf8')
+  const providersText = readFileSync(join(CONTRACTS, 'providers.json'), 'utf8')
+  const syncVectorsText = readFileSync(join(CONTRACTS, 'sync/vectors.json'), 'utf8')
+  const messages = validateMessages(JSON.parse(messagesText))
+  const providers = validateProviders(JSON.parse(providersText), messages)
   return [
     ['apps/desktop/src/shared/i18n/en.ts', renderDesktopI18n(messages, 'en')],
     ['apps/desktop/src/shared/i18n/zh-CN.ts', renderDesktopI18n(messages, 'zh-CN')],
-    ['apps/desktop/src/shared/providers.generated.ts', renderDesktopProviders(providers)]
+    ['apps/desktop/src/shared/providers.generated.ts', renderDesktopProviders(providers)],
+    ...renderMobileContracts(messagesText, providersText, syncVectorsText)
   ]
 }
 

@@ -12,7 +12,7 @@ export type RemoteDeviceFile = {
  * conflict handling — merging happens on the records inside the snapshots.
  */
 export interface DeviceSyncTransport {
-  readonly kind: 'webdav' | 'folder' | 'libsql'
+  readonly kind: 'webdav' | 'folder' | 'libsql' | 'git'
   /** Verify the connection and that the snapshot directory is writable. */
   test(): Promise<void>
   list(): Promise<RemoteDeviceFile[]>

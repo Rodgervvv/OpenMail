@@ -17,9 +17,9 @@ import {
 } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/lib/i18n'
+import { dismissNotification, notify } from '@/lib/notifications'
 
 type PermissionIcon = React.ComponentType<{
   className?: string
@@ -86,7 +86,7 @@ function PermissionCenter({
       await window.api.permissions.respond(prompt.id, decision)
       if (decision === 'deny') setExpandedId(null)
     } catch (error) {
-      toast.error(errorMessage(error))
+      notify.failed(errorMessage(error))
     } finally {
       respondingRef.current = false
       setRespondingId(null)
@@ -101,7 +101,7 @@ function PermissionCenter({
   useEffect(() => {
     if (!notice || !noticeMeta || active) return
     const id = `background-permission-${notice.id}`
-    toast(t(copyKey(notice.copy, 'title')), {
+    notify.attention(t(copyKey(notice.copy, 'title')), {
       id,
       description: t(copyKey(notice.copy, 'purpose')),
       duration: Infinity,
@@ -111,11 +111,11 @@ function PermissionCenter({
         onClick: () =>
           void window.api.permissions
             .respond(notice.id, 'deny')
-            .catch((error) => toast.error(errorMessage(error)))
+            .catch((error) => notify.failed(errorMessage(error)))
       }
     })
     return () => {
-      toast.dismiss(id)
+      dismissNotification(id)
     }
   }, [active, notice, noticeMeta, t, errorMessage])
 

@@ -64,8 +64,8 @@
     "zh-CN": "分类"
   },
   "nav.mailboxes": {
-    "en": "Mailboxes",
-    "zh-CN": "邮箱"
+    "en": "All Mailboxes",
+    "zh-CN": "所有邮箱"
   },
   "nav.allInboxes": {
     "en": "All Inboxes",
@@ -94,6 +94,26 @@
   "nav.allArchived": {
     "en": "All Archived",
     "zh-CN": "所有归档"
+  },
+  "mailbox.trash": {
+    "en": "Trash",
+    "zh-CN": "废纸篓"
+  },
+  "mailbox.junk": {
+    "en": "Junk",
+    "zh-CN": "垃圾邮件"
+  },
+  "mailbox.archive": {
+    "en": "Archive",
+    "zh-CN": "归档"
+  },
+  "mailbox.all": {
+    "en": "All Mail",
+    "zh-CN": "所有邮件"
+  },
+  "mailbox.important": {
+    "en": "Important",
+    "zh-CN": "重要邮件"
   },
   "nav.settings": {
     "en": "Settings",
@@ -328,6 +348,10 @@
   "inbox.emptyCategory": {
     "en": "No messages in this category yet.",
     "zh-CN": "此分类中还没有邮件。"
+  },
+  "inbox.emptyMailbox": {
+    "en": "No messages in this mailbox yet.",
+    "zh-CN": "这个邮箱分类中还没有邮件。"
   },
   "inbox.emptyOther": {
     "en": "No other messages.",
@@ -1930,8 +1954,8 @@
     "zh-CN": "邮件正文、通讯录、账户密码和 AI API Key 只保留在本机。"
   },
   "deviceSync.scopeEncrypted": {
-    "en": "File transports are end-to-end encrypted with a sync passphrase.",
-    "zh-CN": "文件方式使用同步口令进行端到端加密。"
+    "en": "Folder, WebDAV and Git snapshots are end-to-end encrypted with a sync passphrase.",
+    "zh-CN": "文件夹、WebDAV 和 Git 快照使用同步口令进行端到端加密。"
   },
   "deviceSync.setupAction": {
     "en": "Choose a sync method",
@@ -2027,65 +2051,97 @@
     "en": "Local folder",
     "zh-CN": "本地文件夹"
   },
+  "deviceSync.transportGit": {
+    "en": "Git",
+    "zh-CN": "Git"
+  },
   "deviceSync.transportLibsql": {
     "en": "Turso",
     "zh-CN": "Turso"
   },
-  "deviceSync.presetJianguoyun": {
-    "en": "Nutstore (Jianguoyun)",
-    "zh-CN": "坚果云"
+  "deviceSync.chooseMethodTitle": {
+    "en": "Choose where snapshots live",
+    "zh-CN": "选择同步方式"
   },
-  "deviceSync.presetCustom": {
-    "en": "Other WebDAV / NAS",
-    "zh-CN": "其他 WebDAV / NAS"
+  "deviceSync.chooseMethodDescription": {
+    "en": "No provider is preselected or recommended. Pick a method you already control; every device must use the same one.",
+    "zh-CN": "不预选、也不推荐任何服务商。请选择你已有或可自行管理的存储；所有设备需使用同一种方式。"
   },
-  "deviceSync.setupTitle": {
-    "en": "Set up cross-device sync",
-    "zh-CN": "设置跨设备同步"
+  "deviceSync.changeMethod": {
+    "en": "Change method",
+    "zh-CN": "更换方式"
   },
-  "deviceSync.setupDescription": {
-    "en": "Pick where the encrypted snapshots live. Every device must use the same method and passphrase.",
-    "zh-CN": "选择加密快照的存放位置。所有设备需要使用相同的方式和同步口令。"
+  "deviceSync.groupProtocols": {
+    "en": "Repository or server",
+    "zh-CN": "仓库或服务器"
   },
-  "deviceSync.methodJianguoyun": {
-    "en": "Nutstore (recommended)",
-    "zh-CN": "坚果云（推荐）"
+  "deviceSync.groupFiles": {
+    "en": "Shared files",
+    "zh-CN": "共享文件"
   },
-  "deviceSync.recommended": {
-    "en": "Recommended",
-    "zh-CN": "推荐"
+  "deviceSync.groupLegacy": {
+    "en": "Legacy database",
+    "zh-CN": "旧版数据库"
   },
-  "deviceSync.methodJianguoyunHint": {
-    "en": "Works without a VPN in mainland China; the free plan is enough for this small payload.",
-    "zh-CN": "国内可直连，无需梯子；免费额度对这点数据量足够。"
+  "deviceSync.methodGit": {
+    "en": "Git repository",
+    "zh-CN": "Git 仓库"
+  },
+  "deviceSync.methodGitHint": {
+    "en": "Use a local clone with a remote and working Git credentials. Snapshots are versioned without touching your working tree.",
+    "zh-CN": "使用已关联远程且 Git 凭据可用的本地克隆。快照会保留版本记录，但不会改动工作区。"
   },
   "deviceSync.methodWebdav": {
-    "en": "WebDAV / NAS",
-    "zh-CN": "WebDAV / NAS"
+    "en": "WebDAV server",
+    "zh-CN": "WebDAV 服务器"
   },
   "deviceSync.methodWebdavHint": {
-    "en": "Nextcloud, Synology, QNAP or any WebDAV server you already own.",
-    "zh-CN": "群晖、威联通、Nextcloud 或任何自建 WebDAV 服务器。"
+    "en": "Any WebDAV server or NAS you already run.",
+    "zh-CN": "使用你已有的 WebDAV 服务或 NAS。"
   },
   "deviceSync.methodFolder": {
-    "en": "Local folder",
-    "zh-CN": "本地文件夹"
+    "en": "Shared folder",
+    "zh-CN": "共享文件夹"
   },
   "deviceSync.methodFolderHint": {
-    "en": "Use a folder your cloud drive already syncs (OneDrive, Aliyun Drive, iCloud Drive, a network share).",
-    "zh-CN": "选择网盘客户端（OneDrive、阿里云盘、iCloud Drive、局域网共享）正在同步的文件夹。"
+    "en": "Use a folder your file-sync tool or network share already syncs.",
+    "zh-CN": "使用你的文件同步工具或局域网共享正在同步的文件夹。"
   },
   "deviceSync.methodLibsql": {
-    "en": "Turso (advanced)",
-    "zh-CN": "Turso（高级）"
+    "en": "Turso (existing setup)",
+    "zh-CN": "Turso（已有配置）"
   },
   "deviceSync.methodLibsqlHint": {
-    "en": "Keep an existing Turso database. New setups should prefer the options above.",
-    "zh-CN": "沿用已有的 Turso 数据库。新用户建议选择上面的方式。"
+    "en": "Keep an existing Turso database connection. New setups do not need it.",
+    "zh-CN": "沿用已有的 Turso 数据库连接；新配置无需选择它。"
   },
-  "deviceSync.jianguoyunGuide": {
-    "en": "Sign in to Nutstore, open Account settings → Security → Third-party apps, add an app password and paste it here.",
-    "zh-CN": "登录坚果云网页版，进入「账户设置 → 安全选项 → 第三方应用管理」，添加应用并生成应用密码后填入。"
+  "deviceSync.gitRepoPath": {
+    "en": "Git repository folder",
+    "zh-CN": "Git 仓库文件夹"
+  },
+  "deviceSync.gitRepoHint": {
+    "en": "Pick a local clone that already has a remote and working credentials. OpenMail commits only its encrypted snapshots under OpenMail/devices and never touches your working tree or stages other files.",
+    "zh-CN": "选择已关联远程且凭据可用的本地克隆。OpenMail 只会提交 OpenMail/devices 下的加密快照，不会改动工作区或暂存其他文件。"
+  },
+  "deviceSync.gitRemote": {
+    "en": "Remote",
+    "zh-CN": "远程名称"
+  },
+  "deviceSync.gitRemoteHint": {
+    "en": "Usually origin. Authentication uses your system Git credentials; OpenMail does not store a token.",
+    "zh-CN": "通常为 origin。认证使用系统 Git 凭据，OpenMail 不保存令牌。"
+  },
+  "deviceSync.gitBranch": {
+    "en": "Branch",
+    "zh-CN": "分支"
+  },
+  "deviceSync.gitBranchHint": {
+    "en": "Leave blank to use the branch currently checked out in that repository.",
+    "zh-CN": "留空则使用该仓库当前检出的分支。"
+  },
+  "deviceSync.gitBranchCurrent": {
+    "en": "Current branch",
+    "zh-CN": "当前分支"
   },
   "deviceSync.serverUrl": {
     "en": "Server URL",
@@ -2816,6 +2872,26 @@
   "errors.deviceSync.passphraseMismatch": {
     "en": "Another device's encrypted snapshot could not be decrypted. The sync passphrase must match the one used on that device.",
     "zh-CN": "无法解密另一台设备的加密快照。同步口令必须与那台设备使用的口令一致。"
+  },
+  "errors.deviceSync.gitUnavailable": {
+    "en": "Git is not installed or is not available on PATH.",
+    "zh-CN": "未安装 Git，或 PATH 中找不到 Git。"
+  },
+  "errors.deviceSync.gitNotRepository": {
+    "en": "The selected folder is not a Git repository.",
+    "zh-CN": "所选文件夹不是 Git 仓库。"
+  },
+  "errors.deviceSync.gitNoRemote": {
+    "en": "The repository has no remote named \"{remote}\".",
+    "zh-CN": "仓库中没有名为“{remote}”的远程。"
+  },
+  "errors.deviceSync.gitNotOnBranch": {
+    "en": "The repository is not on a branch. Enter a branch name or check one out.",
+    "zh-CN": "仓库当前不在任何分支上。请填写分支名或先检出一个分支。"
+  },
+  "errors.deviceSync.gitInvalidBranch": {
+    "en": "Invalid Git branch name.",
+    "zh-CN": "Git 分支名无效。"
   },
   "nav.newWindow": {
     "en": "New Window",

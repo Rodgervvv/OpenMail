@@ -68,7 +68,7 @@ No OAuth app. No inbox hosted by this project. AI is optional.
 | **Mail** | IMAP + SMTP · 22 provider presets, plus a custom server |
 | **AI** | Optional · Anthropic, Google, OpenAI-compatible |
 | **Storage** | Local SQLite cache · system-encrypted credentials |
-| **Sync** | Optional · folder, WebDAV or libSQL · mail bodies and secrets stay local |
+| **Sync** | Optional · folder, Git, WebDAV or legacy libSQL · mail bodies and secrets stay local |
 | **Status** | Electron is the only released desktop client |
 | **License** | MIT |
 
@@ -121,8 +121,9 @@ the release you download.
    preview**. Previews use the local inbox cache. A rule takes effect only after
    you choose **Apply board**.
 5. **Sync decisions, not mail.** In **Settings → Sync → Cross-device sync**,
-   optionally configure a folder, WebDAV or libSQL. Folder and WebDAV sync use a
-   passphrase; categories, AI verdicts and preferences are the shared data.
+   optionally configure a folder, Git, WebDAV or legacy libSQL. Folder, WebDAV
+   and Git sync use a passphrase; categories, AI verdicts and preferences are
+   the shared data.
 
 ## Privacy and boundaries
 

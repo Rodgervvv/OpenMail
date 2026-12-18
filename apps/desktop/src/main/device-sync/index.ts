@@ -23,6 +23,7 @@ import {
 import { decryptSnapshot, encryptSnapshot } from './crypto'
 import { runSyncRound } from './engine'
 import { createFolderTransport } from './folder'
+import { createGitTransport } from './git'
 import { createLibsqlTransport } from './libsql'
 import type { DeviceSyncTransport } from './types'
 import { createWebDavTransport } from './webdav'
@@ -36,6 +37,10 @@ export function transportForSecrets(secrets: DeviceSyncSecrets): DeviceSyncTrans
   if (secrets.transport === 'folder') {
     if (!secrets.folderPath) throw new Error('Folder configuration is incomplete.')
     return createFolderTransport(secrets.folderPath)
+  }
+  if (secrets.transport === 'git') {
+    if (!secrets.git) throw new Error('Git configuration is incomplete.')
+    return createGitTransport(secrets.git)
   }
   if (!secrets.libsql) throw new Error('Turso configuration is incomplete.')
   return createLibsqlTransport(secrets.libsql, secrets.passphrase)
@@ -53,6 +58,13 @@ function withTransportAccess<T>(
   copy: 'deviceSyncTest' | 'deviceSyncSync'
 ): Promise<T> {
   if (secrets.transport === 'folder') {
+    return withPermission(
+      'folder',
+      copy === 'deviceSyncTest' ? 'deviceSyncFolderTest' : 'deviceSyncFolderSync',
+      task
+    )
+  }
+  if (secrets.transport === 'git') {
     return withPermission(
       'folder',
       copy === 'deviceSyncTest' ? 'deviceSyncFolderTest' : 'deviceSyncFolderSync',

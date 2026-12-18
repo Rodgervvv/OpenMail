@@ -7,19 +7,21 @@ import {
   type DeviceSyncSetup,
   type DeviceSyncTransport,
   type FolderSetup,
+  type GitSetup,
   type LibsqlSetup,
   POLL_DEFAULT_MINUTES,
   POLL_MAX_MINUTES,
   POLL_MIN_MINUTES,
   type UiSettings,
-  type WebDavPreset,
   type WebDavSetup
 } from '@shared/settings'
 import {
   CheckIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   CloudIcon,
   FolderIcon,
+  GitBranchIcon,
   GlobeIcon,
   Loader2Icon,
   LockIcon,
@@ -68,51 +70,60 @@ function todayMidnightMs(): number {
   return d.getTime()
 }
 
-type MethodCard = {
-  transport: DeviceSyncTransport
+type MethodKind = 'git' | 'webdav' | 'folder' | 'libsql'
+
+type MethodOption = {
+  kind: MethodKind
   titleKey: MessageKey
   hintKey: MessageKey
   icon: React.ComponentType<{ className?: string }>
-  recommended?: boolean
 }
 
-const METHODS: MethodCard[] = [
+const METHOD_GROUPS: { labelKey: MessageKey; methods: MethodOption[] }[] = [
   {
-    transport: 'webdav',
-    titleKey: 'deviceSync.methodJianguoyun',
-    hintKey: 'deviceSync.methodJianguoyunHint',
-    icon: CloudIcon,
-    recommended: true
+    labelKey: 'deviceSync.groupProtocols',
+    methods: [
+      {
+        kind: 'git',
+        titleKey: 'deviceSync.methodGit',
+        hintKey: 'deviceSync.methodGitHint',
+        icon: GitBranchIcon
+      },
+      {
+        kind: 'webdav',
+        titleKey: 'deviceSync.methodWebdav',
+        hintKey: 'deviceSync.methodWebdavHint',
+        icon: GlobeIcon
+      }
+    ]
   },
   {
-    transport: 'webdav',
-    titleKey: 'deviceSync.methodWebdav',
-    hintKey: 'deviceSync.methodWebdavHint',
-    icon: GlobeIcon
+    labelKey: 'deviceSync.groupFiles',
+    methods: [
+      {
+        kind: 'folder',
+        titleKey: 'deviceSync.methodFolder',
+        hintKey: 'deviceSync.methodFolderHint',
+        icon: FolderIcon
+      }
+    ]
   },
   {
-    transport: 'folder',
-    titleKey: 'deviceSync.methodFolder',
-    hintKey: 'deviceSync.methodFolderHint',
-    icon: FolderIcon
-  },
-  {
-    transport: 'libsql',
-    titleKey: 'deviceSync.methodLibsql',
-    hintKey: 'deviceSync.methodLibsqlHint',
-    icon: ShieldCheckIcon
+    labelKey: 'deviceSync.groupLegacy',
+    methods: [
+      {
+        kind: 'libsql',
+        titleKey: 'deviceSync.methodLibsql',
+        hintKey: 'deviceSync.methodLibsqlHint',
+        icon: ShieldCheckIcon
+      }
+    ]
   }
 ]
 
-/** Which setup form a method card opens. */
-type MethodKind = 'jianguoyun' | 'webdav' | 'folder' | 'libsql'
-
-function methodKind(card: MethodCard, index: number): MethodKind {
-  if (card.transport === 'webdav') return index === 0 ? 'jianguoyun' : 'webdav'
-  return card.transport === 'folder' ? 'folder' : 'libsql'
-}
-
-const JIANGUOYUN_URL = 'https://dav.jianguoyun.com/dav/'
+const METHOD_BY_KIND = new Map(
+  METHOD_GROUPS.flatMap((group) => group.methods).map((method) => [method.kind, method])
+)
 
 // ---------------------------------------------------------------------------
 // Cross-device sync section
@@ -121,6 +132,7 @@ const JIANGUOYUN_URL = 'https://dav.jianguoyun.com/dav/'
 function transportLabel(t: DeviceSyncTransport | null): MessageKey {
   if (t === 'folder') return 'deviceSync.transportFolder'
   if (t === 'libsql') return 'deviceSync.transportLibsql'
+  if (t === 'git') return 'deviceSync.transportGit'
   return 'deviceSync.transportWebdav'
 }
 
@@ -134,22 +146,17 @@ function SetupWizard({
   onCancel: () => void
 }): React.JSX.Element {
   const { t, errorMessage } = useI18n()
-  const initialKind: MethodKind | null = existing?.transport
-    ? existing.transport === 'folder'
-      ? 'folder'
-      : existing.transport === 'libsql'
-        ? 'libsql'
-        : existing.webdav?.preset === 'jianguoyun'
-          ? 'jianguoyun'
-          : 'webdav'
-    : null
+  const initialKind: MethodKind | null = existing?.transport ?? null
   const [kind, setKind] = useState<MethodKind | null>(initialKind)
-  const [url, setUrl] = useState(existing?.webdav?.url ?? JIANGUOYUN_URL)
+  const [url, setUrl] = useState(existing?.webdav?.url ?? '')
   const [username, setUsername] = useState(existing?.webdav?.username ?? '')
   const [password, setPassword] = useState('')
   const [directory, setDirectory] = useState(existing?.webdav?.directory ?? DEVICE_SYNC_DIRECTORY)
   const [allowSelfSigned, setAllowSelfSigned] = useState(existing?.webdav?.allowSelfSigned ?? false)
   const [folderPath, setFolderPath] = useState(existing?.folder?.path ?? '')
+  const [gitRepoPath, setGitRepoPath] = useState(existing?.git?.repoPath ?? '')
+  const [gitRemote, setGitRemote] = useState(existing?.git?.remote ?? 'origin')
+  const [gitBranch, setGitBranch] = useState(existing?.git?.branch ?? '')
   const [databaseUrl, setDatabaseUrl] = useState(existing?.libsql?.databaseUrl ?? '')
   const [authToken, setAuthToken] = useState('')
   const [passphrase, setPassphrase] = useState('')
@@ -167,13 +174,21 @@ function SetupWizard({
       const setup: FolderSetup = { path: folderPath.trim() }
       return { transport: 'folder', folder: setup, passphrase: passphrase.trim() }
     }
+    if (kind === 'git') {
+      const setup: GitSetup = {
+        repoPath: gitRepoPath.trim(),
+        remote: gitRemote.trim() || 'origin',
+        branch: gitBranch.trim()
+      }
+      return { transport: 'git', git: setup, passphrase: passphrase.trim() }
+    }
     if (kind === 'libsql') {
       const setup: LibsqlSetup = { databaseUrl: databaseUrl.trim() }
       if (authToken.trim()) setup.authToken = authToken.trim()
       return { transport: 'libsql', libsql: setup, passphrase: passphrase.trim() }
     }
     const setup: WebDavSetup = {
-      preset: (kind === 'jianguoyun' ? 'jianguoyun' : 'custom') as WebDavPreset,
+      preset: 'custom',
       url: url.trim(),
       username: username.trim(),
       directory: directory.trim() || DEVICE_SYNC_DIRECTORY,
@@ -186,6 +201,9 @@ function SetupWizard({
   const canSubmit = (() => {
     if (!kind) return false
     if (kind === 'folder') return folderPath.trim().length > 0 && hasPassphrase
+    if (kind === 'git') {
+      return gitRepoPath.trim().length > 0 && gitRemote.trim().length > 0 && hasPassphrase
+    }
     if (kind === 'libsql') {
       return databaseUrl.trim().length > 0 && (authToken.trim().length > 0 || keepsStoredToken)
     }
@@ -232,61 +250,145 @@ function SetupWizard({
     if (picked) setFolderPath(picked)
   }
 
+  async function handlePickGitRepo(): Promise<void> {
+    const picked = await window.api.deviceSync.pickFolder()
+    if (picked) setGitRepoPath(picked)
+  }
+
+  function chooseMethod(next: MethodKind): void {
+    setKind(next)
+    setTestState('idle')
+    setTestMessage(null)
+    setConnectState('idle')
+    setConnectError(null)
+  }
+
+  const selected = kind ? METHOD_BY_KIND.get(kind) : undefined
+
   return (
-    <div className="space-y-6 rounded-lg border border-border p-4">
-      <div>
-        <h3 className="text-sm font-semibold">{t('deviceSync.setupTitle')}</h3>
-        <p className="mt-1 text-xs text-muted-foreground">{t('deviceSync.setupDescription')}</p>
-      </div>
-
-      <div className="grid gap-2 sm:grid-cols-2">
-        {METHODS.map((card, index) => {
-          const cardKind = methodKind(card, index)
-          const active = kind === cardKind
-          return (
-            <button
-              key={`${card.transport}-${card.titleKey}`}
-              type="button"
-              onClick={() => {
-                setKind(cardKind)
-                setTestState('idle')
-                setConnectState('idle')
-                if (cardKind === 'jianguoyun') setUrl(JIANGUOYUN_URL)
-                if (cardKind === 'webdav' && url === JIANGUOYUN_URL) setUrl('')
-              }}
-              className={cn(
-                'flex items-start gap-3 rounded-md border p-3 text-left transition-colors',
-                active
-                  ? 'border-primary bg-primary/5'
-                  : 'border-border hover:border-primary/50 hover:bg-muted/40'
-              )}
-            >
-              <card.icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-              <span className="min-w-0">
-                <span className="flex items-center gap-1.5 text-sm font-medium">
-                  {t(card.titleKey)}
-                  {card.recommended && (
-                    <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
-                      {t('deviceSync.recommended')}
+    <div className="space-y-6 rounded-xl border border-border p-4">
+      {!kind && (
+        <div className="space-y-5">
+          <div>
+            <h3 className="text-sm font-semibold">{t('deviceSync.chooseMethodTitle')}</h3>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              {t('deviceSync.chooseMethodDescription')}
+            </p>
+          </div>
+          {METHOD_GROUPS.map((group) => (
+            <div key={group.labelKey}>
+              <p className="mb-1.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+                {t(group.labelKey)}
+              </p>
+              <div className="overflow-hidden rounded-lg border">
+                {group.methods.map((method, index) => (
+                  <button
+                    key={method.kind}
+                    type="button"
+                    onClick={() => chooseMethod(method.kind)}
+                    className={cn(
+                      'flex w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none',
+                      index > 0 && 'border-t'
+                    )}
+                  >
+                    <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
+                      <method.icon className="size-4" />
                     </span>
-                  )}
-                </span>
-                <span className="mt-0.5 block text-xs text-muted-foreground">
-                  {t(card.hintKey)}
-                </span>
-              </span>
-            </button>
-          )
-        })}
-      </div>
-
-      {kind === 'jianguoyun' && (
-        <p className="rounded-md bg-muted/50 p-2.5 text-xs leading-relaxed text-muted-foreground">
-          {t('deviceSync.jianguoyunGuide')}
-        </p>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium">{t(method.titleKey)}</span>
+                      <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
+                        {t(method.hintKey)}
+                      </span>
+                    </span>
+                    <ChevronRightIcon className="mt-1 size-4 shrink-0 text-muted-foreground" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
       )}
 
-      {(kind === 'jianguoyun' || kind === 'webdav') && (
+      {selected && (
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
+              <selected.icon className="size-4" />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold">{t(selected.titleKey)}</h3>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                {t(selected.hintKey)}
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="shrink-0"
+            onClick={() => {
+              setKind(null)
+              setTestState('idle')
+              setTestMessage(null)
+              setConnectState('idle')
+              setConnectError(null)
+            }}
+          >
+            {t('deviceSync.changeMethod')}
+          </Button>
+        </div>
+      )}
+
+      {kind === 'git' && (
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="gitRepoPath">{t('deviceSync.gitRepoPath')}</Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="gitRepoPath"
+                value={gitRepoPath}
+                onChange={(e) => setGitRepoPath(e.target.value)}
+                placeholder="/Users/you/code/openmail-sync"
+              />
+              <Button type="button" variant="outline" onClick={handlePickGitRepo}>
+                {t('deviceSync.chooseFolder')}
+              </Button>
+            </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {t('deviceSync.gitRepoHint')}
+            </p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="gitRemote">{t('deviceSync.gitRemote')}</Label>
+              <Input
+                id="gitRemote"
+                value={gitRemote}
+                onChange={(e) => setGitRemote(e.target.value)}
+                placeholder="origin"
+              />
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {t('deviceSync.gitRemoteHint')}
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="gitBranch">{t('deviceSync.gitBranch')}</Label>
+              <Input
+                id="gitBranch"
+                value={gitBranch}
+                onChange={(e) => setGitBranch(e.target.value)}
+                placeholder="main"
+              />
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {t('deviceSync.gitBranchHint')}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {kind === 'webdav' && (
         <div className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="webdavUrl">{t('deviceSync.serverUrl')}</Label>
@@ -294,8 +396,7 @@ function SetupWizard({
               id="webdavUrl"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
-              placeholder={JIANGUOYUN_URL}
-              disabled={kind === 'jianguoyun'}
+              placeholder="https://dav.example.com/dav/"
             />
           </div>
           <div className="space-y-2">
@@ -327,18 +428,16 @@ function SetupWizard({
             />
             <p className="text-xs text-muted-foreground">{t('deviceSync.directoryHint')}</p>
           </div>
-          {kind === 'webdav' && (
-            <Label htmlFor="selfSigned" className="flex cursor-pointer items-start gap-2">
-              <input
-                id="selfSigned"
-                type="checkbox"
-                checked={allowSelfSigned}
-                onChange={(e) => setAllowSelfSigned(e.target.checked)}
-                className="mt-0.5 size-4 rounded border-input"
-              />
-              <span className="text-sm">{t('deviceSync.allowSelfSigned')}</span>
-            </Label>
-          )}
+          <Label htmlFor="selfSigned" className="flex cursor-pointer items-start gap-2">
+            <input
+              id="selfSigned"
+              type="checkbox"
+              checked={allowSelfSigned}
+              onChange={(e) => setAllowSelfSigned(e.target.checked)}
+              className="mt-0.5 size-4 rounded border-input"
+            />
+            <span className="text-sm">{t('deviceSync.allowSelfSigned')}</span>
+          </Label>
         </div>
       )}
 
@@ -399,35 +498,37 @@ function SetupWizard({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-3 border-t pt-4">
-        <Button
-          variant="outline"
-          onClick={handleTest}
-          disabled={!canSubmit || testState === 'loading'}
-        >
-          {testState === 'loading' && <Loader2Icon className="animate-spin" />}
-          {t('deviceSync.testConnection')}
-        </Button>
-        <Button onClick={handleConnect} disabled={!canSubmit || connectState === 'loading'}>
-          {connectState === 'loading' && <Loader2Icon className="animate-spin" />}
-          {t('deviceSync.connect')}
-        </Button>
-        <Button variant="ghost" onClick={onCancel}>
-          {t('common.cancel')}
-        </Button>
-        {testState === 'success' && testMessage && (
-          <span className="flex items-center gap-1 text-xs text-emerald-600">
-            <CheckIcon className="size-3.5" />
-            {testMessage}
-          </span>
-        )}
-        {testState === 'error' && testMessage && (
-          <span className="max-w-full text-xs text-destructive">{testMessage}</span>
-        )}
-        {connectState === 'error' && connectError && (
-          <span className="max-w-full text-xs text-destructive">{connectError}</span>
-        )}
-      </div>
+      {kind && (
+        <div className="flex flex-wrap items-center gap-3 border-t pt-4">
+          <Button
+            variant="outline"
+            onClick={handleTest}
+            disabled={!canSubmit || testState === 'loading'}
+          >
+            {testState === 'loading' && <Loader2Icon className="animate-spin" />}
+            {t('deviceSync.testConnection')}
+          </Button>
+          <Button onClick={handleConnect} disabled={!canSubmit || connectState === 'loading'}>
+            {connectState === 'loading' && <Loader2Icon className="animate-spin" />}
+            {t('deviceSync.connect')}
+          </Button>
+          <Button variant="ghost" onClick={onCancel}>
+            {t('common.cancel')}
+          </Button>
+          {testState === 'success' && testMessage && (
+            <span className="flex items-center gap-1 text-xs text-emerald-600">
+              <CheckIcon className="size-3.5" />
+              {testMessage}
+            </span>
+          )}
+          {testState === 'error' && testMessage && (
+            <span className="max-w-full text-xs text-destructive">{testMessage}</span>
+          )}
+          {connectState === 'error' && connectError && (
+            <span className="max-w-full text-xs text-destructive">{connectError}</span>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -719,6 +820,8 @@ export function SettingsSyncPage(): React.JSX.Element {
                   <FolderIcon className="size-4" />
                 ) : deviceSync.transport === 'libsql' ? (
                   <ShieldCheckIcon className="size-4" />
+                ) : deviceSync.transport === 'git' ? (
+                  <GitBranchIcon className="size-4" />
                 ) : (
                   <CloudIcon className="size-4" />
                 )}
@@ -737,6 +840,13 @@ export function SettingsSyncPage(): React.JSX.Element {
               {deviceSync.folder && (
                 <div className="break-all text-xs text-muted-foreground">
                   <code className="font-mono">{deviceSync.folder.path}</code>
+                </div>
+              )}
+              {deviceSync.git && (
+                <div className="break-all text-xs text-muted-foreground">
+                  <code className="font-mono">{deviceSync.git.repoPath}</code> ·{' '}
+                  {deviceSync.git.remote}/
+                  {deviceSync.git.branch || t('deviceSync.gitBranchCurrent')}
                 </div>
               )}
               {deviceSync.libsql && (

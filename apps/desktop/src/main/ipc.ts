@@ -14,40 +14,41 @@ import {
 import type { UiLanguage } from '../shared/i18n'
 import { effectiveLanguage, i18nError, translate } from '../shared/i18n'
 import type { PermissionPromptDecision, PermissionSettingsTarget } from '../shared/permissions'
-import type {
-  AccountDraft,
-  AccountSetupPhase,
-  AiApiConfig,
-  AiApiCredentials,
-  AiApiTestResult,
-  AiDigestRequest,
-  AiDigestResult,
-  AiDraftReplyRequest,
-  AiFeatureToggles,
-  AiPriority,
-  AiReanalyzeRequest,
-  AiReanalyzeResult,
-  AiReplyPreferences,
-  AiRewriteRequest,
-  AiRewriteResult,
-  AiThreadSummary,
-  AppIconStyle,
-  AppInfo,
-  Category,
-  CategoryAction,
-  CategoryCountMode,
-  ContactsQuery,
-  DeviceSyncSetup,
-  EmailDraft,
-  ExportLogsResult,
-  MailFetchRequest,
-  MenuBarSettings,
-  MessageFolder,
-  MessagesQuery,
-  SenderGroupingConfig,
-  SummaryLanguage,
-  ThemePreference,
-  WindowStyle
+import {
+  type AccountDraft,
+  type AccountSetupPhase,
+  type AiApiConfig,
+  type AiApiCredentials,
+  type AiApiTestResult,
+  type AiDigestRequest,
+  type AiDigestResult,
+  type AiDraftReplyRequest,
+  type AiFeatureToggles,
+  type AiPriority,
+  type AiReanalyzeRequest,
+  type AiReanalyzeResult,
+  type AiReplyPreferences,
+  type AiRewriteRequest,
+  type AiRewriteResult,
+  type AiThreadSummary,
+  type AppIconStyle,
+  type AppInfo,
+  accountSyncFloorMs,
+  type Category,
+  type CategoryAction,
+  type CategoryCountMode,
+  type ContactsQuery,
+  type DeviceSyncSetup,
+  type EmailDraft,
+  type ExportLogsResult,
+  type MailFetchRequest,
+  type MenuBarSettings,
+  type MessageFolder,
+  type MessagesQuery,
+  type SenderGroupingConfig,
+  type SummaryLanguage,
+  type ThemePreference,
+  type WindowStyle
 } from '../shared/settings'
 import { validateAndAddAccount } from './account-add'
 import * as accounts from './accounts-store'
@@ -72,7 +73,7 @@ import {
   syncDeviceNow,
   testDeviceSyncSetup
 } from './device-sync'
-import { setMessageFlagged, setMessageSeen } from './imap-sync'
+import { setMessageFlagged, setMessageSeen, syncNativeMailbox } from './imap-sync'
 import { testImapAuth } from './imap-test'
 import { getLogFilePath, readLogFiles } from './logger'
 import * as macContacts from './mac-contacts'
@@ -85,6 +86,7 @@ import {
   refreshMenuBarLanguage
 } from './menu-bar'
 import * as messages from './messages-store'
+import * as mailboxes from './native-mailbox-store'
 import * as pendingArchive from './pending-archive'
 import {
   getPermissionSnapshot,
@@ -593,6 +595,16 @@ export function registerIpcHandlers(): void {
   })
 
   ipcMain.handle('accounts:reorder', (_event, orderedIds: string[]) => accounts.reorder(orderedIds))
+
+  ipcMain.handle('mailboxes:list', () => mailboxes.listMailboxes())
+
+  ipcMain.handle('mailboxes:sync', async (_event, accountId: string, path: string) => {
+    const account = (await accounts.list()).find((item) => item.id === accountId)
+    if (!account) throw i18nError('errors.account.notFound')
+    const floor = accountSyncFloorMs(account, await store.getSyncFromMs())
+    await syncNativeMailbox(account, path, floor)
+    notifyChanged(accountId)
+  })
 
   // Messages
   ipcMain.handle('messages:list', (_event, query: MessagesQuery) => messages.listMessages(query))

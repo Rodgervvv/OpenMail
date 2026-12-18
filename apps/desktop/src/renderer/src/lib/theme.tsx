@@ -4,6 +4,7 @@ import {
   type AppIconStyle,
   THEME_DEFAULT,
   type ThemePreference,
+  USE_SYSTEM_ACCENT_DEFAULT,
   WINDOW_STYLE_DEFAULT,
   type WindowStyle
 } from '@shared/settings'
@@ -95,10 +96,13 @@ function initialIconStyle(): AppIconStyle {
 
 function initialAccent(): boolean {
   try {
-    return localStorage.getItem(ACCENT_STORAGE_KEY) !== 'false'
+    const stored = localStorage.getItem(ACCENT_STORAGE_KEY)
+    if (stored === 'true') return true
+    if (stored === 'false') return false
   } catch {
-    return true
+    /* ignore — storage blocked */
   }
+  return USE_SYSTEM_ACCENT_DEFAULT
 }
 
 // Apply the last-known chrome before React paints so the first frame isn't a

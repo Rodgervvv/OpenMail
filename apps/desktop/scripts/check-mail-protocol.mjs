@@ -82,6 +82,7 @@ const {
   classifyMailSyncFailure,
   computeReconnectDelay,
   imapTransport,
+  isNewMailUid,
   normalizeImapError,
   normalizeServer,
   normalizeSmtpError,
@@ -166,6 +167,15 @@ assertEqual(
   'errors.smtp.unreachable'
 )
 assertEqual('reconnect delay grows exponentially', computeReconnectDelay(3), 20000)
+assertEqual('first sync has no new-mail baseline', isNewMailUid(500, null), false)
+assertEqual(
+  'history imported below the UID high-water mark is not new mail',
+  isNewMailUid(99, 100),
+  false
+)
+assertEqual('a known UID is not re-announced', isNewMailUid(100, 100), false)
+assertEqual('a UID above the high-water mark is new mail', isNewMailUid(101, 100), true)
+assertEqual('first arrival into an empty synced inbox is new mail', isNewMailUid(1, 0), true)
 for (const [error, online, expected] of [
   [{ authenticationFailed: true }, false, 'credentials'],
   [{ code: 'MISSING_CREDENTIALS' }, true, 'credentials'],
