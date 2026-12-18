@@ -96,7 +96,7 @@ async function checkRulePrimitives() {
   assert.equal(verificationDetails(message, '请使用 382619 验证你的账号。').expiresAt, null)
   assert.equal(pendingGroup(message, '工作', '工作邮箱'), 'work')
   noteBoardArrivals('work', [{ uid: 1, uidValidity: 1 }])
-  for (const board of ['important', 'pending', 'verification']) {
+  for (const board of ['award', 'pending', 'verification', 'custom-board']) {
     assert.equal(isNewForBoard(board, { accountId: 'work', uid: 1, uidValidity: 1 }), true)
   }
   assert.equal(
@@ -104,8 +104,8 @@ async function checkRulePrimitives() {
     true
   )
   assert.equal(isNewForBoard('pending', { accountId: 'work', uid: 1, uidValidity: 1 }), false)
-  assert.equal(isNewForBoard('important', { accountId: 'work', uid: 1, uidValidity: 1 }), true)
-  await acknowledgeBoardArrivals('important', [{ accountId: 'work', uid: 1, uidValidity: 1 }])
+  assert.equal(isNewForBoard('award', { accountId: 'work', uid: 1, uidValidity: 1 }), true)
+  await acknowledgeBoardArrivals('award', [{ accountId: 'work', uid: 1, uidValidity: 1 }])
   await acknowledgeBoardArrivals('verification', [{ accountId: 'work', uid: 1, uidValidity: 1 }])
   assert.equal(
     acknowledgeBoardArrivals('verification', [{ accountId: 'work', uid: 1, uidValidity: 1 }]),
@@ -159,29 +159,41 @@ const server = createServer(async (request, response) => {
   const content =
     aiMode === 'category'
       ? JSON.stringify({
-          scope: 'matching',
-          include: [{ field: 'category', terms: ['工作'] }],
-          exclude: [],
-          groups: [],
-          grouping: 'none',
-          sort: 'newest'
+          title: '工作来信',
+          icon: 'Briefcase',
+          rule: {
+            scope: 'matching',
+            include: [{ field: 'category', terms: ['工作'] }],
+            exclude: [],
+            groups: [],
+            grouping: 'none',
+            sort: 'newest'
+          }
         })
       : aiMode === 'stale'
         ? JSON.stringify({
-            scope: 'matching',
-            include: [{ field: 'subject', terms: ['不会存在的主题'] }],
-            exclude: [],
-            groups: [],
-            grouping: 'built-in',
-            sort: 'newest'
+            title: '不会存在',
+            icon: 'Tag',
+            rule: {
+              scope: 'matching',
+              include: [{ field: 'subject', terms: ['不会存在的主题'] }],
+              exclude: [],
+              groups: [],
+              grouping: 'none',
+              sort: 'newest'
+            }
           })
         : JSON.stringify({
-            scope: 'matching',
-            include: [{ field: 'text', terms: ['报价', '交期'] }],
-            exclude: [{ field: 'text', terms: ['订阅收据'] }],
-            groups: [{ label: '客户确认', when: [{ field: 'text', terms: ['报价'] }] }],
-            grouping: 'built-in',
-            sort: 'deadline'
+            title: '客户确认',
+            icon: 'ReceiptText',
+            rule: {
+              scope: 'matching',
+              include: [{ field: 'text', terms: ['报价', '交期'] }],
+              exclude: [{ field: 'text', terms: ['订阅收据'] }],
+              groups: [{ label: '客户确认', when: [{ field: 'text', terms: ['报价'] }] }],
+              grouping: 'built-in',
+              sort: 'deadline'
+            }
           })
   response.writeHead(200, { 'content-type': 'application/json' })
   response.end(
@@ -368,6 +380,24 @@ try {
         'ticket@example.test',
         1,
         '195044'
+      ],
+      [
+        'work',
+        7,
+        'award@example.test',
+        '华东项目中标结果通知',
+        '采购中心',
+        'award@example.test',
+        now - 4000,
+        0,
+        '经评审确定你单位为中标候选人，请于2个工作日内确认合同材料。',
+        'work',
+        '中标候选人通知',
+        'normal',
+        0,
+        'award@example.test',
+        0,
+        null
       ]
     ]
     for (const [
@@ -417,13 +447,21 @@ try {
     page.evaluate(([method, values]) => window.api.smartBoards[method](...values), [fn, args])
   const initial = await api('settings')
   assert.deepEqual(
-    Object.values(initial).map((entry) => entry.enabled),
+    initial.slice(0, 3).map((entry) => entry.id),
+    ['award', 'pending', 'verification']
+  )
+  assert.deepEqual(
+    initial.slice(0, 3).map((entry) => entry.enabled),
     [true, true, true]
   )
   assert.deepEqual(
-    Object.values(initial).map((entry) => entry.description),
-    [null, null, null]
+    initial.slice(0, 3).map((entry) => entry.description),
+    ['', '', '']
   )
+  const migratedWork = initial.find((entry) => entry.id === 'category-work')
+  assert.ok(migratedWork, 'legacy categories are migrated into custom boards')
+  assert.equal(migratedWork.title, '工作')
+  assert.equal((await api('view', migratedWork.id, false)).counts.total, 4)
   const pending = await api('view', 'pending', false)
   assert.equal(pending.counts.total, 2)
   assert.ok(pending.groups.some((group) => group.labelKey === 'boards.work'))
@@ -435,9 +473,21 @@ try {
   assert.equal(grouped.deadline.dateOnly, false)
   assert.equal(grouped.evidence, '请在今天下午5点前确认第二版报价和交期。')
 
-  const important = await api('view', 'important', false)
-  assert.equal(important.counts.total, 2)
-  assert.equal(important.groups[0].labelKey, 'boards.priority')
+  const award = await api('view', 'award', false)
+  assert.equal(award.counts.total, 1)
+  assert.equal(award.groups[0].labelKey, 'boards.awardPending')
+  const suppressToken = await api('suppress', 'award', [
+    { accountId: 'work', uid: 7, uidValidity: 1 }
+  ])
+  assert.equal(typeof suppressToken, 'string')
+  assert.equal((await api('view', 'award', false)).counts.total, 0)
+  assert.equal(
+    (await api('view', 'pending', false)).counts.total,
+    2,
+    'removing from one board leaves other boards unchanged'
+  )
+  await api('unsuppress', 'award', suppressToken)
+  assert.equal((await api('view', 'award', false)).counts.total, 1)
   const verification = await api('view', 'verification', false)
   assert.equal(verification.counts.total, 2)
   assert.equal(verification.groups[0].items[0].verification.platform, 'GitHub')
@@ -451,27 +501,27 @@ try {
   assert.equal(corrected.aiNeedsReply, true)
   console.log('Manual classification preserves importance, pending state and summary.')
 
-  const token = await api('complete', 'important', [{ accountId: 'work', uid: 1, uidValidity: 1 }])
+  const token = await api('complete', 'award', [{ accountId: 'work', uid: 7, uidValidity: 1 }])
   assert.equal(typeof token, 'string')
-  const afterComplete = await api('view', 'important', false)
-  assert.equal(afterComplete.counts.total, 1)
+  const afterComplete = await api('view', 'award', false)
+  assert.equal(afterComplete.counts.total, 0)
   const pendingStill = await api('view', 'pending', false)
   assert.equal(pendingStill.counts.total, 2, 'completing one board leaves other boards intact')
-  await api('undo', 'important', token)
-  assert.equal((await api('view', 'important', false)).counts.total, 2)
+  await api('undo', 'award', token)
+  assert.equal((await api('view', 'award', false)).counts.total, 1)
   console.log('Independent completion and undo preserve the other board.')
 
-  await api('setEnabled', 'important', false)
+  await api('setEnabled', 'award', false)
   const disabled = await api('overview')
-  assert.equal(disabled.important.enabled, false)
-  assert.equal(disabled.important.total, 0)
-  assert.equal(disabled.pending.enabled, true)
-  await api('setEnabled', 'important', true)
-  assert.equal((await api('overview')).important.total, 2)
+  assert.equal(disabled.find((board) => board.id === 'award').enabled, false)
+  assert.equal(disabled.find((board) => board.id === 'award').total, 0)
+  assert.equal(disabled.find((board) => board.id === 'pending').enabled, true)
+  await api('setEnabled', 'award', true)
+  assert.equal((await api('overview')).find((board) => board.id === 'award').total, 1)
   console.log('Board switches persist and restore counts.')
 
   const description = '只看需要我确认报价或交期的邮件，归到「客户确认」，按截止时间排序。'
-  const proposal = await api('generate', 'pending', description)
+  const proposal = await api('generate', { boardId: 'pending', description })
   assert.equal(proposal.view.counts.total, 1)
   assert.deepEqual(
     proposal.view.groups.map((group) => group.label),
@@ -479,44 +529,54 @@ try {
   )
   assert.equal(proposal.view.groups[0].items[0].members.length, 2)
   assert.equal(requests.length, 2, 'one probe, one rule generation')
-  assert.match(JSON.stringify(requests[1]), /read-only filter/)
+  assert.match(JSON.stringify(requests[1]), /read-only board definition/)
   assert.match(JSON.stringify(requests[1]), /工作邮箱/)
   assert.match(JSON.stringify(requests[1]), /工作/)
   const beforeApply = await api('settings')
-  assert.equal(beforeApply.pending.description, null, 'generation does not commit the board')
+  assert.equal(
+    beforeApply.find((board) => board.id === 'pending').description,
+    '',
+    'generation does not commit the board'
+  )
   assert.equal((await api('view', 'pending', false)).counts.total, 2)
-  await api('apply', 'pending', proposal.token)
-  assert.equal((await api('settings')).pending.description, description)
+  await api('apply', proposal.token)
+  assert.equal(
+    (await api('settings')).find((board) => board.id === 'pending').description,
+    description
+  )
   assert.equal((await api('view', 'pending', false)).counts.total, 1)
   await assert.rejects(
-    () => api('apply', 'pending', proposal.token),
+    () => api('apply', proposal.token),
     /previewStale|preview has expired|预览已失效/i
   )
 
   aiMode = 'category'
-  const categoryPreview = await api('generate', 'important', '只看工作分类中的来信')
+  const categoryPreview = await api('generate', {
+    boardId: 'award',
+    description: '只看工作分类中的来信'
+  })
   assert.equal(
     categoryPreview.view.counts.total,
-    2,
+    3,
     'category clauses match stored classifications'
   )
   aiMode = 'ok'
   aiMode = 'stale'
-  const second = await api('generate', 'pending', '只看另一个范围')
+  const second = await api('generate', { boardId: 'pending', description: '只看另一个范围' })
   aiMode = 'ok'
-  const third = await api('generate', 'pending', description)
+  const third = await api('generate', { boardId: 'pending', description })
   await assert.rejects(
-    () => api('apply', 'pending', second.token),
+    () => api('apply', second.token),
     /previewStale|preview has expired|预览已失效/i
   )
   await api('setEnabled', 'pending', false)
-  await api('apply', 'pending', third.token)
-  assert.equal((await api('settings')).pending.enabled, false)
+  await api('apply', third.token)
+  assert.equal((await api('settings')).find((board) => board.id === 'pending').enabled, false)
   await api('setEnabled', 'pending', true)
   assert.equal((await api('view', 'pending', false)).counts.total, 1)
   aiMode = 'bad'
   await assert.rejects(
-    () => api('generate', 'pending', '无法生成'),
+    () => api('generate', { boardId: 'pending', description: '无法生成' }),
     /generateFailed|model could not generate|模型未能生成/
   )
   aiMode = 'ok'
@@ -524,11 +584,47 @@ try {
     'AI preview is separate from applied configuration; stale and failed previews cannot apply.'
   )
 
+  const customPreview = await api('generate', {
+    description: '收集客户确认报价和交期的邮件，按截止时间排序。'
+  })
+  assert.equal(customPreview.newBoard, true)
+  assert.equal(customPreview.definition.title, '客户确认')
+  assert.equal(customPreview.definition.builtIn, false)
+  assert.equal(customPreview.view.counts.total, 2)
+  assert.equal(
+    (await api('settings')).some((board) => board.id === customPreview.definition.id),
+    false,
+    'new board draft is not stored before apply'
+  )
+  const customSaved = await api('apply', customPreview.token)
+  assert.equal(customSaved.builtIn, false)
+  assert.equal(customSaved.enabled, true)
+  assert.equal((await api('overview')).find((board) => board.id === customSaved.id).total, 2)
+  const copied = await api('duplicate', customSaved.id)
+  assert.equal(copied.enabled, false)
+  assert.equal(copied.builtIn, false)
+  assert.match(copied.title, /2$/)
+  const orderBefore = (await api('settings')).map((board) => board.id)
+  const reversed = orderBefore.slice().reverse()
+  assert.deepEqual(
+    (await api('reorder', reversed)).map((board) => board.id),
+    reversed
+  )
+  await api('reorder', orderBefore)
+  assert.equal(
+    (await api('remove', copied.id)).some((board) => board.id === copied.id),
+    false
+  )
+  const resetAward = await api('resetDefault', 'award')
+  assert.equal(resetAward.description, '')
+  assert.equal((await api('view', 'award', false)).counts.total, 1)
+  console.log('A new custom board can be generated, previewed, saved and counted.')
+
   await page.evaluate(() => {
     location.hash = '#/settings/smart-boards'
   })
   await page.getByRole('heading', { name: '智能板块', exact: true }).waitFor()
-  assert.equal(await page.getByRole('switch').count(), 3)
+  assert.equal(await page.getByRole('switch').count(), 5)
   if (shots) {
     await page.waitForTimeout(250)
     await page.screenshot({ path: join(shots, 'settings.png') })
@@ -544,8 +640,11 @@ try {
     location.hash = '#/mail/inbox'
   })
   await page.locator('a[href="#/mail/inbox"]').waitFor()
-  assert.equal(await page.locator('a[href="#/verification"]').count(), 0)
-  assert.equal(await page.locator('a[href="#/pending"]').count(), 1)
+  assert.equal(await page.locator('a[href="#/boards/verification"]').count(), 0)
+  assert.equal(await page.locator('a[href="#/boards/pending"]').count(), 1)
+  assert.equal(await page.getByText('新建板块', { exact: true }).count(), 0)
+  assert.equal(await page.locator('a[href="#/category/work"]').count(), 0)
+  assert.equal(await page.locator('[data-slot="sidebar"]').getByRole('switch').count(), 0)
   await page.evaluate(() => {
     location.hash = '#/settings/smart-boards'
   })
@@ -557,11 +656,32 @@ try {
   )
   console.log('Settings exposes three independent switches and updates mailbox navigation.')
 
+  const customBoardsBefore = await page
+    .getByRole('button', { name: /客户确认.*自定义板块/ })
+    .count()
+  await page.getByRole('button', { name: '新建板块', exact: true }).click()
+  await page
+    .getByRole('textbox', { name: '板块描述', exact: true })
+    .fill('收集客户确认报价的邮件，按截止时间排序。')
+  await page.getByRole('button', { name: '生成并预览', exact: true }).click()
+  const newBoardDialog = page.getByRole('dialog')
+  await newBoardDialog.getByText('预览 · 客户确认', { exact: true }).waitFor()
+  await newBoardDialog.getByRole('button', { name: '保存并启用', exact: true }).click()
+  await newBoardDialog.waitFor({ state: 'detached' })
+  await page.waitForFunction(() => location.hash === '#/settings/smart-boards')
+  assert.equal(
+    await page.getByRole('button', { name: /客户确认.*自定义板块/ }).count(),
+    customBoardsBefore + 1,
+    'new custom board appears in settings after apply'
+  )
+  console.log('UI creates a custom board through settings, preview and save-and-enable.')
+
+  await page.getByRole('button', { name: /待处理.*内置板块/ }).click()
   await page.getByRole('textbox', { name: '板块描述', exact: true }).fill(description)
   await page.getByRole('button', { name: '生成并预览', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByText('预览 · 待处理', { exact: true }).waitFor()
-  await dialog.getByText(/覆盖 6 封收件 · 1 项符合 · 1 个分组/).waitFor()
+  await dialog.getByText(/覆盖 7 封收件 · 1 项符合 · 1 个分组/).waitFor()
   if (shots) {
     await page.waitForTimeout(350)
     await page.screenshot({ path: join(shots, 'preview.png') })
@@ -569,7 +689,11 @@ try {
   assert.equal(await dialog.getByRole('button', { name: '完成', exact: true }).count(), 0)
   assert.equal(await dialog.getByTitle('在此板块完成').isDisabled(), true)
   assert.equal(
-    await page.evaluate(() => window.api.smartBoards.settings().then((s) => s.pending.description)),
+    await page.evaluate(() =>
+      window.api.smartBoards
+        .settings()
+        .then((boards) => boards.find((board) => board.id === 'pending').description)
+    ),
     description
   )
   await dialog.getByRole('button', { name: '返回编辑', exact: true }).click()
@@ -577,17 +701,24 @@ try {
   await page.getByRole('button', { name: '生成并预览', exact: true }).click()
   await dialog.getByText('预览 · 待处理', { exact: true }).waitFor()
   await dialog.getByRole('button', { name: '应用板块', exact: true }).click()
-  await page.waitForFunction(() => location.hash === '#/pending')
+  await page.waitForFunction(() => location.hash === '#/settings/smart-boards')
+  await dialog.waitFor({ state: 'detached' })
+  await page.evaluate(() => {
+    location.hash = '#/boards/pending'
+  })
   await page.getByRole('heading', { name: '客户确认', exact: true }).waitFor()
+  await page.getByRole('heading', { name: '待处理（1）', exact: true }).waitFor()
+  await page.getByRole('button', { name: '一键完成', exact: true }).waitFor()
   await page
     .getByText(/会话中 2 封邮件/)
     .first()
     .waitFor()
+  assert.equal(await page.locator('label.drag select.no-drag').count(), 1)
   if (shots) {
     await page.waitForTimeout(250)
     await page.screenshot({ path: join(shots, 'board.png') })
   }
-  assert.equal(await page.locator('a[href="#/pending"]').getAttribute('data-active'), 'true')
+  assert.equal(await page.locator('a[href="#/boards/pending"]').getAttribute('data-active'), 'true')
   await page.getByTitle('在此板块完成').click()
   await page.getByText(/这个板块暂无待处理邮件|当前描述在本机收件箱中没有匹配邮件/).waitFor()
   await page.getByRole('button', { name: '撤销', exact: true }).click()
@@ -599,6 +730,70 @@ try {
     'Full-board preview is read-only; apply opens the saved board; completion can be undone.'
   )
 
+  await page.evaluate(() => {
+    location.hash = '#/boards/verification'
+  })
+  await page.getByRole('heading', { name: '验证码（2）', exact: true }).waitFor()
+  await page.locator('.verification-code-box').first().waitFor()
+  const verificationUi = await page.evaluate(() => {
+    const section = document.querySelector('section[aria-label="验证码"]')
+    const header = section?.querySelector('header')
+    const title = header?.querySelector('h1')
+    const box = section?.querySelector('.verification-code-box')
+    const value = box?.querySelector('.verification-code-value')
+    const copy = box?.querySelector('.verification-code-copy')
+    return {
+      headerDrag: header?.classList.contains('drag') ?? false,
+      headerSelect: header ? getComputedStyle(header).userSelect : '',
+      titleSelect: title ? getComputedStyle(title).userSelect : '',
+      background: box ? getComputedStyle(box).backgroundColor : '',
+      value: value?.textContent ?? '',
+      copyLabel: copy?.getAttribute('aria-label') ?? '',
+      childCount: box?.children.length ?? 0,
+      codeRight: value?.getBoundingClientRect().right ?? 0,
+      copyLeft: copy?.getBoundingClientRect().left ?? 0
+    }
+  })
+  assert.equal(verificationUi.headerDrag, true)
+  assert.equal(verificationUi.headerSelect, 'none')
+  assert.equal(verificationUi.titleSelect, 'none')
+  assert.match(verificationUi.value, /^\d{6}$/)
+  assert.equal(verificationUi.copyLabel, '复制验证码')
+  assert.equal(verificationUi.childCount, 2)
+  assert.ok(verificationUi.copyLeft >= verificationUi.codeRight - 1)
+  assert.notEqual(verificationUi.background, 'rgba(0, 0, 0, 0)')
+  if (shots) {
+    await page.waitForTimeout(250)
+    await page.screenshot({ path: join(shots, 'verification.png') })
+  }
+
+  await page.getByRole('button', { name: '一键完成', exact: true }).click()
+  await page.getByText('这个板块暂无待处理邮件。', { exact: true }).waitFor()
+  await page.getByRole('heading', { name: '验证码（0）', exact: true }).waitFor()
+  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await page.getByRole('heading', { name: '验证码（2）', exact: true }).waitFor()
+  await page.locator('.verification-code-box').first().waitFor()
+  console.log(
+    'Verification board shows title count, one-click completion with undo, drag region, and a unified code/copy surface.'
+  )
+
+  await page.evaluate(() => {
+    location.hash = '#/mail/inbox'
+  })
+  const inboxCode = page.locator('.mail-list-root .verification-code-box').first()
+  await inboxCode.waitFor()
+  const inboxCodeSurface = await inboxCode.evaluate((box) => ({
+    background: getComputedStyle(box).backgroundColor,
+    value: box.querySelector('.verification-code-value')?.textContent ?? '',
+    copyLabel: box.querySelector('.verification-code-copy')?.getAttribute('aria-label') ?? '',
+    childCount: box.children.length
+  }))
+  assert.equal(inboxCodeSurface.childCount, 2)
+  assert.match(inboxCodeSurface.value, /^\d{6}$/)
+  assert.equal(inboxCodeSurface.copyLabel, '复制验证码')
+  assert.notEqual(inboxCodeSurface.background, 'rgba(0, 0, 0, 0)')
+  console.log('Inbox quick-copy uses the same unified verification-code surface.')
+
   await app.close()
   app = await launchDesktop()
   const reopened = await app.firstWindow({ timeout: 15000 })
@@ -609,11 +804,88 @@ try {
     pending: await window.api.smartBoards.view('pending', false),
     overview: await window.api.smartBoards.overview()
   }))
-  assert.equal(persisted.settings.pending.description, description)
+  assert.equal(persisted.settings.find((board) => board.id === 'pending').description, description)
   assert.equal(persisted.pending.counts.total, 1)
-  assert.equal(persisted.overview.important.total, 2)
-  assert.equal(persisted.overview.verification.total, 2)
+  assert.equal(persisted.overview.find((board) => board.id === 'award').total, 1)
+  assert.equal(persisted.overview.find((board) => board.id === 'verification').total, 2)
   console.log('Applied rules, switches and board state survive an application restart.')
+
+  // Stress the ordinary refresh path using an isolated mailbox with 5,000 additional messages.
+  const stressDb = new Database(join(userData, 'cache.sqlite'))
+  try {
+    stressDb.exec('PRAGMA busy_timeout = 2000')
+    const insert = stressDb.prepare(
+      `INSERT INTO messages(account_id, uid_validity, uid, message_id, subject, from_address,
+        date_ms, seen, body_text, fetched_at_ms, ai_priority, ai_needs_reply, is_verification, verification_code)
+       VALUES ('work', 1, ?, ?, 'Synthetic history', 'history@example.test', ?, 1, ?, ?, ?, ?, ?, ?)`
+    )
+    stressDb.transaction(() => {
+      for (let i = 0; i < 5000; i++) {
+        insert.run(
+          10000 + i,
+          `stress-${i}`,
+          now - 2 * 86400000 - i,
+          'Synthetic body '.repeat(800),
+          now,
+          i < 800 ? 'high' : null,
+          i >= 800 && i < 1300 ? 1 : null,
+          i >= 1300 && i < 1450 ? 1 : 0,
+          i >= 1300 && i < 1450 ? '123456' : null
+        )
+      }
+    })()
+  } finally {
+    stressDb.close()
+  }
+  const started = Date.now()
+  for (const [route, title] of [
+    ['boards/award', '中标（1）'],
+    ['boards/pending', '待处理（1）'],
+    ['boards/verification', '验证码（152）']
+  ]) {
+    await reopened.evaluate((next) => {
+      location.hash = `#/${next}`
+    }, route)
+    await reopened.getByRole('heading', { name: title, exact: true }).waitFor()
+    assert.equal(await reopened.locator('main .mail-list-stage').count(), 0)
+    assert.equal(await reopened.locator('main [data-slot="resizable-panel"]').count(), 2)
+    await reopened.evaluate(() => {
+      location.hash = '#/mail/inbox'
+    })
+    await reopened.locator('main .mail-list-stage').waitFor()
+    assert.equal(await reopened.locator('main h1').count(), 0)
+  }
+  console.log(
+    `5,000-message fixture: board/inbox route switches completed in ${Date.now() - started}ms.`
+  )
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0]
+    for (const [accountId, uid] of [
+      ['work', 10000],
+      ['personal', 10001]
+    ]) {
+      win.webContents.send('messages:changed', {
+        accountId,
+        folder: 'inbox',
+        received: [{ uid, uidValidity: 1 }],
+        newMail: true
+      })
+    }
+  })
+  await reopened.getByText('收到 2 封新邮件。', { exact: true }).waitFor()
+  assert.equal(
+    await reopened.locator('[data-sonner-toast]').filter({ hasText: '收到 2 封新邮件。' }).count(),
+    1
+  )
+  assert.equal(
+    await reopened
+      .locator('[data-sonner-toast]')
+      .filter({ hasText: '收到 2 封新邮件。' })
+      .getByRole('button', { name: '继续' })
+      .count(),
+    0
+  )
+  console.log('New mail from multiple accounts produces one passive toast.')
 
   assert.deepEqual(errors, [])
   console.log(

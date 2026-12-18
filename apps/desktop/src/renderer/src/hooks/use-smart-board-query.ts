@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { startTransition, useCallback, useEffect, useState } from 'react'
 
 /** Refresh an active board or its sidebar counts after mail or configuration changes. */
 export function useSmartBoardQuery<T>(
@@ -19,7 +19,7 @@ export function useSmartBoardQuery<T>(
       queued = false
       try {
         const value = await query()
-        if (!disposed) setState({ query, value, error: false })
+        if (!disposed) startTransition(() => setState({ query, value, error: false }))
       } catch {
         if (!disposed) {
           setState((previous) => ({
@@ -42,7 +42,7 @@ export function useSmartBoardQuery<T>(
         timer = window.setTimeout(() => {
           timer = undefined
           void read()
-        }, 100)
+        }, 350)
       }
     }
     const offBoards = window.api.smartBoards.onChanged(schedule)

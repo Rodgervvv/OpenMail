@@ -1,9 +1,54 @@
 import type { SmartBoardItem } from '@shared/smart-boards'
 import { CopyIcon } from 'lucide-react'
 import { toast } from 'sonner'
-import { Button } from '@/components/ui/button'
 import { useI18n } from '@/lib/i18n'
 import { boardDate } from '@/lib/smart-board-display'
+import { cn } from '@/lib/utils'
+
+export function VerificationCodeBox({
+  code,
+  disabled = false,
+  onCopy,
+  className
+}: {
+  code: string
+  disabled?: boolean
+  onCopy?: () => Promise<void> | void
+  className?: string
+}): React.JSX.Element {
+  const { t, errorMessage } = useI18n()
+
+  async function copy(event: React.MouseEvent<HTMLButtonElement>): Promise<void> {
+    event.stopPropagation()
+    if (disabled) return
+    try {
+      if (onCopy) {
+        await onCopy()
+      } else {
+        await window.api.app.copyText(code)
+        toast.success(t('inbox.codeCopied'))
+      }
+    } catch (error) {
+      toast.error(errorMessage(error))
+    }
+  }
+
+  return (
+    <div className={cn('verification-code-box no-drag', className)}>
+      <span className="verification-code-value">{code}</span>
+      <button
+        type="button"
+        className="verification-code-copy"
+        aria-label={t('inbox.copyCode')}
+        title={t('inbox.copyCode')}
+        disabled={disabled}
+        onClick={(event) => void copy(event)}
+      >
+        <CopyIcon aria-hidden="true" className="size-3.5" />
+      </button>
+    </div>
+  )
+}
 
 export function SmartBoardCode({
   item,
@@ -17,34 +62,28 @@ export function SmartBoardCode({
   const code = message.verificationCode
   const expiry = verification?.expiresAt
   const expired = expiry != null && expiry <= Date.now()
+
+  async function copyCode(): Promise<void> {
+    if (!code) return
+    await window.api.app.copyText(code)
+    toast.success(t('inbox.codeCopied'))
+    if (message.folder === 'inbox' && !message.seen) {
+      void window.api.messages
+        .setSeen(message.accountId, message.uid, true, message.folder, true)
+        .catch((error) => toast.error(errorMessage(error)))
+    }
+  }
+
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      {code && <span className="mail-verification-code">{code}</span>}
-      {code && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="no-drag size-7"
-          aria-label={t('inbox.copyCode')}
-          disabled={disabled}
-          onClick={() => {
-            void window.api.app
-              .copyText(code)
-              .then(() => toast.success(t('inbox.codeCopied')))
-              .catch((error) => toast.error(errorMessage(error)))
-          }}
-        >
-          <CopyIcon />
-        </Button>
+      {code && <VerificationCodeBox code={code} disabled={disabled} onCopy={copyCode} />}
+      {expiry != null && (
+        <span className="text-xs text-muted-foreground">
+          {expired
+            ? t('boards.expired')
+            : t('boards.expiresAt', { time: boardDate(language, expiry) })}
+        </span>
       )}
-      <span className="text-xs text-muted-foreground">
-        {expired
-          ? t('boards.expired')
-          : expiry != null
-            ? t('boards.expiresAt', { time: boardDate(language, expiry) })
-            : t('boards.expiryUnknown')}
-      </span>
     </div>
   )
 }

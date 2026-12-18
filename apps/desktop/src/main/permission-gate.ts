@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
+import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { release } from 'node:os'
 import { BrowserWindow, shell } from 'electron'
 import { i18nError } from '../shared/i18n'
@@ -26,6 +27,38 @@ const pendingById = new Map<
 const pendingByKind = new Map<PermissionKind, string>()
 let runtimeOverride: { platform?: NodeJS.Platform; macosVersion?: string } | null = null
 let revision = 0
+let consentPath: string | null = null
+const durableKinds = ['keychain', 'localNetwork'] as const
+const durableConsent: Partial<Record<PermissionKind, 'allowed' | 'denied'>> = {}
+
+/** Remember the user's authorization to attempt system access on this device. */
+export function initPermissionConsent(path: string): void {
+  consentPath = path
+  try {
+    const stored = JSON.parse(readFileSync(path, 'utf8'))
+    for (const kind of durableKinds) {
+      if (stored[kind] === 'allowed' || stored[kind] === 'denied') {
+        states.set(kind, stored[kind])
+        durableConsent[kind] = stored[kind]
+      }
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      console.warn('[permissions] unable to restore consent:', error)
+    }
+  }
+}
+
+function persistConsent(): void {
+  if (!consentPath) return
+  try {
+    const temporary = `${consentPath}.tmp`
+    writeFileSync(temporary, JSON.stringify(durableConsent), { mode: 0o600 })
+    renameSync(temporary, consentPath)
+  } catch (error) {
+    console.warn('[permissions] unable to save consent:', error)
+  }
+}
 
 export function setPermissionRuntimeForTests(
   runtime: { platform?: NodeJS.Platform; macosVersion?: string } | null
@@ -55,6 +88,10 @@ function currentState(kind: PermissionKind): PermissionStatus {
 function setState(kind: PermissionKind, state: PermissionStatus): void {
   if (!supports(kind)) return
   states.set(kind, state)
+  if ((kind === 'keychain' || kind === 'localNetwork') && state !== 'prompting') {
+    durableConsent[kind] = state === 'allowed' ? 'allowed' : 'denied'
+    persistConsent()
+  }
 }
 
 export function getPermissionSnapshot(): PermissionSnapshot {
@@ -150,6 +187,21 @@ export function askPermission(
   return promise
 }
 
+export function promoteMailPermissionPrompt(): void {
+  let changed = false
+  for (const entry of pendingById.values()) {
+    const { copy, mode } = entry.prompt
+    if (
+      mode === 'background' &&
+      (copy === 'mail' || copy === 'mailNetwork' || copy === 'mailUpdate')
+    ) {
+      entry.prompt = { ...entry.prompt, mode: 'interactive' }
+      changed = true
+    }
+  }
+  if (changed) broadcastPermissionState()
+}
+
 export function respondToPermission(id: string, decision: PermissionPromptDecision): void {
   const entry = pendingById.get(id)
   if (!entry) return
@@ -213,8 +265,9 @@ export async function withLocalNetworkPermission<T>(
   try {
     return await withPermission('localNetwork', copy, task)
   } catch (error) {
-    if (!isPermissionDeniedError(error) && currentState('localNetwork') === 'allowed') {
-      setState('localNetwork', 'needs')
+    const code = (error as { code?: string } | null)?.code
+    if ((code === 'EACCES' || code === 'EPERM') && currentState('localNetwork') === 'allowed') {
+      setState('localNetwork', 'denied')
       broadcastPermissionState()
     }
     throw error
@@ -249,5 +302,7 @@ export function resetPermissionGateForTests(): void {
   pendingById.clear()
   pendingByKind.clear()
   runtimeOverride = null
+  consentPath = null
+  for (const kind of durableKinds) delete durableConsent[kind]
   revision = 0
 }

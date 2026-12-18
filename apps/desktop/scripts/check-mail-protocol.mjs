@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import { assetStubPlugin } from './esbuild-asset-stub.mjs'
 
 /**
  * Offline mail protocol regressions. These exercise production helper
@@ -20,6 +21,7 @@ const result = await build({
   write: false,
   logLevel: 'silent',
   plugins: [
+    assetStubPlugin(),
     {
       name: 'electron-stub',
       setup(builder) {
@@ -29,7 +31,34 @@ const result = await build({
         }))
         builder.onLoad({ filter: /.*/, namespace: 'electron-stub' }, () => ({
           loader: 'js',
-          contents: 'module.exports = {}'
+          contents: `
+module.exports = {
+  app: {
+    isPackaged: false,
+    getPath: () => '/tmp/openmail-mail-protocol',
+    getLocale: () => 'en-US',
+    quit() {},
+    setBadgeCount() {},
+    dock: { setIcon() {} }
+  },
+  BrowserWindow: { getAllWindows: () => [] },
+  Menu: { buildFromTemplate: () => ({}) },
+  Tray: class {},
+  nativeImage: {
+    createFromPath: () => ({
+      isEmpty: () => true,
+      resize() { return this },
+      setTemplateImage() {},
+      addRepresentation() {}
+    })
+  },
+  nativeTheme: {},
+  net: {},
+  screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }) },
+  shell: { openExternal() {} },
+  systemPreferences: { getAccentColor: () => '000000ff' }
+}
+`
         }))
       }
     }

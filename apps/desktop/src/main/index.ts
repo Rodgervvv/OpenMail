@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import { app, BrowserWindow, shell } from 'electron'
+import type { AppNavigation } from '../shared/settings'
 import { list as listAccounts } from './accounts-store'
 import { appIconImage, applyAppIcon } from './app-icon'
 import { startAutoUpdater } from './auto-updater'
@@ -8,12 +9,15 @@ import { backfillFromMessages, isEmpty as contactsEmpty } from './contacts-store
 import { initDb } from './db'
 import { registerIpcHandlers } from './ipc'
 import { initLogger } from './logger'
+import { initMenuBar, isMenuBarEnabled, stopMenuBar } from './menu-bar'
 import { initPendingArchive } from './pending-archive'
+import { initPermissionConsent } from './permission-gate'
 import { getUiSettings, initSettings } from './settings-store'
-import { startScheduler, stopScheduler } from './sync-scheduler'
+import { fetchAllNow, startScheduler, stopScheduler } from './sync-scheduler'
 import { applyThemeSource, applyWindowStyle } from './window-style'
 
 const windows = new Set<BrowserWindow>()
+let mainWindow: BrowserWindow | null = null
 
 /** Re-apply the persisted theme + window chrome to every open window. */
 async function applyNativeChrome(): Promise<void> {
@@ -23,9 +27,21 @@ async function applyNativeChrome(): Promise<void> {
   for (const win of windows) applyWindowStyle(win, settings.windowStyle)
 }
 
-async function createWindow(): Promise<void> {
+function navigationRoute(target: AppNavigation): string {
+  const params = new URLSearchParams()
+  if (target.message) {
+    params.set('messageAccount', target.message.accountId)
+    params.set('messageUid', String(target.message.uid))
+    params.set('messageUidValidity', String(target.message.uidValidity))
+  }
+  if (target.command === 'compose') params.set('compose', '1')
+  const query = params.toString()
+  return `${target.path}${query ? `?${query}` : ''}`
+}
+
+async function createWindow(initialRoute?: string): Promise<BrowserWindow> {
   const settings = await getUiSettings()
-  const mainWindow = new BrowserWindow({
+  const window = new BrowserWindow({
     width: 1100,
     height: 760,
     show: false,
@@ -38,22 +54,45 @@ async function createWindow(): Promise<void> {
       sandbox: false
     }
   })
-  windows.add(mainWindow)
-  mainWindow.on('closed', () => windows.delete(mainWindow))
-  applyWindowStyle(mainWindow, settings.windowStyle)
+  mainWindow = window
+  windows.add(window)
+  window.on('closed', () => {
+    windows.delete(window)
+    if (mainWindow === window) mainWindow = null
+  })
+  applyWindowStyle(window, settings.windowStyle)
 
-  mainWindow.on('ready-to-show', () => mainWindow.show())
+  window.on('ready-to-show', () => window.show())
 
-  mainWindow.webContents.setWindowOpenHandler((details) => {
+  window.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
     return { action: 'deny' }
   })
 
   if (is.dev && process.env.ELECTRON_RENDERER_URL) {
-    mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+    await window.loadURL(`${process.env.ELECTRON_RENDERER_URL}#${initialRoute ?? ''}`)
   } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+    await window.loadFile(
+      join(__dirname, '../renderer/index.html'),
+      initialRoute ? { hash: initialRoute } : undefined
+    )
   }
+  return window
+}
+
+async function showMainWindow(target?: AppNavigation): Promise<void> {
+  let window = mainWindow
+  if (!window || window.isDestroyed()) {
+    window = await createWindow(target ? navigationRoute(target) : undefined)
+  } else {
+    if (window.isMinimized()) window.restore()
+    window.show()
+    if (target) window.webContents.send('app:navigate', target)
+  }
+  if (window.isDestroyed()) return
+  if (!window.isVisible()) window.show()
+  if (process.platform === 'darwin') app.focus({ steal: true })
+  window.focus()
 }
 
 initLogger()
@@ -67,6 +106,7 @@ app.whenReady().then(async () => {
 
   initDb()
   await initSettings()
+  initPermissionConsent(join(app.getPath('userData'), 'permission-consent.json'))
   // One-shot: populate the derived contacts address book from existing
   // cached messages. Only runs on the first launch after shipping contacts
   // (or after a user wiped the DB). Subsequent writes come from imap-sync
@@ -90,17 +130,24 @@ app.whenReady().then(async () => {
   initPendingArchive()
   startScheduler()
   startAutoUpdater()
-  createWindow()
+  await initMenuBar({
+    openApp: showMainWindow,
+    sync: async () => {
+      await fetchAllNow()
+    }
+  })
+  await createWindow()
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    void showMainWindow()
   })
 })
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
+  if (process.platform !== 'darwin' && !isMenuBarEnabled()) app.quit()
 })
 
 app.on('before-quit', () => {
+  stopMenuBar()
   stopScheduler()
 })

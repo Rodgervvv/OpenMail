@@ -1,33 +1,42 @@
 import { randomUUID } from 'node:crypto'
-import { BrowserWindow, ipcMain, type WebContents } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import { z } from 'zod'
-import { i18nError } from '../shared/i18n'
+import { i18nError, type MessageKey } from '../shared/i18n'
 import { accountDisplayName, type Message } from '../shared/settings'
 import {
   BOARD_DESCRIPTION_LIMIT,
   BOARD_FIELDS,
-  SMART_BOARD_IDS,
+  BOARD_ICON_OPTIONS,
+  type BoardIcon,
+  BUILT_IN_BOARD_IDS,
+  type BuiltInBoardId,
+  categoryBoardId,
   type SmartBoardClause,
+  type SmartBoardDefinition,
+  type SmartBoardGenerateRequest,
   type SmartBoardGroup,
-  type SmartBoardId,
   type SmartBoardItem,
   type SmartBoardOverview,
   type SmartBoardPreview,
   type SmartBoardRef,
   type SmartBoardRule,
-  type SmartBoardSettings,
   type SmartBoardView
 } from '../shared/smart-boards'
 import { list as listAccounts } from './accounts-store'
 import { getConfiguredAiClient } from './ai-client'
 import { generateJsonObject } from './ai-json'
 import { getDb } from './db'
-import { activeBoardMessages } from './messages-store'
+import { activeBoardMessages, countActiveBoardMessages } from './messages-store'
 import { assertAiEnabled, getUiSettings, recordAiUsage } from './settings-store'
 import { acknowledgeBoardArrivals, isNewForBoard } from './smart-board-arrivals'
 import { actionDetails, pendingGroup, verificationDetails } from './smart-board-content'
 
-const boardSchema = z.enum(SMART_BOARD_IDS)
+const boardIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .regex(/^[a-zA-Z0-9_-]+$/)
 const refSchema = z.object({
   accountId: z.string().min(1),
   uidValidity: z.number().int().nonnegative(),
@@ -50,25 +59,37 @@ const ruleSchema: z.ZodType<SmartBoardRule> = z
     sort: z.enum(['built-in', 'newest', 'deadline'])
   })
   .refine((rule) => rule.scope === 'built-in' || rule.include.length > 0)
+const generatedSchema = z.object({
+  title: z.string().trim().min(1).max(40),
+  icon: z.enum(BOARD_ICON_OPTIONS),
+  rule: ruleSchema
+})
 
-type BoardRecord = SmartBoardSettings[SmartBoardId] & {
-  rule: SmartBoardRule | null
-  revision: number
-}
-type SavedRow = {
-  board: SmartBoardId
-  enabled: number
-  description: string | null
+type GeneratedBoard = z.infer<typeof generatedSchema>
+
+type SavedBoardRow = {
+  id: string
+  title: string
+  title_key: string | null
+  icon: string
+  description: string
   rule_json: string | null
+  enabled: number
+  position: number
+  built_in: number
   revision: number
+  created_at: number
+  updated_at: number
 }
+
 type Draft = {
   token: string
-  revision: number
+  existing: boolean
+  expectedRevision: number
+  definition: SmartBoardDefinition
   expires: number
-  description: string
-  rule: SmartBoardRule | null
 }
+
 type Candidate = {
   message: Message
   text: string
@@ -80,7 +101,70 @@ type Candidate = {
 
 const DRAFT_LIFETIME = 15 * 60_000
 const DAY = 24 * 60 * 60_000
-const draftsByWindow = new WeakMap<WebContents, Map<SmartBoardId, Draft>>()
+const drafts = new Map<string, Draft>()
+
+const BUILT_IN_META: Record<
+  BuiltInBoardId,
+  { title: string; titleKey: MessageKey; icon: BoardIcon; position: number }
+> = {
+  award: {
+    title: 'Award',
+    titleKey: 'boards.award',
+    icon: 'Award',
+    position: 0
+  },
+  pending: {
+    title: 'To do',
+    titleKey: 'boards.pending',
+    icon: 'ListChecks',
+    position: 1
+  },
+  verification: {
+    title: 'Verification codes',
+    titleKey: 'inbox.verification',
+    icon: 'KeyRound',
+    position: 2
+  }
+}
+
+const DEFAULT_RULES: Record<BuiltInBoardId, SmartBoardRule> = {
+  award: {
+    scope: 'matching',
+    include: [
+      {
+        field: 'text',
+        terms: ['中标', '成交结果', '成交公告', '中标候选人', '结果公示', '中标通知']
+      }
+    ],
+    exclude: [
+      {
+        field: 'text',
+        terms: ['招标公告', '采购公告', '招标邀请', '询价公告']
+      }
+    ],
+    groups: [],
+    grouping: 'built-in',
+    sort: 'newest'
+  },
+  pending: {
+    scope: 'built-in',
+    include: [],
+    exclude: [],
+    groups: [],
+    grouping: 'built-in',
+    sort: 'deadline'
+  },
+  verification: {
+    scope: 'built-in',
+    include: [],
+    exclude: [],
+    groups: [],
+    grouping: 'built-in',
+    sort: 'built-in'
+  }
+}
+
+let readyPromise: Promise<void> | null = null
 
 function parseSavedRule(raw: string | null): SmartBoardRule | null {
   if (!raw) return null
@@ -91,28 +175,178 @@ function parseSavedRule(raw: string | null): SmartBoardRule | null {
   }
 }
 
-function readBoards(): Record<SmartBoardId, BoardRecord> {
-  const rows = getDb().prepare('SELECT * FROM smart_board_settings').all() as SavedRow[]
-  const result = {} as Record<SmartBoardId, BoardRecord>
-  for (const board of SMART_BOARD_IDS) {
-    const row = rows.find((entry) => entry.board === board)
-    result[board] = {
-      enabled: row?.enabled !== 0,
-      description: row?.description ?? null,
-      rule: parseSavedRule(row?.rule_json ?? null),
-      revision: row?.revision ?? 0
-    }
-  }
-  return result
+function normalizeIcon(value: string): BoardIcon {
+  return (BOARD_ICON_OPTIONS as readonly string[]).includes(value) ? (value as BoardIcon) : 'Tag'
 }
 
-function settingsView(config: Record<SmartBoardId, BoardRecord>): SmartBoardSettings {
-  const settings = {} as SmartBoardSettings
-  for (const board of SMART_BOARD_IDS) {
-    const { enabled, description } = config[board]
-    settings[board] = { enabled, description }
+function rowToDefinition(row: SavedBoardRow): SmartBoardDefinition {
+  return {
+    id: row.id,
+    title: row.title,
+    titleKey: row.title_key ? (row.title_key as MessageKey) : null,
+    icon: normalizeIcon(row.icon),
+    description: row.description,
+    rule: parseSavedRule(row.rule_json),
+    enabled: row.enabled !== 0,
+    position: row.position,
+    builtIn: row.built_in !== 0,
+    revision: row.revision
   }
-  return settings
+}
+
+function metaGet(key: string): string | null {
+  const row = getDb().prepare('SELECT value FROM board_meta WHERE key = ?').get(key) as
+    | { value: string }
+    | undefined
+  return row?.value ?? null
+}
+
+function metaSet(key: string, value: string): void {
+  getDb()
+    .prepare(
+      'INSERT INTO board_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+    )
+    .run(key, value)
+}
+
+function nextPosition(): number {
+  const row = getDb()
+    .prepare('SELECT COALESCE(MAX(position), -1) + 1 AS next FROM board_definitions')
+    .get() as {
+    next: number
+  }
+  return row.next
+}
+
+function seedBuiltIns(): void {
+  const now = Date.now()
+  const insert = getDb().prepare(
+    `INSERT OR IGNORE INTO board_definitions
+      (id, title, title_key, icon, description, rule_json, enabled, position, built_in, revision, created_at, updated_at)
+     VALUES (?, ?, ?, ?, '', ?, 1, ?, 1, 1, ?, ?)`
+  )
+  for (const id of BUILT_IN_BOARD_IDS) {
+    const meta = BUILT_IN_META[id]
+    insert.run(
+      id,
+      meta.title,
+      meta.titleKey,
+      meta.icon,
+      JSON.stringify(DEFAULT_RULES[id]),
+      meta.position,
+      now,
+      now
+    )
+  }
+}
+
+async function migrateLegacyState(): Promise<void> {
+  const db = getDb()
+  if (metaGet('legacy-smart-boards-v1') !== '1') {
+    const rows = db.prepare('SELECT * FROM smart_board_settings').all() as {
+      board: string
+      enabled: number
+      description: string | null
+      rule_json: string | null
+      revision: number
+    }[]
+    const now = Date.now()
+    for (const row of rows) {
+      if (row.board === 'pending' || row.board === 'verification') {
+        if (row.description === null && row.rule_json === null && row.revision === 0) continue
+        db.prepare(
+          `UPDATE board_definitions
+           SET description = ?, rule_json = COALESCE(?, rule_json), enabled = ?, revision = ?,
+               updated_at = ?
+           WHERE id = ?`
+        ).run(
+          row.description ?? '',
+          parseSavedRule(row.rule_json) ? row.rule_json : null,
+          row.enabled,
+          Math.max(1, row.revision),
+          now,
+          row.board
+        )
+      } else if (
+        row.board === 'important' &&
+        (row.description || row.rule_json || row.revision > 0)
+      ) {
+        db.prepare(
+          `INSERT OR IGNORE INTO board_definitions
+            (id, title, title_key, icon, description, rule_json, enabled, position, built_in, revision, created_at, updated_at)
+           VALUES ('important', 'Important', NULL, 'Bell', ?, ?, ?, ?, 0, ?, ?, ?)`
+        ).run(
+          row.description ?? '',
+          parseSavedRule(row.rule_json) ? row.rule_json : null,
+          row.enabled,
+          nextPosition(),
+          Math.max(1, row.revision),
+          now,
+          now
+        )
+      }
+    }
+    metaSet('legacy-smart-boards-v1', '1')
+  }
+}
+
+async function syncCategoriesToBoards(): Promise<void> {
+  const db = getDb()
+  const settings = await getUiSettings()
+  const now = Date.now()
+  for (const category of settings.categories) {
+    const marker = `category-migrated:${category.id}`
+    if (metaGet(marker) === '1') continue
+    const id = categoryBoardId(category.id)
+    const icon = (BOARD_ICON_OPTIONS as readonly string[]).includes(category.icon)
+      ? (category.icon as BoardIcon)
+      : 'Tag'
+    const rule: SmartBoardRule = {
+      scope: 'matching',
+      include: [{ field: 'category', terms: [category.name] }],
+      exclude: [],
+      groups: [],
+      grouping: 'none',
+      sort: 'newest'
+    }
+    db.prepare(
+      `INSERT OR IGNORE INTO board_definitions
+        (id, title, title_key, icon, description, rule_json, enabled, position, built_in, revision, created_at, updated_at)
+       VALUES (?, ?, NULL, ?, ?, ?, 1, ?, 0, 1, ?, ?)`
+    ).run(
+      id,
+      category.name,
+      icon,
+      category.instructions || category.name,
+      JSON.stringify(rule),
+      nextPosition(),
+      now,
+      now
+    )
+    metaSet(marker, '1')
+  }
+}
+
+async function ensureBoardsReady(): Promise<void> {
+  if (!readyPromise) {
+    readyPromise = (async () => {
+      seedBuiltIns()
+      await migrateLegacyState()
+    })().catch((error) => {
+      readyPromise = null
+      throw error
+    })
+  }
+  await readyPromise
+  await syncCategoriesToBoards()
+}
+
+function listDefinitions(): SmartBoardDefinition[] {
+  seedBuiltIns()
+  const rows = getDb()
+    .prepare('SELECT * FROM board_definitions ORDER BY position ASC, created_at ASC, id ASC')
+    .all() as SavedBoardRow[]
+  return rows.map(rowToDefinition)
 }
 
 function notifyBoards(): void {
@@ -134,9 +368,8 @@ function expiry(candidate: Candidate, now: number): 'valid' | 'expired' | 'unkno
 
 function matches(clause: SmartBoardClause, candidate: Candidate, now: number): boolean {
   const { message } = candidate
-  const field = clause.field
   let value: string
-  switch (field) {
+  switch (clause.field) {
     case 'subject':
       value = message.subject ?? ''
       break
@@ -165,17 +398,24 @@ function matches(clause: SmartBoardClause, candidate: Candidate, now: number): b
   return clause.terms.some((term) => normalized.includes(clean(term)))
 }
 
-function eligible(board: SmartBoardId, message: Message, rule: SmartBoardRule | null): boolean {
-  if (board === 'verification') return message.isVerification
+function eligible(definition: SmartBoardDefinition, message: Message): boolean {
+  const rule = definition.rule
+  if (definition.id === 'important') {
+    if (!rule) return message.aiPriority === 'high'
+    if (rule.scope === 'built-in') return message.aiPriority === 'high'
+  }
+  if (!rule) return false
+  if (rule.scope === 'matching') return rule.include.length > 0
+  if (definition.id === 'verification') return message.isVerification
   if (message.isVerification) return false
-  if (rule?.scope === 'matching') return true
-  return board === 'important' ? message.aiPriority === 'high' : message.aiNeedsReply === true
+  if (definition.id === 'pending') return message.aiNeedsReply === true
+  return false
 }
 
 type GroupLabel = Omit<SmartBoardGroup, 'items'>
 
 function describeGroup(
-  board: SmartBoardId,
+  definition: SmartBoardDefinition,
   candidate: Candidate,
   rule: SmartBoardRule | null,
   now: number
@@ -195,7 +435,7 @@ function describeGroup(
     }
   }
   if (rule?.grouping === 'none') return { id: 'all', label: null, labelKey: null }
-  if (board === 'verification') {
+  if (definition.id === 'verification') {
     const platform = candidate.verification?.platform
     if (rule?.grouping === 'platform' && platform) {
       return { id: `platform:${platform}`, label: platform, labelKey: null }
@@ -204,16 +444,25 @@ function describeGroup(
       ? { id: 'expired', label: null, labelKey: 'boards.expired' }
       : { id: 'current', label: null, labelKey: 'boards.currentCodes' }
   }
-  if (board === 'important') {
+  if (definition.id === 'award') {
+    const pending = /候选人|公示|待确认|补充材料|确认合同/.test(candidate.text)
+    return pending
+      ? { id: 'award-pending', label: null, labelKey: 'boards.awardPending' }
+      : { id: 'award-confirmed', label: null, labelKey: 'boards.awardConfirmed' }
+  }
+  if (definition.id === 'important') {
     return candidate.action.deadline && candidate.action.deadline.at <= now + DAY
       ? { id: 'priority', label: null, labelKey: 'boards.priority' }
       : { id: 'important', label: null, labelKey: 'boards.otherImportant' }
   }
-  return {
-    id: pendingGroup(candidate.message, candidate.category, candidate.account),
-    label: null,
-    labelKey: null
+  if (definition.id === 'pending') {
+    return {
+      id: pendingGroup(candidate.message, candidate.category, candidate.account),
+      label: null,
+      labelKey: null
+    }
   }
+  return { id: 'all', label: null, labelKey: null }
 }
 
 const PENDING_LABELS = {
@@ -221,7 +470,17 @@ const PENDING_LABELS = {
   personal: 'boards.personal',
   other: 'nav.other'
 } as const
-const GROUP_ORDER = ['priority', 'important', 'work', 'personal', 'other', 'current', 'expired']
+const GROUP_ORDER = [
+  'award-pending',
+  'award-confirmed',
+  'priority',
+  'important',
+  'work',
+  'personal',
+  'other',
+  'current',
+  'expired'
+]
 
 function groupOrder(group: GroupLabel): number {
   if (group.id.startsWith('custom:')) return Number(group.id.slice(7))
@@ -229,14 +488,17 @@ function groupOrder(group: GroupLabel): number {
   return 10 + (index < 0 ? GROUP_ORDER.length : index)
 }
 
-function itemOrder(board: SmartBoardId, rule: SmartBoardRule | null, now: number) {
+function itemOrder(definition: SmartBoardDefinition, now: number) {
   return (left: SmartBoardItem, right: SmartBoardItem): number => {
-    if (board === 'verification') {
+    if (definition.id === 'verification') {
       const expired = (item: SmartBoardItem): boolean =>
         (item.verification?.expiresAt ?? Infinity) <= now
       const byExpiry = Number(expired(left)) - Number(expired(right))
       if (byExpiry !== 0) return byExpiry
-    } else if (rule?.sort === 'deadline' || (rule?.sort !== 'newest' && board === 'pending')) {
+    } else if (
+      definition.rule?.sort === 'deadline' ||
+      (definition.rule?.sort !== 'newest' && definition.id === 'pending')
+    ) {
       const a = left.deadline?.at ?? Number.MAX_SAFE_INTEGER
       const b = right.deadline?.at ?? Number.MAX_SAFE_INTEGER
       if (a !== b) return a - b
@@ -245,52 +507,57 @@ function itemOrder(board: SmartBoardId, rule: SmartBoardRule | null, now: number
   }
 }
 
-function recount(board: SmartBoardId, groups: SmartBoardGroup[]): SmartBoardView['counts'] {
+function recount(board: string, groups: SmartBoardGroup[]): SmartBoardView['counts'] {
   let total = 0
   let newCount = 0
   for (const { items } of groups) {
     total += items.length
-    for (const item of items)
+    for (const item of items) {
       if (item.members.some((message) => isNewForBoard(board, message))) newCount++
+    }
   }
   return { total, newCount }
 }
 
 async function readViews(
-  config: Record<SmartBoardId, BoardRecord>,
-  wanted: readonly SmartBoardId[],
-  preview?: SmartBoardId
-): Promise<Map<SmartBoardId, SmartBoardView>> {
+  definitions: SmartBoardDefinition[],
+  wanted: readonly string[],
+  preview?: SmartBoardDefinition
+): Promise<Map<string, SmartBoardView>> {
   const [accounts, settings] = await Promise.all([listAccounts(), getUiSettings()])
   const accountLabels = new Map(
     accounts.map((account) => [account.id, accountDisplayName(account)])
   )
   const categoryNames = new Map(settings.categories.map((category) => [category.id, category.name]))
+  const definitionById = new Map(definitions.map((definition) => [definition.id, definition]))
+  if (preview) definitionById.set(preview.id, preview)
+  const activeDefinitions = wanted
+    .map((id) => definitionById.get(id))
+    .filter((definition): definition is SmartBoardDefinition =>
+      Boolean(definition?.enabled || definition?.id === preview?.id)
+    )
+  const activeIds = new Set(activeDefinitions.map((definition) => definition.id))
   const completed = getDb()
     .prepare('SELECT board, account_id, message_key FROM smart_board_completions')
-    .all() as {
-    board: SmartBoardId
-    account_id: string
-    message_key: string
-  }[]
+    .all() as { board: string; account_id: string; message_key: string }[]
+  const suppressed = getDb()
+    .prepare('SELECT board, account_id, message_key FROM smart_board_suppressions')
+    .all() as { board: string; account_id: string; message_key: string }[]
   const hidden = new Set(
-    completed.map((row) => JSON.stringify([row.board, row.account_id, row.message_key]))
+    [...completed, ...suppressed]
+      .filter((row) => activeIds.has(row.board))
+      .map((row) => JSON.stringify([row.board, row.account_id, row.message_key]))
   )
-  const active = wanted.filter((board) => config[board].enabled || board === preview)
   const items = new Map(
-    active.map((board) => [board, new Map<string, { item: SmartBoardItem; group: GroupLabel }>()])
+    activeDefinitions.map((definition) => [
+      definition.id,
+      new Map<string, { item: SmartBoardItem; group: GroupLabel }>()
+    ])
   )
   const now = Date.now()
-  let scanned = 0
-  if (active.length > 0) {
+  const scanned = activeDefinitions.length > 0 ? countActiveBoardMessages() : 0
+  if (activeDefinitions.length > 0) {
     for (const { message, text } of activeBoardMessages()) {
-      scanned++
-      const matchingIds = active.filter(
-        (board) =>
-          eligible(board, message, config[board].rule) &&
-          !hidden.has(JSON.stringify([board, message.accountId, completionKey(message)]))
-      )
-      if (matchingIds.length === 0) continue
       const candidate: Candidate = {
         message,
         text,
@@ -301,35 +568,42 @@ async function readViews(
           : actionDetails(message, text),
         verification: message.isVerification ? verificationDetails(message, text) : null
       }
-      for (const board of matchingIds) {
-        const rule = config[board].rule
+      for (const definition of activeDefinitions) {
+        if (!eligible(definition, message)) continue
+        const rule = definition.rule
         if (
           rule &&
           (!rule.include.every((clause) => matches(clause, candidate, now)) ||
             rule.exclude.some((clause) => matches(clause, candidate, now)))
-        )
+        ) {
           continue
+        }
+        if (
+          hidden.has(JSON.stringify([definition.id, message.accountId, completionKey(message)]))
+        ) {
+          continue
+        }
         const key = JSON.stringify([
           message.accountId,
-          board === 'pending' && message.threadKey
+          definition.id === 'pending' && message.threadKey
             ? `thread:${message.threadKey}`
             : completionKey(message)
         ])
-        const boardItems = items.get(board)
+        const boardItems = items.get(definition.id)
         if (!boardItems) continue
         const existing = boardItems.get(key)
         if (existing) {
           existing.item.members.push(message)
-          // Prefer the source of the earliest explicit deadline when picking the first email to open.
           const deadline = candidate.action.deadline
           if (deadline && (!existing.item.deadline || deadline.at < existing.item.deadline.at)) {
             Object.assign(existing.item, candidate.action, { message })
           }
           continue
         }
-        const group = describeGroup(board, candidate, rule, now)
-        if (group.id in PENDING_LABELS)
+        const group = describeGroup(definition, candidate, rule, now)
+        if (group.id in PENDING_LABELS) {
           group.labelKey = PENDING_LABELS[group.id as keyof typeof PENDING_LABELS]
+        }
         boardItems.set(key, {
           group,
           item: {
@@ -343,66 +617,100 @@ async function readViews(
       }
     }
   }
+
   return new Map(
-    wanted.map((board) => {
+    wanted.map((boardId) => {
+      const definition = definitionById.get(boardId)
       const byGroup = new Map<string, SmartBoardGroup>()
-      for (const { group, item } of items.get(board)?.values() ?? []) {
+      for (const { group, item } of items.get(boardId)?.values() ?? []) {
         const existing = byGroup.get(group.id)
         if (existing) existing.items.push(item)
         else byGroup.set(group.id, { ...group, items: [item] })
       }
       const groups = [...byGroup.values()].sort((a, b) => groupOrder(a) - groupOrder(b))
-      const compare = itemOrder(board, config[board].rule, now)
-      for (const group of groups) group.items.sort(compare)
+      if (definition) {
+        const compare = itemOrder(definition, now)
+        for (const group of groups) group.items.sort(compare)
+      }
       return [
-        board,
-        { groups, scanned, enabled: config[board].enabled, counts: recount(board, groups) }
+        boardId,
+        {
+          board: boardId,
+          title: definition?.title ?? boardId,
+          titleKey: definition?.titleKey ?? null,
+          icon: definition?.icon ?? 'Tag',
+          builtIn: definition?.builtIn ?? false,
+          enabled: definition?.enabled ?? false,
+          groups,
+          scanned,
+          counts: recount(boardId, groups)
+        }
       ]
     })
   )
 }
 
-function overview(views: Map<SmartBoardId, SmartBoardView>): SmartBoardOverview {
-  const result = {} as SmartBoardOverview
-  for (const board of SMART_BOARD_IDS) {
-    const view = views.get(board)
-    result[board] = {
-      enabled: view?.enabled ?? false,
+function overviewFromViews(
+  definitions: SmartBoardDefinition[],
+  views: Map<string, SmartBoardView>
+): SmartBoardOverview {
+  return definitions.map((definition) => {
+    const view = views.get(definition.id)
+    return {
+      id: definition.id,
+      title: definition.title,
+      titleKey: definition.titleKey,
+      icon: definition.icon,
+      enabled: definition.enabled,
+      position: definition.position,
       total: view?.counts.total ?? 0,
       newCount: view?.counts.newCount ?? 0
     }
-  }
-  return result
+  })
 }
 
-async function generateRule(
-  board: SmartBoardId,
-  description: string,
+async function generateDraft(
+  request: SmartBoardGenerateRequest,
+  definitions: SmartBoardDefinition[],
   accounts: Awaited<ReturnType<typeof listAccounts>>,
   categories: Awaited<ReturnType<typeof getUiSettings>>['categories']
-): Promise<SmartBoardRule> {
+): Promise<GeneratedBoard> {
+  await assertAiEnabled()
+  const target = request.boardId
+    ? (definitions.find((definition) => definition.id === request.boardId) ?? null)
+    : null
+  if (request.boardId && !target) throw i18nError('errors.boards.notAvailable')
   const { model } = await getConfiguredAiClient()
   const accountLabels = [...new Set(accounts.map(accountDisplayName))]
   const categoryLabels = categories.map((category) => category.name)
+  const isNew = !target
+  const isCodeOrPending = target?.id === 'pending' || target?.id === 'verification'
+  const system = `Translate the user's description of an email board into a read-only board definition for OpenMail.
+${isNew ? 'This is a NEW board. Use rule.scope "matching" and provide at least one positive include clause. Propose a concise title in the user language and choose one icon from: Award, ListChecks, KeyRound, ReceiptText, Plane, Briefcase, Bell, Tag, Mail, CalendarDays, FileText.' : `You are editing the existing board "${target.title}". Keep its identity.`}
+${isCodeOrPending ? 'This built-in board may keep rule.scope "built-in" for its base meaning: pending means mail that needs a reply/action; verification means one-time-code mail. Include/exclude clauses refine it.' : 'The award board and all custom boards use rule.scope "matching"; scope "built-in" is not allowed for them.'}
+For matching rules, all include clauses must match and any exclude clause removes the mail. Within one clause, terms are alternatives matched as case-insensitive literal substrings. Fields are subject, sender, account, category, text (subject, summary, snippet and body), deadline ("present"/"absent"), and validity ("valid"/"expired"/"unknown").
+Only use concrete words supported by the user's description. Do not invent sender addresses or hidden data. Available account labels: ${JSON.stringify(accountLabels)}. Available category names: ${JSON.stringify(categoryLabels)}. Use exact account/category names when referencing them.
+Custom groups are optional; the first matching group wins. Other mail follows grouping: built-in, account, platform (verification only), or none. Sort is built-in, newest, or deadline. All rules are read-only and may not archive, delete, send, run commands or call external services.
+Write title and custom group labels in the same language as the user's description.`
   const { object, usage } = await generateJsonObject({
     model,
-    schema: ruleSchema,
-    system: `Translate the user's description of one email view into a read-only filter, grouping and sort configuration.
-The selected board is ${board}. Built-in membership is high priority for important, needs an action/reply for pending, and detected one-time codes for verification. Verification mail never belongs to the other boards. Keep scope "built-in" unless the user supplies a positive condition for including emails outside that built-in membership; "matching" requires at least one include clause. A general description of the built-in behavior needs no text clauses.
-All include clauses must match. Any exclude clause excludes the email. Within a clause, terms are alternative literal substrings, case-insensitive. Fields are subject, sender (name/address/platform), account (display name), category (user category name), text (subject, stored summary and plain body), deadline ("present"/"absent"), and validity ("valid"/"expired"/"unknown"). Use concise concrete synonyms, including the user's language, for textual conditions. Do not guess senders or invent source data. Available account labels: ${JSON.stringify(accountLabels)}. Available category names: ${JSON.stringify(categoryLabels)}. Use the exact names for account and category clauses.
-Only emit custom groups if requested; each needs a display label in the user's language and matching clauses. First matching group wins; other mail follows the grouping mode. Use platform grouping only for verification. All choices affect presentation only.`,
-    prompt: description,
+    schema: generatedSchema,
+    system,
+    prompt: request.description,
     responseShape:
-      '{"scope":"built-in","include":[],"exclude":[],"groups":[],"grouping":"built-in","sort":"built-in"}',
-    maxOutputTokens: 1900,
+      '{"title":"Life bills","icon":"ReceiptText","rule":{"scope":"matching","include":[{"field":"text","terms":["bill","invoice"]}],"exclude":[],"groups":[],"grouping":"none","sort":"newest"}}',
+    maxOutputTokens: 2300,
     abortSignal: AbortSignal.timeout(45_000)
   })
   void recordAiUsage('categorize', usage).catch(() => {})
   await assertAiEnabled()
+  if (!isCodeOrPending && object.rule.scope !== 'matching') {
+    throw new Error('A custom or award board must use a matching rule.')
+  }
   return object
 }
 
-function complete(board: SmartBoardId, refs: SmartBoardRef[]): string | null {
+function complete(board: string, refs: SmartBoardRef[]): string | null {
   const db = getDb()
   const find = db.prepare(
     'SELECT message_id FROM messages WHERE account_id = ? AND uid_validity = ? AND uid = ?'
@@ -432,105 +740,347 @@ function complete(board: SmartBoardId, refs: SmartBoardRef[]): string | null {
   return token
 }
 
-export function registerSmartBoardIpc(): void {
-  ipcMain.handle('smartBoards:settings', () => settingsView(readBoards()))
-  ipcMain.handle('smartBoards:overview', async () =>
-    overview(await readViews(readBoards(), SMART_BOARD_IDS))
+function suppress(board: string, refs: SmartBoardRef[]): string | null {
+  const db = getDb()
+  const find = db.prepare(
+    'SELECT message_id FROM messages WHERE account_id = ? AND uid_validity = ? AND uid = ?'
   )
-  ipcMain.handle('smartBoards:setEnabled', (_event, id: unknown, enabled: unknown) => {
-    const board = boardSchema.parse(id)
-    getDb()
-      .prepare(
-        'INSERT INTO smart_board_settings(board, enabled) VALUES (?, ?) ON CONFLICT(board) DO UPDATE SET enabled = excluded.enabled'
-      )
-      .run(board, z.boolean().parse(enabled) ? 1 : 0)
-    notifyBoards()
-    return settingsView(readBoards())
-  })
-  ipcMain.handle('smartBoards:view', async (_event, id: unknown, acknowledge: boolean) => {
-    const board = boardSchema.parse(id)
-    const views = await readViews(readBoards(), [board])
-    const view = views.get(board) ?? {
-      enabled: false,
-      scanned: 0,
-      counts: { total: 0, newCount: 0 },
-      groups: []
+  const mark = db.prepare(
+    `INSERT OR IGNORE INTO smart_board_suppressions
+      (board, account_id, message_key, batch, created_at) VALUES (?, ?, ?, ?, ?)`
+  )
+  const token = randomUUID()
+  const now = Date.now()
+  const changed = db.transaction(() => {
+    let count = 0
+    for (const ref of refs) {
+      const row = find.get(ref.accountId, ref.uidValidity, ref.uid) as
+        | { message_id: string | null }
+        | undefined
+      if (!row) continue
+      count += mark.run(
+        board,
+        ref.accountId,
+        completionKey({ ...ref, messageId: row.message_id }),
+        token,
+        now
+      ).changes
     }
+    return count
+  })()
+  if (changed === 0) return null
+  notifyBoards()
+  return token
+}
+
+function boardById(id: string): SmartBoardDefinition | null {
+  return listDefinitions().find((definition) => definition.id === id) ?? null
+}
+
+function defaultDefinitionFor(id: BuiltInBoardId): SmartBoardDefinition {
+  const meta = BUILT_IN_META[id]
+  return {
+    id,
+    title: meta.title,
+    titleKey: meta.titleKey,
+    icon: meta.icon,
+    description: '',
+    rule: DEFAULT_RULES[id],
+    enabled: true,
+    position: meta.position,
+    builtIn: true,
+    revision: 1
+  }
+}
+
+export function registerSmartBoardIpc(): void {
+  ipcMain.handle('smartBoards:settings', async () => {
+    await ensureBoardsReady()
+    return listDefinitions()
+  })
+
+  ipcMain.handle('smartBoards:overview', async (): Promise<SmartBoardOverview> => {
+    await ensureBoardsReady()
+    const definitions = listDefinitions()
+    return overviewFromViews(
+      definitions,
+      await readViews(
+        definitions,
+        definitions.map((item) => item.id)
+      )
+    )
+  })
+
+  ipcMain.handle('smartBoards:setEnabled', async (_event, rawId: unknown, enabled: unknown) => {
+    await ensureBoardsReady()
+    const id = boardIdSchema.parse(rawId)
+    const result = getDb()
+      .prepare('UPDATE board_definitions SET enabled = ?, updated_at = ? WHERE id = ?')
+      .run(z.boolean().parse(enabled) ? 1 : 0, Date.now(), id)
+    if (result.changes === 0) throw i18nError('errors.boards.notAvailable')
+    notifyBoards()
+    return listDefinitions()
+  })
+
+  ipcMain.handle('smartBoards:view', async (_event, rawId: unknown, acknowledge: boolean) => {
+    await ensureBoardsReady()
+    const id = boardIdSchema.parse(rawId)
+    const definition = boardById(id)
+    if (!definition) throw i18nError('errors.boards.notAvailable')
+    const views = await readViews(listDefinitions(), [id])
+    const view = views.get(id)
+    if (!view) throw i18nError('errors.boards.notAvailable')
     if (acknowledge === true) {
       const refs = view.groups.flatMap(({ items }) => items.flatMap(({ members }) => members))
-      if (acknowledgeBoardArrivals(board, refs)) {
+      if (acknowledgeBoardArrivals(id, refs)) {
         view.counts.newCount = 0
         notifyBoards()
       }
     }
     return view
   })
+
   ipcMain.handle(
     'smartBoards:generate',
-    async ({ sender }, id: unknown, input: unknown): Promise<SmartBoardPreview> => {
-      const board = boardSchema.parse(id)
-      const description = z.string().trim().min(1).max(BOARD_DESCRIPTION_LIMIT).parse(input)
-      const before = readBoards()[board].revision
-      const pending = draftsByWindow.get(sender) ?? new Map<SmartBoardId, Draft>()
-      draftsByWindow.set(sender, pending)
-      const draft: Draft = {
-        revision: before,
-        description,
-        token: randomUUID(),
-        expires: 0,
-        rule: null
-      }
-      pending.set(board, draft)
+    async (_event, rawRequest: unknown): Promise<SmartBoardPreview> => {
+      await ensureBoardsReady()
+      const request = z
+        .object({
+          boardId: boardIdSchema.optional(),
+          description: z.string().trim().min(1).max(BOARD_DESCRIPTION_LIMIT)
+        })
+        .parse(rawRequest)
+      const definitions = listDefinitions()
+      const target = request.boardId
+        ? (definitions.find((definition) => definition.id === request.boardId) ?? null)
+        : null
       const [accounts, settings] = await Promise.all([listAccounts(), getUiSettings()])
-      await assertAiEnabled()
+      let generated: GeneratedBoard
       try {
-        draft.rule = await generateRule(board, description, accounts, settings.categories)
+        generated = await generateDraft(request, definitions, accounts, settings.categories)
       } catch {
-        if (pending.get(board) === draft) pending.delete(board)
         throw i18nError('errors.boards.generateFailed')
       }
-      const config = readBoards()
-      if (pending.get(board) !== draft || config[board].revision !== before) {
+      const definition: SmartBoardDefinition = target
+        ? {
+            ...target,
+            title: target.builtIn ? target.title : generated.title,
+            icon: target.builtIn ? target.icon : generated.icon,
+            description: request.description,
+            rule: generated.rule
+          }
+        : {
+            id: `board-${randomUUID().slice(0, 8)}`,
+            title: generated.title,
+            titleKey: null,
+            icon: generated.icon,
+            description: request.description,
+            rule: generated.rule,
+            enabled: true,
+            position: nextPosition(),
+            builtIn: false,
+            revision: 1
+          }
+      const previewDefinitions = target
+        ? definitions.map((item) => (item.id === target.id ? definition : item))
+        : [...definitions, definition]
+      const wanted = previewDefinitions
+        .filter((item) => item.enabled || item.id === definition.id)
+        .map((item) => item.id)
+      const views = await readViews(previewDefinitions, wanted, definition)
+      const view = views.get(definition.id)
+      if (!view) throw i18nError('errors.boards.notAvailable')
+      const token = randomUUID()
+      for (const [existingToken, existingDraft] of drafts) {
+        if (existingDraft.existing && existingDraft.definition.id === definition.id) {
+          drafts.delete(existingToken)
+        }
+      }
+      drafts.set(token, {
+        token,
+        existing: Boolean(target),
+        expectedRevision: target?.revision ?? 0,
+        definition,
+        expires: Date.now() + DRAFT_LIFETIME
+      })
+      return {
+        token,
+        definition,
+        newBoard: !target,
+        view,
+        overview: overviewFromViews(previewDefinitions, views)
+      }
+    }
+  )
+
+  ipcMain.handle('smartBoards:apply', async (_event, rawToken: unknown) => {
+    await ensureBoardsReady()
+    const token = z.string().uuid().parse(rawToken)
+    const draft = drafts.get(token)
+    if (!draft || draft.expires <= Date.now()) throw i18nError('errors.boards.previewStale')
+    const db = getDb()
+    const now = Date.now()
+    if (draft.existing) {
+      const current = boardById(draft.definition.id)
+      if (!current || current.revision !== draft.expectedRevision) {
+        drafts.delete(token)
         throw i18nError('errors.boards.previewStale')
       }
-      config[board] = { ...config[board], rule: draft.rule, description }
-      const views = await readViews(config, SMART_BOARD_IDS, board)
-      const view = views.get(board)
-      if (!view) throw i18nError('errors.boards.notAvailable')
-      draft.expires = Date.now() + DRAFT_LIFETIME
-      return { board, view, overview: overview(views), token: draft.token }
+      const result = db
+        .prepare(
+          `UPDATE board_definitions
+           SET title = ?, icon = ?, description = ?, rule_json = ?, revision = revision + 1, updated_at = ?
+           WHERE id = ?`
+        )
+        .run(
+          draft.definition.builtIn ? current.title : draft.definition.title,
+          draft.definition.builtIn ? current.icon : draft.definition.icon,
+          draft.definition.description,
+          JSON.stringify(draft.definition.rule),
+          now,
+          current.id
+        )
+      if (result.changes === 0) throw i18nError('errors.boards.notAvailable')
+    } else {
+      if (boardById(draft.definition.id)) throw i18nError('errors.boards.previewStale')
+      db.prepare(
+        `INSERT INTO board_definitions
+          (id, title, title_key, icon, description, rule_json, enabled, position, built_in, revision, created_at, updated_at)
+         VALUES (?, ?, NULL, ?, ?, ?, 1, ?, 0, 1, ?, ?)`
+      ).run(
+        draft.definition.id,
+        draft.definition.title,
+        draft.definition.icon,
+        draft.definition.description,
+        JSON.stringify(draft.definition.rule),
+        nextPosition(),
+        now,
+        now
+      )
     }
-  )
-  ipcMain.handle('smartBoards:apply', ({ sender }, id: unknown, token: unknown) => {
-    const board = boardSchema.parse(id)
-    const pending = draftsByWindow.get(sender)
-    const draft = pending?.get(board)
-    const current = readBoards()[board]
-    if (
-      !draft?.rule ||
-      draft.token !== token ||
-      draft.expires <= Date.now() ||
-      draft.revision !== current.revision
-    ) {
-      throw i18nError('errors.boards.previewStale')
-    }
+    drafts.delete(token)
+    notifyBoards()
+    const saved = boardById(draft.definition.id)
+    if (!saved) throw i18nError('errors.boards.notAvailable')
+    return saved
+  })
+
+  ipcMain.handle('smartBoards:duplicate', async (_event, rawId: unknown) => {
+    await ensureBoardsReady()
+    const id = boardIdSchema.parse(rawId)
+    const source = boardById(id)
+    if (!source) throw i18nError('errors.boards.notAvailable')
+    const now = Date.now()
+    const newId = `board-${randomUUID().slice(0, 8)}`
     getDb()
       .prepare(
-        `INSERT INTO smart_board_settings(board, description, rule_json, revision) VALUES (?, ?, ?, 1)
-       ON CONFLICT(board) DO UPDATE SET description = excluded.description,
-         rule_json = excluded.rule_json, revision = smart_board_settings.revision + 1`
+        `INSERT INTO board_definitions
+          (id, title, title_key, icon, description, rule_json, enabled, position, built_in, revision, created_at, updated_at)
+         VALUES (?, ?, NULL, ?, ?, ?, 0, ?, 0, 1, ?, ?)`
       )
-      .run(board, draft.description, JSON.stringify(draft.rule))
-    pending?.delete(board)
+      .run(
+        newId,
+        `${source.title} 2`,
+        source.icon,
+        source.description,
+        source.rule ? JSON.stringify(source.rule) : null,
+        nextPosition(),
+        now,
+        now
+      )
     notifyBoards()
+    const created = boardById(newId)
+    if (!created) throw i18nError('errors.boards.notAvailable')
+    return created
   })
-  ipcMain.handle('smartBoards:complete', (_event, id: unknown, input: unknown) =>
-    complete(boardSchema.parse(id), z.array(refSchema).parse(input))
-  )
-  ipcMain.handle('smartBoards:undo', (_event, id: unknown, batch: unknown) => {
+
+  ipcMain.handle('smartBoards:remove', async (_event, rawId: unknown) => {
+    await ensureBoardsReady()
+    const id = boardIdSchema.parse(rawId)
+    const definition = boardById(id)
+    if (!definition) throw i18nError('errors.boards.notAvailable')
+    if (definition.builtIn) throw i18nError('errors.boards.notAvailable')
+    const db = getDb()
+    db.transaction(() => {
+      db.prepare('DELETE FROM smart_board_completions WHERE board = ?').run(id)
+      db.prepare('DELETE FROM smart_board_suppressions WHERE board = ?').run(id)
+      db.prepare('DELETE FROM board_definitions WHERE id = ?').run(id)
+    })()
+    notifyBoards()
+    return listDefinitions()
+  })
+
+  ipcMain.handle('smartBoards:reorder', async (_event, rawIds: unknown) => {
+    await ensureBoardsReady()
+    const ordered = z.array(boardIdSchema).max(100).parse(rawIds)
+    const current = listDefinitions()
+    const known = new Set(current.map((definition) => definition.id))
+    const ids = [...new Set(ordered.filter((id) => known.has(id)))]
+    for (const definition of current) {
+      if (!ids.includes(definition.id)) ids.push(definition.id)
+    }
+    const db = getDb()
+    const update = db.prepare(
+      'UPDATE board_definitions SET position = ?, updated_at = ? WHERE id = ?'
+    )
+    const now = Date.now()
+    db.transaction(() => {
+      for (const [position, id] of ids.entries()) update.run(position, now, id)
+    })()
+    notifyBoards()
+    return listDefinitions()
+  })
+
+  ipcMain.handle('smartBoards:resetDefault', async (_event, rawId: unknown) => {
+    await ensureBoardsReady()
+    const id = boardIdSchema.parse(rawId)
+    if (!(BUILT_IN_BOARD_IDS as readonly string[]).includes(id)) {
+      throw i18nError('errors.boards.notAvailable')
+    }
+    const builtInId = id as BuiltInBoardId
+    const defaultDefinition = defaultDefinitionFor(builtInId)
+    getDb()
+      .prepare(
+        `UPDATE board_definitions
+         SET description = '', rule_json = ?, revision = revision + 1, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(JSON.stringify(defaultDefinition.rule), Date.now(), id)
+    notifyBoards()
+    const saved = boardById(id)
+    if (!saved) throw i18nError('errors.boards.notAvailable')
+    return saved
+  })
+
+  ipcMain.handle('smartBoards:complete', async (_event, rawId: unknown, input: unknown) => {
+    await ensureBoardsReady()
+    const id = boardIdSchema.parse(rawId)
+    if (!boardById(id)) throw i18nError('errors.boards.notAvailable')
+    return complete(id, z.array(refSchema).parse(input))
+  })
+
+  ipcMain.handle('smartBoards:undo', async (_event, rawId: unknown, batch: unknown) => {
+    await ensureBoardsReady()
+    const id = boardIdSchema.parse(rawId)
     const { changes } = getDb()
       .prepare('DELETE FROM smart_board_completions WHERE board = ? AND batch = ?')
-      .run(boardSchema.parse(id), z.uuid().parse(batch))
+      .run(id, z.uuid().parse(batch))
+    if (changes > 0) notifyBoards()
+  })
+
+  ipcMain.handle('smartBoards:suppress', async (_event, rawId: unknown, input: unknown) => {
+    await ensureBoardsReady()
+    const id = boardIdSchema.parse(rawId)
+    if (!boardById(id)) throw i18nError('errors.boards.notAvailable')
+    return suppress(id, z.array(refSchema).parse(input))
+  })
+
+  ipcMain.handle('smartBoards:unsuppress', async (_event, rawId: unknown, batch: unknown) => {
+    await ensureBoardsReady()
+    const id = boardIdSchema.parse(rawId)
+    const { changes } = getDb()
+      .prepare('DELETE FROM smart_board_suppressions WHERE board = ? AND batch = ?')
+      .run(id, z.uuid().parse(batch))
     if (changes > 0) notifyBoards()
   })
 }

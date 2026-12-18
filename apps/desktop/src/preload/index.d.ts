@@ -6,6 +6,7 @@ import type {
   AppApi,
   ContactsApi,
   DeviceSyncApi,
+  MenuBarApi,
   MessagesApi,
   SettingsApi,
   SyncApi
@@ -25,6 +26,7 @@ declare global {
       contacts: ContactsApi
       deviceSync: DeviceSyncApi
       permissions: PermissionsApi
+      menuBar: MenuBarApi
       app: AppApi
     }
   }

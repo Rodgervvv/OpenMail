@@ -352,6 +352,21 @@ export const THEME_PREFERENCES: {
 export const THEME_DEFAULT: ThemePreference = 'system'
 
 /**
+ * Menu-bar residency is opt-in so existing installs do not gain a new
+ * always-visible system icon without asking. The unread count is a separate
+ * preference because some people want quick access without the number.
+ */
+export type MenuBarSettings = {
+  enabled: boolean
+  showUnreadCount: boolean
+}
+
+export const MENU_BAR_DEFAULT: MenuBarSettings = {
+  enabled: false,
+  showUnreadCount: true
+}
+
+/**
  * What should happen to a message that lands in a category. Discriminated by
  * `kind`; some kinds carry an extra user-provided parameter (folder / command).
  */
@@ -510,6 +525,8 @@ export type UiSettings = {
   windowStyle: WindowStyle
   /** Icon style shown in the sidebar, About page and Dock or taskbar. */
   iconStyle: AppIconStyle
+  /** Whether OpenMail stays available as a native menu-bar / tray extra. */
+  menuBar: MenuBarSettings
   /** Honor the system accent color for selection and focus rings. */
   useSystemAccent: boolean
   /** Language used for AI-generated summaries (`auto` = detect per email). */
@@ -716,6 +733,8 @@ export type SettingsApi = {
   setTheme: (theme: ThemePreference) => Promise<UiSettings>
   setWindowStyle: (style: WindowStyle) => Promise<UiSettings>
   setIconStyle: (style: AppIconStyle) => Promise<UiSettings>
+  /** Persist the menu-bar residency and unread-count switches. */
+  setMenuBar: (settings: MenuBarSettings) => Promise<UiSettings>
   setUseSystemAccent: (enabled: boolean) => Promise<UiSettings>
   setSummaryLanguage: (language: SummaryLanguage) => Promise<UiSettings>
   setUiLanguage: (language: UiLanguage) => Promise<UiSettings>
@@ -1180,6 +1199,8 @@ export type MessagesChange = {
   folder?: MessageFolder
   /** Messages that were durably added in this update, scoped to account and folder. */
   received?: { uid: number; uidValidity: number }[]
+  /** True for arrivals in a previously synchronized inbox, excluding history imports. */
+  newMail?: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -1486,6 +1507,34 @@ export type ExportLogsResult = {
   path?: string
 }
 
+export type AppCommand = 'compose'
+
+/** A request from the native menu-bar surface to the main window. */
+export type AppNavigation = {
+  /** Hash-router path, e.g. `/mail/inbox` or `/settings/menu-bar`. */
+  path: string
+  /** Optional message to select after the inbox finishes loading. */
+  message?: {
+    accountId: string
+    uid: number
+    uidValidity: number
+  }
+  /** Optional command to run after navigation. */
+  command?: AppCommand
+}
+
+/** Actions exposed only to the dedicated menu-bar popover renderer. */
+export type MenuBarApi = {
+  /** Hide the popover, reveal the main window and deliver a navigation intent. */
+  open: (target?: AppNavigation) => Promise<void>
+  /** Reveal the main window and open the compose dialog. */
+  compose: () => Promise<void>
+  /** Hide the popover without changing the main window. */
+  hide: () => Promise<void>
+  /** Quit OpenMail completely, including the resident menu-bar icon. */
+  quit: () => Promise<void>
+}
+
 export type AppApi = {
   info: () => Promise<AppInfo>
   /** The OS UI locale, e.g. `zh-Hans-CN`. Used to resolve the `system` language. */
@@ -1520,4 +1569,8 @@ export type AppApi = {
   exportLogs: (operationId?: string) => Promise<ExportLogsResult>
   onLogsWriting: (handler: (operationId: string) => void) => () => void
   onUpdateState: (handler: (state: UpdateState) => void) => () => void
+  /** Navigation intents sent by the native menu-bar controller. */
+  onNavigate: (handler: (target: AppNavigation) => void) => () => void
+  /** Fires when theme, icon, accent, or interface language changes. */
+  onPreferencesChanged: (handler: () => void) => () => void
 }

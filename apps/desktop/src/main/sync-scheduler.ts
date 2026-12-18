@@ -30,7 +30,11 @@ import { classifyMailSyncFailure } from './imap-errors'
 import { type ImapSyncProgress, syncAccount } from './imap-sync'
 import { imapTransport } from './mail-server'
 import { getSyncState, prunePermanent, updateFlags } from './messages-store'
-import { runAsBackground, withLocalNetworkPermission } from './permission-gate'
+import {
+  promoteMailPermissionPrompt,
+  runAsBackground,
+  withLocalNetworkPermission
+} from './permission-gate'
 import { getPollIntervalMinutes, getSyncFromMs, getUiSettings } from './settings-store'
 import { updateDockBadge } from './window-style'
 
@@ -74,13 +78,15 @@ type RealtimeWorker = {
 export function notifyChanged(
   accountId?: string,
   folder?: MessageFolder,
-  received?: MessagesChange['received']
+  received?: MessagesChange['received'],
+  newMail?: boolean
 ): void {
   for (const win of BrowserWindow.getAllWindows()) {
     win.webContents.send('messages:changed', {
       accountId,
       folder,
-      received
+      received,
+      newMail
     } satisfies MessagesChange)
   }
   scheduleDockBadge()
@@ -201,7 +207,7 @@ function reportProgress(account: MailAccountSyncStatus, event: ImapSyncProgress)
     case 'stored': {
       folder.received += event.uids.length
       const received = event.uids.map((uid) => ({ uid, uidValidity: event.uidValidity }))
-      notifyChanged(account.accountId, event.folder, received)
+      notifyChanged(account.accountId, event.folder, received, event.newMail)
       break
     }
     case 'succeeded':
@@ -230,6 +236,7 @@ function runAccount(account: Account, manual = false, retry = false): Promise<Fe
   const status = getAccountStatus(account)
   const existing = inFlight.get(account.id)
   if (existing) {
+    if (manual) promoteMailPermissionPrompt()
     if (retry && FOLDERS.some((folder) => status.folders[folder].phase === 'failed')) {
       existing.queuedRetry ??= existing.promise.then((result) =>
         existing.abort.signal.aborted ? result : runAccount(account, true, true)

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
@@ -64,6 +66,7 @@ const {
   clearLocalNetworkLookupCache,
   classifyMailSyncFailure,
   getPermissionSnapshot,
+  initPermissionConsent,
   hostNeedsLocalNetworkPermission,
   isLocalNetworkAddress,
   isPermissionDeniedError,
@@ -254,8 +257,8 @@ async function checkOneTimeAndNetwork() {
   )
   assert.equal(
     getPermissionSnapshot().statuses.localNetwork,
-    'needs',
-    'a failed local connection should ask for confirmation again before retrying'
+    'allowed',
+    'ordinary connection failure must preserve authorization'
   )
 
   reset()
@@ -319,6 +322,26 @@ async function checkPlatformsAndSettings() {
 
 try {
   await checkStateMachine()
+  const dir = mkdtempSync(join(tmpdir(), 'openmail-consent-'))
+  try {
+    const path = join(dir, 'consent.json')
+    reset()
+    initPermissionConsent(path)
+    const first = withKeychainPermission('mail', () => 'authorized')
+    await flush()
+    respondToPermission(pending('keychain').id, 'allow')
+    assert.equal(await first, 'authorized')
+    reset()
+    initPermissionConsent(path)
+    assert.equal(
+      await runAsBackground(() => withKeychainPermission('mail', () => 'received')),
+      'received'
+    )
+    assert.equal(getPermissionSnapshot().pending.length, 0)
+    console.log('Keychain consent survives restart without a confirmation.')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
   await checkOneTimeAndNetwork()
   await checkPlatformsAndSettings()
   console.log(

@@ -1,12 +1,11 @@
 import { type Account, accountDisplayName } from '@shared/settings'
 import {
   type SmartBoardView as BoardView,
-  SMART_BOARDS,
   type SmartBoardId,
   type SmartBoardItem,
   smartBoardRefKey
 } from '@shared/smart-boards'
-import { CheckIcon } from 'lucide-react'
+import { CheckCheckIcon, CheckIcon, Loader2Icon, XIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -15,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { useSmartBoardQuery } from '@/hooks/use-smart-board-query'
 import { useI18n } from '@/lib/i18n'
-import { boardDeadline } from '@/lib/smart-board-display'
+import { boardDeadline, smartBoardTitle } from '@/lib/smart-board-display'
 import { cn } from '@/lib/utils'
 import { MessageReader } from '@/pages/inbox'
 
@@ -37,33 +36,42 @@ export function SmartBoardView({
   const [selection, select] = useState<{ item: string; source: string } | null>(null)
   const [pageSizes, setPageSizes] = useState<Record<string, number>>({})
   const [completing, setCompleting] = useState<Set<string>>(new Set())
+  const [removing, setRemoving] = useState<Set<string>>(new Set())
+  const [completingAll, setCompletingAll] = useState(false)
   const inFlight = useRef(new Set<string>())
+  const completingAllRef = useRef(false)
   const items = useMemo(() => view.groups.flatMap(({ items }) => items), [view.groups])
   const selectedItem = items.find((item) => item.key === selection?.item) ?? items[0]
   const selectedMessage =
     selectedItem?.members.find((member) => smartBoardRefKey(member) === selection?.source) ??
     selectedItem?.message
+  // Pin the initial item as well as explicit clicks. A new arrival can sort ahead
+  // of it, and a refresh returns fresh objects even for unchanged messages.
+  const itemKey = selectedItem?.key
+  const { accountId, folder, uid, uidValidity } = selectedMessage ?? {}
   const readerSelection = useMemo(
     () =>
-      selectedMessage
-        ? {
-            accountId: selectedMessage.accountId,
-            folder: selectedMessage.folder,
-            uid: selectedMessage.uid,
-            uidValidity: selectedMessage.uidValidity
-          }
+      accountId && folder && uid !== undefined && uidValidity !== undefined
+        ? { accountId, folder, uid, uidValidity }
         : null,
-    [selectedMessage]
+    [accountId, folder, uid, uidValidity]
   )
+  useEffect(() => {
+    if (!itemKey || !readerSelection) return
+    const source = smartBoardRefKey(readerSelection)
+    if (selection?.item !== itemKey || selection.source !== source) {
+      select({ item: itemKey, source })
+    }
+  }, [itemKey, readerSelection, selection])
   const accountById = useMemo(
     () => new Map(accounts.map((account) => [account.id, account])),
     [accounts]
   )
-  const boardName = t(SMART_BOARDS[board].title)
+  const boardName = smartBoardTitle(view, t)
 
   const complete = useCallback(
     async (item: SmartBoardItem): Promise<void> => {
-      if (preview || inFlight.current.has(item.key)) return
+      if (preview || completingAllRef.current || inFlight.current.has(item.key)) return
       inFlight.current.add(item.key)
       setCompleting(new Set(inFlight.current))
       try {
@@ -100,6 +108,82 @@ export function SmartBoardView({
   const completeSelected = useCallback(() => {
     if (selectedItem) void complete(selectedItem)
   }, [complete, selectedItem])
+
+  const removeFromBoard = useCallback(
+    async (item: SmartBoardItem): Promise<void> => {
+      if (preview || completingAllRef.current || inFlight.current.has(item.key)) return
+      inFlight.current.add(item.key)
+      setRemoving(new Set(inFlight.current))
+      try {
+        const token = await window.api.smartBoards.suppress(
+          board,
+          item.members.map(({ accountId, uid, uidValidity }) => ({
+            accountId,
+            uid,
+            uidValidity
+          }))
+        )
+        if (token) {
+          toast.success(t('boards.removedItem', { board: boardName }), {
+            action: {
+              label: t('common.undo'),
+              onClick: () => {
+                void window.api.smartBoards
+                  .unsuppress(board, token)
+                  .catch((error) => toast.error(errorMessage(error)))
+              }
+            }
+          })
+        }
+      } catch (error) {
+        toast.error(errorMessage(error))
+      } finally {
+        inFlight.current.delete(item.key)
+        setRemoving(new Set(inFlight.current))
+      }
+    },
+    [board, boardName, errorMessage, preview, t]
+  )
+
+  const completeAll = useCallback(async (): Promise<void> => {
+    if (preview || completingAllRef.current || inFlight.current.size > 0 || items.length === 0) {
+      return
+    }
+    const seen = new Set<string>()
+    const refs = items
+      .flatMap((item) => item.members)
+      .filter((message) => {
+        const key = smartBoardRefKey(message)
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+      .map(({ accountId, uidValidity, uid }) => ({ accountId, uidValidity, uid }))
+    if (refs.length === 0) return
+
+    completingAllRef.current = true
+    setCompletingAll(true)
+    try {
+      const token = await window.api.smartBoards.complete(board, refs)
+      if (token) {
+        toast.success(t('boards.completedAll', { board: boardName, count: items.length }), {
+          action: {
+            label: t('common.undo'),
+            onClick: () => {
+              void window.api.smartBoards
+                .undo(board, token)
+                .catch((error) => toast.error(errorMessage(error)))
+            }
+          }
+        })
+      }
+    } catch (error) {
+      toast.error(errorMessage(error))
+    } finally {
+      completingAllRef.current = false
+      setCompletingAll(false)
+    }
+  }, [board, boardName, errorMessage, items, preview, t])
 
   function renderItem(item: SmartBoardItem): React.JSX.Element {
     const { message, verification, deadline } = item
@@ -155,18 +239,34 @@ export function SmartBoardView({
             </div>
           )}
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="no-drag mt-1 size-7 text-muted-foreground hover:text-primary"
-          aria-label={t('boards.completeItem')}
-          title={t('boards.completeItem')}
-          disabled={preview || completing.has(item.key)}
-          onClick={() => void complete(item)}
-        >
-          <CheckIcon />
-        </Button>
+        <div className="mt-1 flex shrink-0 items-center">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="no-drag size-7 text-muted-foreground hover:text-destructive"
+            aria-label={t('boards.removeItem')}
+            title={t('boards.removeItem')}
+            disabled={preview || completing.has(item.key) || completingAll}
+            onClick={() => void removeFromBoard(item)}
+          >
+            <XIcon />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="no-drag size-7 text-muted-foreground hover:text-primary"
+            aria-label={t('boards.completeItem')}
+            title={t('boards.completeItem')}
+            disabled={
+              preview || completing.has(item.key) || removing.has(item.key) || completingAll
+            }
+            onClick={() => void complete(item)}
+          >
+            <CheckIcon />
+          </Button>
+        </div>
       </li>
     )
   }
@@ -175,11 +275,29 @@ export function SmartBoardView({
     <ResizablePanelGroup orientation="horizontal" className="h-full">
       <ResizablePanel id="smart-board-list" defaultSize="38%" minSize="26%">
         <section aria-label={boardName} className="bg-surface flex h-full min-h-0 flex-col">
-          <header className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b px-3">
-            <h1 className="truncate text-sm font-semibold">{boardName}</h1>
-            <span className="shrink-0 text-xs text-muted-foreground">
-              {t('boards.openCount', { count: view.counts.total })}
-            </span>
+          <header className="drag flex min-h-11 shrink-0 items-center justify-between gap-2 border-b px-3 select-none">
+            <h1 className="min-w-0 truncate text-sm font-semibold">
+              {t('boards.titleWithCount', { board: boardName, count: view.counts.total })}
+            </h1>
+            {!preview && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="no-drag h-7 shrink-0 gap-1 rounded-lg bg-primary/10 px-2 text-xs font-medium text-primary hover:bg-primary/15"
+                disabled={
+                  items.length === 0 || completingAll || completing.size > 0 || removing.size > 0
+                }
+                onClick={() => void completeAll()}
+              >
+                {completingAll ? (
+                  <Loader2Icon className="size-3.5 motion-safe:animate-spin" />
+                ) : (
+                  <CheckCheckIcon className="size-3.5" />
+                )}
+                {t(completingAll ? 'boards.completingAll' : 'boards.completeAll')}
+              </Button>
+            )}
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
             {items.length === 0 && (
@@ -223,7 +341,7 @@ export function SmartBoardView({
       <ResizablePanel id="smart-board-reader" defaultSize="62%" minSize="35%">
         <div className="bg-surface flex h-full min-h-0 flex-col">
           {selectedItem && selectedItem.members.length > 1 && (
-            <label className="flex min-w-0 shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs text-muted-foreground">
+            <label className="drag flex min-w-0 shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs text-muted-foreground select-none">
               <span className="shrink-0">
                 {t('boards.conversationCount', { count: selectedItem.members.length })}
               </span>
@@ -276,7 +394,9 @@ export function SmartBoardPage({ board }: { board: SmartBoardId }): React.JSX.El
         .catch(() => {})
     }
     reload()
-    const off = window.api.messages.onChanged(reload)
+    const off = window.api.messages.onChanged((change) => {
+      if (!change.folder) reload()
+    })
     return () => {
       current = false
       off()

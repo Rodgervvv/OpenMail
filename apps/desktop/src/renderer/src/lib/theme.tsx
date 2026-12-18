@@ -176,6 +176,28 @@ export function ThemeProvider({ children }: { children: React.ReactNode }): Reac
     }
   }, [])
 
+  useEffect(() => {
+    let active = true
+    const off = window.api.app.onPreferencesChanged(() => {
+      window.api.settings
+        .get()
+        .then((current) => {
+          if (!active) return
+          setPreferenceState((prev) => (prev === current.theme ? prev : current.theme))
+          setWindowStyleState((prev) => (prev === current.windowStyle ? prev : current.windowStyle))
+          setIconStyleState((prev) => (prev === current.iconStyle ? prev : current.iconStyle))
+          setUseSystemAccentState((prev) =>
+            prev === current.useSystemAccent ? prev : current.useSystemAccent
+          )
+        })
+        .catch(() => {})
+    })
+    return () => {
+      active = false
+      off()
+    }
+  }, [])
+
   // Style and density are applied together, so one effect covering both
   // avoids the two fighting each other when only one changes.
   useEffect(() => {

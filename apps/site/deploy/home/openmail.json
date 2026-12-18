@@ -1,0 +1,50 @@
+{
+  "$schema": "../schema/product.schema.json",
+  "slug": "openmail",
+  "name": "OpenMail",
+  "tagline": "开源无广告，能接入自有 AI 的桌面邮箱",
+  "category": "tool",
+  "accent": "navy",
+  "icon": "grid",
+  "url": "https://openmail.rodger.top/",
+  "order": 90,
+  "deployPath": "/opt/openmail/current",
+  "updatedAt": "2026-12-18",
+  "intro": [
+    "OpenMail 是一款完全开源、免费、无广告的桌面邮件客户端，支持 macOS 和 Windows。接入自己的 AI API，就能给来信分类、生成摘要、标出待回复。",
+    "官网展示了插件式邮件汇总板块。用一句话描述想看的邮件，AI 生成规则，先在本机预览，再决定是否应用。当前正式版 v2.1.0 已内置智能板块。"
+  ],
+  "modules": [
+    {
+      "name": "完全开源，无广告",
+      "desc": "客户端源码按 MIT 许可公开。多个邮箱放在一起看，邮件列表里不插广告。"
+    },
+    {
+      "name": "自有 AI API",
+      "desc": "支持 OpenAI 兼容接口、Anthropic 和 Google Gemini。不接 AI 也能正常收发邮件。"
+    },
+    {
+      "name": "智能板块",
+      "desc": "重要、待处理和验证码可单独开关，用自然语言生成筛选、分组和排序规则。"
+    }
+  ],
+  "facts": [
+    {
+      "label": "支持平台",
+      "value": "macOS Apple Silicon / Intel · Windows x64 / ARM64"
+    },
+    {
+      "label": "价格与许可",
+      "value": "免费 · 无广告 · MIT 开源"
+    },
+    {
+      "label": "产品形态",
+      "value": "Electron 桌面客户端 + 静态官网"
+    },
+    {
+      "label": "入口域名",
+      "value": "openmail.rodger.top",
+      "href": "https://openmail.rodger.top/"
+    }
+  ]
+}

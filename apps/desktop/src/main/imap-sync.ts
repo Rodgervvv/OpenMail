@@ -56,7 +56,7 @@ export type SyncResult = {
 
 export type ImapSyncProgress = { folder: MessageFolder } & (
   | { type: 'receiving' | 'changed' | 'unavailable' }
-  | { type: 'stored'; uidValidity: number; uids: number[] }
+  | { type: 'stored'; uidValidity: number; uids: number[]; newMail?: boolean }
   | { type: 'succeeded'; at: number }
   | { type: 'failed'; error: unknown }
 )
@@ -447,11 +447,18 @@ export async function syncAccount(
         }
         if (batch.length === 0) return
         upsertMessages(batch)
-        if (state.lastSyncMs !== null && state.uidValidity === uidValidity) {
+        const newMail = (state.lastSyncMs ?? 0) > 0 && state.uidValidity === uidValidity
+        if (newMail) {
           noteBoardArrivals(account.id, batch)
         }
         added += batch.length
-        report({ folder: 'inbox', type: 'stored', uidValidity, uids: batch.map((m) => m.uid) })
+        report({
+          folder: 'inbox',
+          type: 'stored',
+          uidValidity,
+          uids: batch.map((m) => m.uid),
+          newMail
+        })
         // Join any older rows already in this thread onto its true root.
         for (const m of batch) {
           if (m.threadKey && m.inReplyTo) {
