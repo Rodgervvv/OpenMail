@@ -1261,6 +1261,10 @@
     "en": "Sync",
     "zh-CN": "同步"
   },
+  "settings.navMenuBar": {
+    "en": "Menu bar",
+    "zh-CN": "菜单栏"
+  },
   "settings.navAppearance": {
     "en": "Appearance",
     "zh-CN": "外观"
@@ -1412,6 +1416,130 @@
   "appearance.languageChineseHint": {
     "en": "Use Simplified Chinese throughout the interface.",
     "zh-CN": "整个界面使用简体中文。"
+  },
+  "menuBar.title": {
+    "en": "Menu bar",
+    "zh-CN": "菜单栏"
+  },
+  "menuBar.description": {
+    "en": "Keep OpenMail within reach from the menu bar, even after the main window is closed.",
+    "zh-CN": "让 OpenMail 常驻菜单栏，关闭主窗口后也能随时查看和处理邮件。"
+  },
+  "menuBar.enable": {
+    "en": "Keep OpenMail in the menu bar",
+    "zh-CN": "在菜单栏常驻 OpenMail"
+  },
+  "menuBar.enableHint": {
+    "en": "Show an OpenMail icon at the top of the screen. Click it for recent unread mail, quick actions, and settings.",
+    "zh-CN": "在屏幕顶部显示 OpenMail 图标，点击即可查看最近未读邮件、快捷操作和设置。"
+  },
+  "menuBar.enableSwitch": {
+    "en": "Enable menu bar icon",
+    "zh-CN": "开启菜单栏图标"
+  },
+  "menuBar.showUnreadCount": {
+    "en": "Show unread count",
+    "zh-CN": "显示未读数量"
+  },
+  "menuBar.showUnreadCountHint": {
+    "en": "Show the inbox unread count beside the icon. More than 99 unread messages appear as 99+.",
+    "zh-CN": "在图标旁显示收件箱未读数，超过 99 封时显示 99+。"
+  },
+  "menuBar.unreadCountSwitch": {
+    "en": "Show unread count in menu bar",
+    "zh-CN": "在菜单栏显示未读数量"
+  },
+  "menuBar.preview": {
+    "en": "Preview",
+    "zh-CN": "效果预览"
+  },
+  "menuBar.previewHint": {
+    "en": "A compact inbox opens right below the icon without switching away from what you are doing.",
+    "zh-CN": "点击图标即可展开紧凑收件箱，不打断当前工作。"
+  },
+  "menuBar.unreadCount": {
+    "en": "{count} unread",
+    "zh-CN": "{count} 封未读"
+  },
+  "menuBar.tipOpen": {
+    "en": "Click the icon to jump straight to recent unread messages or the original email.",
+    "zh-CN": "点击图标即可查看最近未读邮件，并直接打开原邮件。"
+  },
+  "menuBar.tipActions": {
+    "en": "Write a new message, fetch mail, or open settings without opening the full window first.",
+    "zh-CN": "无需先打开主窗口，就能写邮件、收取新邮件或进入设置。"
+  },
+  "menuBar.tipResident": {
+    "en": "Closing the main window leaves OpenMail in the menu bar. Right-click the icon and choose Quit to exit completely.",
+    "zh-CN": "关闭主窗口后仍在菜单栏运行；需要完全退出时，右键点击图标并选择“退出 OpenMail”。"
+  },
+  "menuBar.statusOn": {
+    "en": "Menu bar icon is visible",
+    "zh-CN": "菜单栏图标已显示"
+  },
+  "menuBar.statusOff": {
+    "en": "Menu bar icon is hidden",
+    "zh-CN": "菜单栏图标已隐藏"
+  },
+  "menuBar.recentUnread": {
+    "en": "Recent unread",
+    "zh-CN": "最近未读"
+  },
+  "menuBar.emptyTitle": {
+    "en": "You're all caught up",
+    "zh-CN": "全部处理完了"
+  },
+  "menuBar.emptyBody": {
+    "en": "There are no unread messages in your inbox.",
+    "zh-CN": "收件箱里没有未读邮件。"
+  },
+  "menuBar.noAccountsTitle": {
+    "en": "No mail accounts yet",
+    "zh-CN": "还没有邮箱账户"
+  },
+  "menuBar.noAccountsBody": {
+    "en": "Open OpenMail to connect your first mailbox.",
+    "zh-CN": "打开 OpenMail 连接你的第一个邮箱。"
+  },
+  "menuBar.loadFailed": {
+    "en": "Couldn't load mail.",
+    "zh-CN": "无法加载邮件。"
+  },
+  "menuBar.syncFailed": {
+    "en": "Couldn't fetch new mail.",
+    "zh-CN": "收取新邮件失败。"
+  },
+  "menuBar.syncing": {
+    "en": "Fetching mail…",
+    "zh-CN": "正在收取邮件…"
+  },
+  "menuBar.compose": {
+    "en": "New message",
+    "zh-CN": "写邮件"
+  },
+  "menuBar.sync": {
+    "en": "Fetch new mail",
+    "zh-CN": "收取新邮件"
+  },
+  "menuBar.openInbox": {
+    "en": "Open Inbox",
+    "zh-CN": "打开收件箱"
+  },
+  "menuBar.settings": {
+    "en": "Settings",
+    "zh-CN": "设置"
+  },
+  "menuBar.openApp": {
+    "en": "Open OpenMail",
+    "zh-CN": "打开 OpenMail"
+  },
+  "menuBar.quit": {
+    "en": "Quit OpenMail",
+    "zh-CN": "退出 OpenMail"
+  },
+  "menuBar.tooltipUnread": {
+    "en": "OpenMail — {count} unread",
+    "zh-CN": "OpenMail — {count} 封未读"
   },
   "ai.title": {
     "en": "AI API",
@@ -2967,6 +3095,94 @@
     "en": "To do",
     "zh-CN": "待处理"
   },
+  "boards.award": {
+    "en": "Awards",
+    "zh-CN": "中标"
+  },
+  "boards.awardPending": {
+    "en": "Needs confirmation",
+    "zh-CN": "待确认"
+  },
+  "boards.awardConfirmed": {
+    "en": "Award results",
+    "zh-CN": "中标结果"
+  },
+  "boards.new": {
+    "en": "New board",
+    "zh-CN": "新建板块"
+  },
+  "boards.builtIn": {
+    "en": "Built-in",
+    "zh-CN": "内置板块"
+  },
+  "boards.custom": {
+    "en": "Custom",
+    "zh-CN": "自定义板块"
+  },
+  "boards.moveUp": {
+    "en": "Move {board} up",
+    "zh-CN": "上移「{board}」"
+  },
+  "boards.moveDown": {
+    "en": "Move {board} down",
+    "zh-CN": "下移「{board}」"
+  },
+  "boards.manageHint": {
+    "en": "Create, edit, reorder and switch boards only here. The mailbox sidebar shows enabled boards for everyday use.",
+    "zh-CN": "新建、编辑、排序和开关只在设置中完成；邮箱侧栏只显示已启用的日常入口。"
+  },
+  "boards.editBuiltInHint": {
+    "en": "Describe how this built-in board should refine its matching, grouping or sorting.",
+    "zh-CN": "用自然语言调整这个内置板块的筛选、分组或排序，预览后再应用。"
+  },
+  "boards.editCustomHint": {
+    "en": "Describe the change you want. Nothing is saved until you review and apply the preview.",
+    "zh-CN": "描述你想怎么调整。先查看预览，确认后才会保存新版本。"
+  },
+  "boards.newHint": {
+    "en": "Describe what the board should collect and how it should present it. AI drafts the rule; OpenMail validates and renders it.",
+    "zh-CN": "描述想收集什么、怎样分组和呈现。AI 起草规则，OpenMail 校验并渲染，预览后才保存。"
+  },
+  "boards.visibleInSidebar": {
+    "en": "Shown in sidebar",
+    "zh-CN": "显示在侧栏"
+  },
+  "boards.hiddenFromSidebar": {
+    "en": "Hidden from sidebar",
+    "zh-CN": "不显示在侧栏"
+  },
+  "boards.duplicate": {
+    "en": "Duplicate",
+    "zh-CN": "复制板块"
+  },
+  "boards.resetDefault": {
+    "en": "Restore defaults",
+    "zh-CN": "恢复默认"
+  },
+  "boards.remove": {
+    "en": "Delete board",
+    "zh-CN": "删除板块"
+  },
+  "boards.saveAndEnable": {
+    "en": "Save and enable",
+    "zh-CN": "保存并启用"
+  },
+  "boards.duplicated": {
+    "en": "Board copied. It is disabled until you enable it.",
+    "zh-CN": "板块已复制，启用后会显示在侧栏。"
+  },
+  "boards.removeConfirm": {
+    "en": "Delete the custom board “{board}”? Emails and other boards are not changed.",
+    "zh-CN": "删除自定义板块「{board}」？原始邮件和其他板块不会改变。"
+  },
+  "boards.removed": {
+    "en": "Custom board deleted.",
+    "zh-CN": "自定义板块已删除。"
+  },
+  "boards.resetDone": {
+    "en": "Built-in defaults restored.",
+    "zh-CN": "已恢复内置默认配置。"
+  },
   "boards.importantDetail": {
     "en": "See urgent mail first",
     "zh-CN": "优先看紧急来信"
@@ -3071,6 +3287,22 @@
     "en": "{count} unfinished",
     "zh-CN": "{count} 项未完成"
   },
+  "boards.titleWithCount": {
+    "en": "{board} ({count})",
+    "zh-CN": "{board}（{count}）"
+  },
+  "boards.completeAll": {
+    "en": "Complete all",
+    "zh-CN": "一键完成"
+  },
+  "boards.completingAll": {
+    "en": "Completing…",
+    "zh-CN": "正在完成…"
+  },
+  "boards.completedAll": {
+    "en": "Completed {count} items in {board}",
+    "zh-CN": "已在「{board}」完成 {count} 项"
+  },
   "boards.empty": {
     "en": "Nothing to handle in this board.",
     "zh-CN": "这个板块暂无待处理邮件。"
@@ -3107,10 +3339,6 @@
     "en": "Expires {time}",
     "zh-CN": "{time} 到期"
   },
-  "boards.expiryUnknown": {
-    "en": "Expiry not specified",
-    "zh-CN": "未注明有效期"
-  },
   "boards.deadline": {
     "en": "Due {time}",
     "zh-CN": "{time} 截止"
@@ -3122,6 +3350,14 @@
   "boards.completeItem": {
     "en": "Complete in this board",
     "zh-CN": "在此板块完成"
+  },
+  "boards.removeItem": {
+    "en": "Remove from this board",
+    "zh-CN": "移出此板块"
+  },
+  "boards.removedItem": {
+    "en": "Removed from {board}. The email and other boards are unchanged.",
+    "zh-CN": "已从「{board}」移出；原邮件和其他板块不受影响。"
   },
   "boards.completed": {
     "en": "Completed in {board}",
@@ -3496,8 +3732,8 @@
     "zh-CN": "使用时确认"
   },
   "permissionsPage.status.allowed": {
-    "en": "Allowed this session",
-    "zh-CN": "本次已允许"
+    "en": "Allowed",
+    "zh-CN": "已允许"
   },
   "permissionsPage.status.denied": {
     "en": "Not allowed",

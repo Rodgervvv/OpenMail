@@ -1,5 +1,6 @@
 import { app, type BrowserWindow, nativeTheme, systemPreferences } from 'electron'
 import type { ThemePreference, WindowStyle } from '../shared/settings'
+import { updateMenuBarUnreadBadge } from './menu-bar'
 import { countUnreadInbox } from './messages-store'
 
 /**
@@ -61,11 +62,13 @@ export function systemAccentColor(): string | null {
  * numeric badge; clearing it at zero follows the platform convention.
  */
 export function updateDockBadge(): void {
-  if (process.platform !== 'darwin' && process.platform !== 'win32') return
-  try {
-    const total = countUnreadInbox()
-    app.setBadgeCount(total > 0 ? total : 0)
-  } catch {
-    // The scheduler can fire before the DB is ready on a very early tick.
+  if (process.platform === 'darwin' || process.platform === 'win32') {
+    try {
+      const total = countUnreadInbox()
+      app.setBadgeCount(total > 0 ? total : 0)
+    } catch {
+      // The scheduler can fire before the DB is ready on a very early tick.
+    }
   }
+  updateMenuBarUnreadBadge()
 }

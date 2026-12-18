@@ -41,6 +41,7 @@ import type {
   EmailDraft,
   ExportLogsResult,
   MailFetchRequest,
+  MenuBarSettings,
   MessageFolder,
   MessagesQuery,
   SenderGroupingConfig,
@@ -75,6 +76,14 @@ import { setMessageFlagged, setMessageSeen } from './imap-sync'
 import { testImapAuth } from './imap-test'
 import { getLogFilePath, readLogFiles } from './logger'
 import * as macContacts from './mac-contacts'
+import {
+  applyMenuBarSettings,
+  composeFromMenuBar,
+  hideMenuBarPopover,
+  isMenuBarWindow,
+  openMenuBarTarget,
+  refreshMenuBarLanguage
+} from './menu-bar'
 import * as messages from './messages-store'
 import * as pendingArchive from './pending-archive'
 import {
@@ -178,6 +187,12 @@ async function buildLogBundle(): Promise<string> {
   const logs = await readLogFiles()
   lines.push(logs || '(no log output captured yet)')
   return lines.join('\n')
+}
+
+function broadcastPreferencesChanged(): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('app:preferencesChanged')
+  }
 }
 
 export function registerIpcHandlers(): void {
@@ -373,26 +388,43 @@ export function registerIpcHandlers(): void {
     const next = await store.setTheme(theme)
     // Mirror the scheme onto AppKit so native menus/dialogs follow along.
     applyThemeSource(next.theme)
+    broadcastPreferencesChanged()
     return next
   })
 
   ipcMain.handle('settings:setWindowStyle', async (_event, style: WindowStyle) => {
     const next = await store.setWindowStyle(style)
-    for (const win of BrowserWindow.getAllWindows()) {
-      applyWindowStyle(win, next.windowStyle)
-    }
+    for (const win of BrowserWindow.getAllWindows())
+      if (!isMenuBarWindow(win)) applyWindowStyle(win, next.windowStyle)
+    broadcastPreferencesChanged()
     return next
   })
 
   ipcMain.handle('settings:setIconStyle', async (_event, style: AppIconStyle) => {
     const next = await store.setIconStyle(style)
     applyAppIcon(next.iconStyle)
+    broadcastPreferencesChanged()
     return next
   })
 
-  ipcMain.handle('settings:setUseSystemAccent', (_event, enabled: boolean) =>
-    store.setUseSystemAccent(enabled)
-  )
+  ipcMain.handle('settings:setMenuBar', async (_event, config: MenuBarSettings) => {
+    const next = await store.setMenuBar(config)
+    await applyMenuBarSettings(next.menuBar)
+    if (
+      !next.menuBar.enabled &&
+      process.platform !== 'darwin' &&
+      BrowserWindow.getAllWindows().length === 0
+    ) {
+      app.quit()
+    }
+    return next
+  })
+
+  ipcMain.handle('settings:setUseSystemAccent', async (_event, enabled: boolean) => {
+    const next = await store.setUseSystemAccent(enabled)
+    broadcastPreferencesChanged()
+    return next
+  })
 
   ipcMain.handle('settings:setSummaryLanguage', async (_event, language: SummaryLanguage) => {
     await store.assertAiEnabled()
@@ -401,9 +433,12 @@ export function registerIpcHandlers(): void {
     return next
   })
 
-  ipcMain.handle('settings:setUiLanguage', (_event, language: UiLanguage) =>
-    store.setUiLanguage(language)
-  )
+  ipcMain.handle('settings:setUiLanguage', async (_event, language: UiLanguage) => {
+    const next = await store.setUiLanguage(language)
+    await refreshMenuBarLanguage()
+    broadcastPreferencesChanged()
+    return next
+  })
 
   ipcMain.handle(
     'settings:setAiReplyPreferences',
@@ -427,6 +462,14 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('settings:resetAiUsage', async () => {
     await store.assertAiEnabled()
     return store.resetAiUsage()
+  })
+
+  // Resident menu bar / tray
+  ipcMain.handle('menuBar:open', (_event, target?: unknown) => openMenuBarTarget(target))
+  ipcMain.handle('menuBar:compose', () => composeFromMenuBar())
+  ipcMain.handle('menuBar:hide', () => hideMenuBarPopover())
+  ipcMain.handle('menuBar:quit', () => {
+    app.quit()
   })
 
   // Cross-device sync

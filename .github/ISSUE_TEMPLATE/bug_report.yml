@@ -15,7 +15,7 @@ body:
     attributes:
       label: OpenMail version
       description: Settings → About shows it.
-      placeholder: 2.0.0
+      placeholder: 2.1.0
     validations:
       required: true
   - type: dropdown

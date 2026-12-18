@@ -1,6 +1,7 @@
 export {
   askPermission,
   getPermissionSnapshot,
+  initPermissionConsent,
   isPermissionDeniedError,
   openPermissionSettings,
   permissionDeniedError,

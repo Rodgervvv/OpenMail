@@ -23,7 +23,6 @@ import {
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  CopyIcon,
   CornerUpLeftIcon,
   CornerUpRightIcon,
   FilterIcon,
@@ -40,11 +39,11 @@ import {
   XIcon
 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ComposeDialog, type ComposeMode } from '@/components/compose-dialog'
 import { MailSyncControl } from '@/components/mail-sync-control'
-import { SmartBoardCode } from '@/components/smart-board-code'
+import { SmartBoardCode, VerificationCodeBox } from '@/components/smart-board-code'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import {
   Select,
@@ -308,6 +307,10 @@ export function InboxPage({
   const { t, language, errorMessage } = useI18n()
   const locale = language
   const params = useParams<{ accountId?: string; id?: string }>()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const linkedAccount = searchParams.get('messageAccount')
+  const linkedUid = searchParams.get('messageUid')
+  const linkedUidValidity = searchParams.get('messageUidValidity')
   const accountId = accountScoped ? params.accountId : undefined
   const categoryId = categoryScoped ? params.id : undefined
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -443,6 +446,40 @@ export function InboxPage({
     setRootNew(new Set())
     setSenderNew(new Set())
   }, [query])
+
+  useEffect(() => {
+    if (!messages || !linkedAccount || !linkedUid) return
+    const uid = Number(linkedUid)
+    if (!Number.isFinite(uid)) return
+    const uidValidity = linkedUidValidity === null ? null : Number(linkedUidValidity)
+    const target = messages.find(
+      (message) =>
+        message.accountId === linkedAccount &&
+        message.uid === uid &&
+        (uidValidity === null ||
+          !Number.isFinite(uidValidity) ||
+          message.uidValidity === uidValidity)
+    )
+    if (!target) return
+    setSenderPane(null)
+    setRootSelection({
+      accountId: target.accountId,
+      folder: target.folder,
+      uid: target.uid,
+      uidValidity: target.uidValidity
+    })
+    setUnreadOnly(false)
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        next.delete('messageAccount')
+        next.delete('messageUid')
+        next.delete('messageUidValidity')
+        return next
+      },
+      { replace: true }
+    )
+  }, [linkedAccount, linkedUid, linkedUidValidity, messages, setSearchParams])
 
   useEffect(() => {
     if (!messages || exitingKeys.size === 0) return
@@ -963,21 +1000,10 @@ export function InboxPage({
   const renderVerificationCode = (message: Message): React.JSX.Element | null => {
     if (!message.isVerification || !message.verificationCode) return null
     return (
-      <div className="flex items-center gap-1.5">
-        <span className="mail-verification-code">{message.verificationCode}</span>
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation()
-            void handleCopyVerificationCode(message)
-          }}
-          className="mail-list-action grid size-6 place-items-center rounded-md"
-          aria-label={t('inbox.copyCode')}
-          title={t('inbox.copyCode')}
-        >
-          <CopyIcon className="size-3.5" />
-        </button>
-      </div>
+      <VerificationCodeBox
+        code={message.verificationCode}
+        onCopy={() => handleCopyVerificationCode(message)}
+      />
     )
   }
 
@@ -2217,6 +2243,36 @@ export function MessageReader({
     ? `${selected.accountId}:${selected.folder}:${selected.uidValidity ?? ''}:${selected.uid}`
     : ''
   const [storedMessage, setMessage] = useState<MessageWithBody | null>(null)
+  const previousPreview = useRef(preview)
+  useEffect(() => {
+    const previous = previousPreview.current
+    previousPreview.current = preview
+    if (!preview || !previous || messageKey(previous) !== messageKey(preview)) return
+    // Refresh metadata in place without replacing body/attachment references or
+    // reopening the iframe when the list is invalidated by new mail.
+    const fields = [
+      'seen',
+      'flagged',
+      'aiSummary',
+      'aiPriority',
+      'aiNeedsReply',
+      'categoryId',
+      'categorizedAt',
+      'archivedAt',
+      'completedAt',
+      'isVerification',
+      'verificationCode'
+    ] as const
+    const changes = Object.fromEntries(
+      fields
+        .filter((field) => previous[field] !== preview[field])
+        .map((field) => [field, preview[field]])
+    )
+    if (Object.keys(changes).length === 0) return
+    setMessage((current) =>
+      current && messageKey(current) === messageKey(preview) ? { ...current, ...changes } : current
+    )
+  }, [preview])
   const [requestState, setRequestState] = useState<ReaderRequestState>({
     key: '',
     status: 'loading'
@@ -2524,7 +2580,7 @@ export function MessageReader({
   return (
     <article className="flex h-full flex-col">
       {readOnlyPreview ? (
-        <div className="flex min-h-11 shrink-0 items-center border-b px-4 text-xs text-muted-foreground">
+        <div className="drag flex min-h-11 shrink-0 items-center border-b px-4 text-xs text-muted-foreground select-none">
           {t('boards.readOnlyPreview')}
         </div>
       ) : (

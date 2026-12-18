@@ -135,123 +135,82 @@ export function countUnreadInbox(): number {
  */
 export function getCounts(): MessageCounts {
   const db = getDb()
-  const inboxRows = db
+  const accountRows = db
     .prepare(
-      `SELECT account_id, COUNT(*) AS n FROM messages_effective
-       WHERE ${UNREAD_INBOX}
-       GROUP BY account_id`
+      `SELECT account_id,
+       SUM(seen = 0 AND effective_archived = 0 AND effective_completed = 0) AS inbox,
+       SUM(seen = 0 AND effective_archived = 1 AND effective_completed = 0) AS archived,
+       SUM(effective_completed = 1) AS completed,
+       SUM(flagged = 1 AND effective_archived = 0 AND effective_completed = 0) AS flagged
+     FROM messages_effective GROUP BY account_id`
     )
-    .all() as { account_id: string; n: number }[]
+    .all() as {
+    account_id: string
+    inbox: number
+    archived: number
+    completed: number
+    flagged: number
+  }[]
   const inboxUnread: Record<string, number> = {}
+  const archiveUnread: Record<string, number> = {}
+  const completedRecent: Record<string, number> = {}
+  const flagged: Record<string, number> = {}
   let inboxUnreadTotal = 0
-  for (const r of inboxRows) {
-    inboxUnread[r.account_id] = r.n
-    inboxUnreadTotal += r.n
+  let archiveUnreadTotal = 0
+  let completedRecentTotal = 0
+  let flaggedTotal = 0
+  for (const row of accountRows) {
+    if (row.inbox) inboxUnread[row.account_id] = row.inbox
+    if (row.archived) archiveUnread[row.account_id] = row.archived
+    if (row.completed) completedRecent[row.account_id] = row.completed
+    if (row.flagged) flagged[row.account_id] = row.flagged
+    inboxUnreadTotal += row.inbox
+    archiveUnreadTotal += row.archived
+    completedRecentTotal += row.completed
+    flaggedTotal += row.flagged
   }
   const categoryRows = db
     .prepare(
-      `SELECT category_id, COUNT(*) AS n FROM messages_effective
-       WHERE seen = 0 AND category_id IS NOT NULL
-         AND effective_archived = 0 AND effective_completed = 0
-       GROUP BY category_id`
+      `SELECT category_id, COUNT(*) AS total, SUM(seen = 0) AS unread,
+      SUM(category_id IS NULL AND categorized_at IS NOT NULL) AS other,
+      SUM(category_id IS NULL AND categorized_at IS NOT NULL AND seen = 0) AS other_unread,
+      SUM(CASE WHEN effective_ai_priority = 'high' AND seen = 0 THEN 1 ELSE 0 END) AS important,
+      SUM(CASE WHEN ai_needs_reply = 1 THEN 1 ELSE 0 END) AS needs_reply,
+      SUM(CASE WHEN ai_needs_reply = 1 AND seen = 0 THEN 1 ELSE 0 END) AS needs_reply_unread,
+      SUM(is_verification = 1 AND seen = 0) AS verification
+     FROM messages_effective WHERE effective_archived = 0 AND effective_completed = 0
+     GROUP BY category_id`
     )
-    .all() as { category_id: string; n: number }[]
+    .all() as {
+    category_id: string | null
+    total: number
+    unread: number
+    other: number
+    other_unread: number
+    important: number
+    needs_reply: number
+    needs_reply_unread: number
+    verification: number
+  }[]
   const categoryUnread: Record<string, number> = {}
-  for (const r of categoryRows) categoryUnread[r.category_id] = r.n
-  const categoryTotalRows = db
-    .prepare(
-      `SELECT category_id, COUNT(*) AS n FROM messages_effective
-       WHERE category_id IS NOT NULL AND effective_archived = 0 AND effective_completed = 0
-       GROUP BY category_id`
-    )
-    .all() as { category_id: string; n: number }[]
   const categoryTotal: Record<string, number> = {}
-  for (const r of categoryTotalRows) categoryTotal[r.category_id] = r.n
-  const otherRow = db
-    .prepare(
-      `SELECT COUNT(*) AS n FROM messages_effective
-       WHERE seen = 0 AND category_id IS NULL AND categorized_at IS NOT NULL
-         AND effective_archived = 0 AND effective_completed = 0`
-    )
-    .get() as { n: number }
-  const otherUnread = otherRow.n
-  const otherTotalRow = db
-    .prepare(
-      `SELECT COUNT(*) AS n FROM messages_effective
-       WHERE category_id IS NULL AND categorized_at IS NOT NULL
-         AND effective_archived = 0 AND effective_completed = 0`
-    )
-    .get() as { n: number }
-  const otherTotal = otherTotalRow.n
-  const importantRow = db
-    .prepare(
-      `SELECT COUNT(*) AS n FROM messages_effective
-       WHERE seen = 0 AND effective_ai_priority = 'high'
-         AND effective_archived = 0 AND effective_completed = 0`
-    )
-    .get() as { n: number }
-  const importantUnread = importantRow.n
-  const needsReplyRow = db
-    .prepare(
-      `SELECT COUNT(*) AS n FROM messages_effective
-       WHERE ai_needs_reply = 1 AND effective_archived = 0 AND effective_completed = 0`
-    )
-    .get() as { n: number }
-  const needsReplyTotal = needsReplyRow.n
-  const needsReplyUnreadRow = db
-    .prepare(
-      `SELECT COUNT(*) AS n FROM messages_effective
-       WHERE ai_needs_reply = 1 AND seen = 0
-         AND effective_archived = 0 AND effective_completed = 0`
-    )
-    .get() as { n: number }
-  const needsReplyUnread = needsReplyUnreadRow.n
-  const verificationUnreadRow = db
-    .prepare(
-      `SELECT COUNT(*) AS n FROM messages_effective
-       WHERE is_verification = 1 AND seen = 0
-         AND effective_archived = 0 AND effective_completed = 0`
-    )
-    .get() as { n: number }
-  const verificationUnread = verificationUnreadRow.n
-  const archiveUnread: Record<string, number> = {}
-  let archiveUnreadTotal = 0
-  const archiveRows = db
-    .prepare(
-      `SELECT account_id, COUNT(*) AS n FROM messages_effective
-       WHERE seen = 0 AND effective_archived = 1 AND effective_completed = 0
-       GROUP BY account_id`
-    )
-    .all() as { account_id: string; n: number }[]
-  for (const r of archiveRows) {
-    archiveUnread[r.account_id] = r.n
-    archiveUnreadTotal += r.n
-  }
-  const completedRows = db
-    .prepare(
-      `SELECT account_id, COUNT(*) AS n FROM messages_effective
-       WHERE effective_completed = 1
-       GROUP BY account_id`
-    )
-    .all() as { account_id: string; n: number }[]
-  const completedRecent: Record<string, number> = {}
-  let completedRecentTotal = 0
-  for (const r of completedRows) {
-    completedRecent[r.account_id] = r.n
-    completedRecentTotal += r.n
-  }
-  const flaggedRows = db
-    .prepare(
-      `SELECT account_id, COUNT(*) AS n FROM messages_effective
-       WHERE flagged = 1 AND effective_archived = 0 AND effective_completed = 0
-       GROUP BY account_id`
-    )
-    .all() as { account_id: string; n: number }[]
-  const flagged: Record<string, number> = {}
-  let flaggedTotal = 0
-  for (const r of flaggedRows) {
-    flagged[r.account_id] = r.n
-    flaggedTotal += r.n
+  let otherUnread = 0
+  let otherTotal = 0
+  let importantUnread = 0
+  let needsReplyTotal = 0
+  let needsReplyUnread = 0
+  let verificationUnread = 0
+  for (const row of categoryRows) {
+    if (row.category_id !== null) {
+      categoryTotal[row.category_id] = row.total
+      if (row.unread) categoryUnread[row.category_id] = row.unread
+    }
+    otherUnread += row.other_unread
+    otherTotal += row.other
+    importantUnread += row.important
+    needsReplyTotal += row.needs_reply
+    needsReplyUnread += row.needs_reply_unread
+    verificationUnread += row.verification
   }
   const folderCounts = getFolderCounts()
   return {
@@ -351,6 +310,17 @@ export function listMessages(query: MessagesQuery): Message[] {
 }
 
 /** Scan the active Inbox without the ordinary list's display limit. */
+export function countActiveBoardMessages(): number {
+  return (
+    getDb()
+      .prepare(
+        'SELECT COUNT(*) AS n FROM messages_effective WHERE effective_archived = 0 AND effective_completed = 0'
+      )
+      .get() as { n: number }
+  ).n
+}
+
+/** Every active cached mail, with the body needed by dynamic board rules. */
 export function* activeBoardMessages(): Iterable<{ message: Message; text: string }> {
   const rows = getDb()
     .prepare(
@@ -1280,6 +1250,7 @@ export function deleteAllForAccount(
   if (includeCompleted) {
     db.prepare(`DELETE FROM completed_messages WHERE account_id = ?`).run(accountId)
     db.prepare(`DELETE FROM smart_board_completions WHERE account_id = ?`).run(accountId)
+    db.prepare(`DELETE FROM smart_board_suppressions WHERE account_id = ?`).run(accountId)
   }
   db.prepare(`DELETE FROM account_sync_state WHERE account_id = ?`).run(accountId)
 }

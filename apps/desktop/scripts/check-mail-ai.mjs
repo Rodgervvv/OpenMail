@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import { assetStubPlugin } from './esbuild-asset-stub.mjs'
 
 /**
  * Offline regressions for the production AI categorization result boundary.
@@ -41,6 +42,7 @@ async function main() {
     write: false,
     logLevel: 'silent',
     plugins: [
+      assetStubPlugin(),
       {
         name: 'openmail-mail-ai-sdk-stub',
         setup(builder) {
@@ -534,6 +536,7 @@ async function checkRealSdkJsonTransport() {
       logLevel: 'silent',
       external: ['ai', '@ai-sdk/anthropic', '@ai-sdk/google', '@ai-sdk/openai-compatible'],
       plugins: [
+        assetStubPlugin(),
         {
           name: 'openmail-ai-sdk-electron-stub',
           setup(builder) {

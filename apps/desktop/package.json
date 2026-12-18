@@ -1,7 +1,7 @@
 {
   "name": "openmail",
   "productName": "OpenMail",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Electron app that polls multiple IMAP email accounts and categorizes messages with AI.",
   "main": "./out/main/index.js",
   "author": {
@@ -29,6 +29,7 @@
     "check:mail-protocol": "node scripts/check-mail-protocol.mjs",
     "check:mail-ai": "node scripts/check-mail-ai.mjs",
     "check:permissions": "node scripts/check-permissions.mjs",
+    "check:menu-bar": "electron-vite build && node scripts/check-menu-bar.mjs",
     "check:smart-boards": "electron-vite build && node scripts/check-smart-boards.mjs",
     "check:sender-grouping": "node scripts/check-sender-grouping.mjs",
     "check:device-sync": "node scripts/check-device-sync.mjs",

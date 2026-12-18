@@ -1,34 +1,37 @@
-import {
-  SMART_BOARD_IDS,
-  type SmartBoardId,
-  type SmartBoardRef,
-  smartBoardRefKey
-} from '../shared/smart-boards'
+import { type SmartBoardRef, smartBoardRefKey } from '../shared/smart-boards'
 
-const arrivals = new Map<string, Set<SmartBoardId>>()
+type Arrival = {
+  all: boolean
+  acknowledged: Set<string>
+}
+
+const arrivals = new Map<string, Arrival>()
 
 export function noteBoardArrivals(
   accountId: string,
   refs: Omit<SmartBoardRef, 'accountId'>[]
 ): void {
   for (const { uid, uidValidity } of refs) {
-    const key = smartBoardRefKey({ accountId, uid, uidValidity })
-    if (!arrivals.has(key)) arrivals.set(key, new Set(SMART_BOARD_IDS))
+    arrivals.set(smartBoardRefKey({ accountId, uid, uidValidity }), {
+      all: true,
+      acknowledged: new Set()
+    })
   }
 }
 
-export function isNewForBoard(board: SmartBoardId, ref: SmartBoardRef): boolean {
-  return arrivals.get(smartBoardRefKey(ref))?.has(board) ?? false
+export function isNewForBoard(board: string, ref: SmartBoardRef): boolean {
+  const arrival = arrivals.get(smartBoardRefKey(ref))
+  return Boolean(arrival?.all && !arrival.acknowledged.has(board))
 }
 
-export function acknowledgeBoardArrivals(board: SmartBoardId, refs: SmartBoardRef[]): boolean {
+export function acknowledgeBoardArrivals(board: string, refs: SmartBoardRef[]): boolean {
   let changed = false
   for (const ref of refs) {
     const key = smartBoardRefKey(ref)
-    const unseen = arrivals.get(key)
-    if (!unseen?.delete(board)) continue
+    const arrival = arrivals.get(key)
+    if (!arrival?.all || arrival.acknowledged.has(board)) continue
+    arrival.acknowledged.add(board)
     changed = true
-    if (unseen.size === 0) arrivals.delete(key)
   }
   return changed
 }

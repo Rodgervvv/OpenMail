@@ -1,15 +1,12 @@
 import {
   type Account,
   accountDisplayName,
-  CATEGORY_COUNT_MODE_DEFAULT,
-  type Category,
-  type CategoryCountMode,
   MAIL_VIEWS,
   type MailView,
   type MessageCounts,
   type UpdateState
 } from '@shared/settings'
-import { SMART_BOARD_IDS, SMART_BOARDS } from '@shared/smart-boards'
+import { smartBoardPath } from '@shared/smart-boards'
 import {
   DownloadIcon,
   FileTextIcon,
@@ -20,8 +17,7 @@ import {
   PenSquareIcon,
   RefreshCwIcon,
   SendIcon,
-  SettingsIcon,
-  TagIcon
+  SettingsIcon
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
@@ -46,9 +42,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useDelayedPending } from '@/hooks/use-delayed-pending'
 import { useSmartBoardQuery } from '@/hooks/use-smart-board-query'
 import { APP_ICON_SOURCES } from '@/lib/app-icons'
-import { categoryIconComponent } from '@/lib/category-icon'
 import { useI18n } from '@/lib/i18n'
-import { SMART_BOARD_ICONS } from '@/lib/smart-board-display'
+import { smartBoardIconComponent, smartBoardTitle } from '@/lib/smart-board-display'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
@@ -112,17 +107,11 @@ export function AppSidebar(): React.JSX.Element {
   const showGlobalIssues =
     mailRoute === 'mail' && (Boolean(view) || scope === 'sent' || scope === 'drafts')
   const [accounts, setAccounts] = useState<Account[]>([])
-  const [categories, setCategories] = useState<Category[]>([])
-  const [allowUncategorized, setAllowUncategorized] = useState(true)
-  const [uncategorizedCountMode, setUncategorizedCountMode] = useState<CategoryCountMode>(
-    CATEGORY_COUNT_MODE_DEFAULT
-  )
   const [counts, setCounts] = useState<MessageCounts>(EMPTY_COUNTS)
   const { value: boards } = useSmartBoardQuery(window.api.smartBoards.overview, 60_000)
-  const enabledBoards = SMART_BOARD_IDS.filter((board) => boards?.[board].enabled)
-  const [dragIndex, setDragIndex] = useState<number | null>(null)
-  const [overIndex, setOverIndex] = useState<number | null>(null)
-  const [overPosition, setOverPosition] = useState<'above' | 'below'>('above')
+  const enabledBoards = (boards ?? [])
+    .filter((board) => board.enabled)
+    .sort((left, right) => left.position - right.position)
   const [composeOpen, setComposeOpen] = useState(false)
   const [updateState, setUpdateState] = useState<UpdateState>({ status: 'idle' })
   const [installing, setInstalling] = useState(false)
@@ -145,54 +134,9 @@ export function AppSidebar(): React.JSX.Element {
     }
   }
 
-  function clearCategoryDrag(): void {
-    setDragIndex(null)
-    setOverIndex(null)
-  }
-
-  function handleCategoryDrop(targetIndex: number): void {
-    const source = dragIndex
-    clearCategoryDrag()
-    if (source === null) return
-    const insertBase = overPosition === 'above' ? targetIndex : targetIndex + 1
-    // After removing the source, subsequent indices shift left by 1.
-    const insertAt = source < insertBase ? insertBase - 1 : insertBase
-    if (source === insertAt) return
-    const previous = categories
-    const next = previous.slice()
-    const [moved] = next.splice(source, 1)
-    next.splice(insertAt, 0, moved)
-    setCategories(next)
-    window.api.settings
-      .reorderCategories(next.map((c) => c.id))
-      .then((s) => setCategories(s.categories))
-      .catch((err) => {
-        setCategories(previous)
-        console.error('[categories] reorder failed:', err)
-      })
-  }
-
   useEffect(() => {
     window.api.accounts.list().then(setAccounts)
   }, [])
-
-  // Re-read categories on every route change so edits made in Settings show
-  // up as soon as the user navigates away from there. Cheap — it's a single
-  // JSON file read in the main process.
-  useEffect(() => {
-    void pathname
-    let cancelled = false
-    window.api.settings.get().then((s) => {
-      if (!cancelled) {
-        setCategories(s.categories)
-        setAllowUncategorized(s.allowUncategorized)
-        setUncategorizedCountMode(s.uncategorizedCountMode)
-      }
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [pathname])
 
   useEffect(() => {
     let timer: number | null = null
@@ -243,9 +187,9 @@ export function AppSidebar(): React.JSX.Element {
   }
 
   return (
-    <Sidebar collapsible="none" className="drag w-full">
-      <SidebarHeader className="h-10 p-0" />
-      <SidebarContent>
+    <Sidebar collapsible="none" className="w-full">
+      <SidebarHeader className="drag h-10 p-0" />
+      <SidebarContent className="no-drag">
         <SidebarGroup className="pb-0">
           <SidebarGroupContent className="space-y-2">
             <div className="no-drag flex items-center gap-2.5 px-2 pb-1">
@@ -300,16 +244,17 @@ export function AppSidebar(): React.JSX.Element {
             <SidebarGroupContent>
               <SidebarMenu>
                 {enabledBoards.map((board) => {
-                  const { path, title } = SMART_BOARDS[board]
-                  const Icon = SMART_BOARD_ICONS[board]
-                  const { total, newCount } = boards[board]
+                  const path = smartBoardPath(board.id)
+                  const title = smartBoardTitle(board, t)
+                  const Icon = smartBoardIconComponent(board.icon)
+                  const { total, newCount } = board
                   const count = newCount || total
                   return (
-                    <SidebarMenuItem key={board}>
+                    <SidebarMenuItem key={board.id}>
                       <SidebarMenuButton asChild className="no-drag" isActive={pathname === path}>
                         <Link to={path}>
                           <Icon />
-                          <span>{t(title)}</span>
+                          <span>{title}</span>
                         </Link>
                       </SidebarMenuButton>
                       {count > 0 && (
@@ -330,96 +275,6 @@ export function AppSidebar(): React.JSX.Element {
                     </SidebarMenuItem>
                   )
                 })}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
-
-        {categories.length > 0 && (
-          <SidebarGroup>
-            <SidebarGroupLabel>{t('nav.categories')}</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {categories.map((category, index) => {
-                  const path = `/category/${category.id}`
-                  const isDragging = dragIndex === index
-                  const isDropTarget = overIndex === index && dragIndex !== null
-                  return (
-                    <SidebarMenuItem
-                      key={category.id}
-                      draggable
-                      onDragStart={(e) => {
-                        setDragIndex(index)
-                        e.dataTransfer.effectAllowed = 'move'
-                        e.dataTransfer.setData('text/plain', category.id)
-                      }}
-                      onDragOver={(e) => {
-                        if (dragIndex === null) return
-                        e.preventDefault()
-                        e.dataTransfer.dropEffect = 'move'
-                        const rect = e.currentTarget.getBoundingClientRect()
-                        const position = e.clientY - rect.top < rect.height / 2 ? 'above' : 'below'
-                        if (overIndex !== index) setOverIndex(index)
-                        if (overPosition !== position) setOverPosition(position)
-                      }}
-                      onDrop={(e) => {
-                        e.preventDefault()
-                        handleCategoryDrop(index)
-                      }}
-                      onDragEnd={clearCategoryDrag}
-                      className={cn(
-                        'no-drag cursor-grab active:cursor-grabbing',
-                        isDragging && 'opacity-40'
-                      )}
-                    >
-                      {isDropTarget && overPosition === 'above' && (
-                        <div className="pointer-events-none absolute inset-x-1 -top-px z-10 h-0.5 rounded-full bg-primary" />
-                      )}
-                      {isDropTarget && overPosition === 'below' && (
-                        <div className="pointer-events-none absolute inset-x-1 -bottom-px z-10 h-0.5 rounded-full bg-primary" />
-                      )}
-                      <SidebarMenuButton
-                        asChild
-                        className="no-drag"
-                        isActive={location.pathname === path}
-                      >
-                        <Link to={path} draggable={false}>
-                          {(() => {
-                            const Icon = categoryIconComponent(category.icon)
-                            return <Icon />
-                          })()}
-                          <span>{category.name}</span>
-                        </Link>
-                      </SidebarMenuButton>
-                      <CountBadge
-                        count={
-                          (category.countMode === 'total'
-                            ? counts.categoryTotal[category.id]
-                            : counts.categoryUnread[category.id]) ?? 0
-                        }
-                      />
-                    </SidebarMenuItem>
-                  )
-                })}
-                {allowUncategorized && (
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      asChild
-                      className="no-drag"
-                      isActive={location.pathname === '/others'}
-                    >
-                      <Link to="/others">
-                        <TagIcon />
-                        <span>{t('nav.other')}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                    <CountBadge
-                      count={
-                        uncategorizedCountMode === 'total' ? counts.otherTotal : counts.otherUnread
-                      }
-                    />
-                  </SidebarMenuItem>
-                )}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

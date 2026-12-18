@@ -37,6 +37,8 @@ import {
   type DeviceSyncSetup,
   type DeviceSyncTransport,
   LOAD_REMOTE_IMAGES_DEFAULT,
+  MENU_BAR_DEFAULT,
+  type MenuBarSettings,
   POLL_DEFAULT_MINUTES,
   POLL_MAX_MINUTES,
   POLL_MIN_MINUTES,
@@ -169,6 +171,7 @@ type PersistedSettings = {
   theme: ThemePreference
   windowStyle: WindowStyle
   iconStyle: AppIconStyle
+  menuBar: MenuBarSettings
   useSystemAccent: boolean
   summaryLanguage: SummaryLanguage
   uiLanguage: UiLanguage
@@ -404,6 +407,7 @@ function makeInitialSettings(): PersistedSettings {
     theme: THEME_DEFAULT,
     windowStyle: WINDOW_STYLE_DEFAULT,
     iconStyle: APP_ICON_STYLE_DEFAULT,
+    menuBar: { ...MENU_BAR_DEFAULT },
     useSystemAccent: true,
     summaryLanguage: SUMMARY_LANGUAGE_DEFAULT,
     uiLanguage: UI_LANGUAGE_DEFAULT,
@@ -580,6 +584,18 @@ function sanitizeAppIconStyle(value: unknown): AppIconStyle {
     : APP_ICON_STYLE_DEFAULT
 }
 
+function sanitizeMenuBar(value: unknown): MenuBarSettings {
+  if (!value || typeof value !== 'object') return { ...MENU_BAR_DEFAULT }
+  const raw = value as Partial<MenuBarSettings>
+  return {
+    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : MENU_BAR_DEFAULT.enabled,
+    showUnreadCount:
+      typeof raw.showUnreadCount === 'boolean'
+        ? raw.showUnreadCount
+        : MENU_BAR_DEFAULT.showUnreadCount
+  }
+}
+
 function sanitizeAiReplyPreferences(value: unknown): AiReplyPreferences {
   if (!value || typeof value !== 'object') return { ...AI_REPLY_PREFERENCES_DEFAULT }
   const raw = value as Partial<AiReplyPreferences>
@@ -720,6 +736,7 @@ async function read(): Promise<PersistedSettings> {
       theme: sanitizeTheme(parsed.theme),
       windowStyle: sanitizeWindowStyle(parsed.windowStyle),
       iconStyle: sanitizeAppIconStyle(parsed.iconStyle),
+      menuBar: sanitizeMenuBar(parsed.menuBar),
       useSystemAccent: typeof parsed.useSystemAccent === 'boolean' ? parsed.useSystemAccent : true,
       summaryLanguage: sanitizeSummaryLanguage(parsed.summaryLanguage),
       uiLanguage: sanitizeUiLanguage(parsed.uiLanguage),
@@ -776,6 +793,7 @@ function toUi(settings: PersistedSettings): UiSettings {
     theme: settings.theme,
     windowStyle: settings.windowStyle,
     iconStyle: settings.iconStyle,
+    menuBar: { ...settings.menuBar },
     useSystemAccent: settings.useSystemAccent,
     summaryLanguage: settings.summaryLanguage,
     uiLanguage: settings.uiLanguage,
@@ -1038,6 +1056,13 @@ export async function setWindowStyle(style: WindowStyle): Promise<UiSettings> {
 export async function setIconStyle(style: AppIconStyle): Promise<UiSettings> {
   const current = await read()
   const next: PersistedSettings = { ...current, iconStyle: sanitizeAppIconStyle(style) }
+  await write(next)
+  return toUi(next)
+}
+
+export async function setMenuBar(settings: MenuBarSettings): Promise<UiSettings> {
+  const current = await read()
+  const next: PersistedSettings = { ...current, menuBar: sanitizeMenuBar(settings) }
   await write(next)
   return toUi(next)
 }

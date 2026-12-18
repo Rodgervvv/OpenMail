@@ -108,6 +108,23 @@ export function LanguageProvider({ children }: { children: React.ReactNode }): R
     }
   }, [])
 
+  useEffect(() => {
+    let active = true
+    const off = window.api.app.onPreferencesChanged(() => {
+      window.api.settings
+        .get()
+        .then((current) => {
+          if (!active) return
+          setPreferenceState((prev) => (prev === current.uiLanguage ? prev : current.uiLanguage))
+        })
+        .catch(() => {})
+    })
+    return () => {
+      active = false
+      off()
+    }
+  }, [])
+
   const setPreference = useCallback(async (next: UiLanguage): Promise<void> => {
     setPreferenceState(next)
     await window.api.settings.setUiLanguage(next)

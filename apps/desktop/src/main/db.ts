@@ -207,6 +207,29 @@ CREATE TABLE IF NOT EXISTS pending_actions (
 CREATE INDEX IF NOT EXISTS idx_pending_actions_batch
   ON pending_actions(batch_id);
 
+CREATE TABLE IF NOT EXISTS board_definitions (
+  id           TEXT PRIMARY KEY,
+  title        TEXT NOT NULL,
+  title_key    TEXT,
+  icon         TEXT NOT NULL DEFAULT 'LayoutList',
+  description  TEXT NOT NULL DEFAULT '',
+  rule_json    TEXT,
+  enabled      INTEGER NOT NULL DEFAULT 1,
+  position     INTEGER NOT NULL DEFAULT 0,
+  built_in     INTEGER NOT NULL DEFAULT 0,
+  revision     INTEGER NOT NULL DEFAULT 1,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_board_definitions_position
+  ON board_definitions(position, created_at);
+
+CREATE TABLE IF NOT EXISTS board_meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS smart_board_settings (
   board       TEXT PRIMARY KEY,
   enabled     INTEGER NOT NULL DEFAULT 1,
@@ -225,6 +248,18 @@ CREATE TABLE IF NOT EXISTS smart_board_completions (
 
 CREATE INDEX IF NOT EXISTS idx_smart_board_completions_batch
   ON smart_board_completions(board, batch);
+
+CREATE TABLE IF NOT EXISTS smart_board_suppressions (
+  board       TEXT NOT NULL,
+  account_id  TEXT NOT NULL,
+  message_key TEXT NOT NULL,
+  batch       TEXT NOT NULL,
+  created_at  INTEGER NOT NULL,
+  PRIMARY KEY (board, account_id, message_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_smart_board_suppressions_batch
+  ON smart_board_suppressions(board, batch);
 `
 
 export function initDb(databasePath?: string): DatabaseType {

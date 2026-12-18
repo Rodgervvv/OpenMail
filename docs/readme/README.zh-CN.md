@@ -19,7 +19,7 @@
 
 <p>
   <a href="https://github.com/Rodgervvv/OpenMail/releases/latest"><img src="https://img.shields.io/badge/Download-2f6feb?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="下载 OpenMail"></a>
-  <a href="https://rodgervvv.github.io/OpenMail/"><img src="https://img.shields.io/badge/Website-2f6feb?style=for-the-badge&amp;logo=safari&amp;logoColor=white" alt="OpenMail 官网"></a>
+  <a href="https://openmail.rodger.top/"><img src="https://img.shields.io/badge/Website-2f6feb?style=for-the-badge&amp;logo=safari&amp;logoColor=white" alt="OpenMail 官网"></a>
   <a href="https://github.com/Rodgervvv/OpenMail"><img src="https://img.shields.io/badge/Source-2f6feb?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="OpenMail 源码"></a>
 </p>
 
@@ -71,7 +71,7 @@ macOS 的 `.zip` 文件供自动更新使用；首次安装请选择 `.dmg`。Wi
 
 ### 首次启动说明
 
-以下说明对应当前的 `v2.0.0` 安装包；下载其他版本时，以该版本的 Release notes 为准。
+以下说明对应当前的 `v2.1.0` 安装包；下载其他版本时，以该版本的 Release notes 为准。
 
 - **macOS：** 当前构建为 ad-hoc 签名、未公证。如果首次启动被系统拦截，请在 Finder 中右键应用并选择**打开**，或运行：
 
@@ -157,20 +157,25 @@ npm run build
 
 **官网**
 
+公开地址：<https://openmail.rodger.top/>
+
 ```bash
 npm --prefix apps/site ci
 npm run site:dev
+./apps/site/deploy.sh
 GITHUB_PAGES=true NEXT_TELEMETRY_DISABLED=1 npm run site:build
 ```
 
-Pages 构建会将静态文件导出到 `apps/site/out`，并为资源路径加上 `/OpenMail/` 前缀。
+`deploy.sh` 构建根路径版本，并在个人服务器上原子切换 `/opt/openmail/current`。
+可选的 Pages 构建会将静态文件导出到 `apps/site/out`，并为资源路径加上
+`/OpenMail/` 前缀。
 
 **仓库结构**
 
 | 路径 | 内容 |
 | --- | --- |
 | [`apps/desktop/`](../../apps/desktop/) | Electron + React 桌面客户端 |
-| [`apps/site/`](../../apps/site/) | 部署到 GitHub Pages 的 Next.js 官网 |
+| [`apps/site/`](../../apps/site/) | 在 openmail.rodger.top 提供服务的 Next.js 官网；也支持 GitHub Pages 构建 |
 | [`packages/contracts/`](../../packages/contracts/) | 文案、服务商预设和同步格式的源头 |
 
 ## 社区

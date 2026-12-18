@@ -22,7 +22,7 @@ cache on your computer.</p>
 
 <p>
   <a href="https://github.com/Rodgervvv/OpenMail/releases/latest"><img src="https://img.shields.io/badge/Download-2f6feb?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="Download OpenMail"></a>
-  <a href="https://rodgervvv.github.io/OpenMail/"><img src="https://img.shields.io/badge/Website-2f6feb?style=for-the-badge&amp;logo=safari&amp;logoColor=white" alt="OpenMail website"></a>
+  <a href="https://openmail.rodger.top/"><img src="https://img.shields.io/badge/Website-2f6feb?style=for-the-badge&amp;logo=safari&amp;logoColor=white" alt="OpenMail website"></a>
   <a href="https://github.com/Rodgervvv/OpenMail"><img src="https://img.shields.io/badge/Source-2f6feb?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="OpenMail source code"></a>
 </p>
 
@@ -89,7 +89,7 @@ The macOS `.zip` files are used by the updater. For a first install, choose the
 
 ### First launch notes
 
-These notes describe the current `v2.0.0` artifacts. Always follow the notes on
+These notes describe the current `v2.1.0` artifacts. Always follow the notes on
 the release you download.
 
 - **macOS:** the build is ad-hoc signed and not notarized. If macOS blocks the
@@ -221,21 +221,25 @@ should be checked with the release artifacts on their target systems.
 
 **Website**
 
+Public site: <https://openmail.rodger.top/>
+
 ```bash
 npm --prefix apps/site ci
 npm run site:dev
+./apps/site/deploy.sh
 GITHUB_PAGES=true NEXT_TELEMETRY_DISABLED=1 npm run site:build
 ```
 
-The Pages build exports static files to `apps/site/out` and prefixes asset URLs
-with `/OpenMail/`.
+`deploy.sh` builds the root-path site and switches `/opt/openmail/current` on
+the personal server. The optional Pages build exports static files to
+`apps/site/out` and prefixes asset URLs with `/OpenMail/`.
 
 **Repository map**
 
 | Path | What's there |
 | --- | --- |
 | [`apps/desktop/`](apps/desktop/) | Electron + React desktop client |
-| [`apps/site/`](apps/site/) | Next.js site deployed to GitHub Pages |
+| [`apps/site/`](apps/site/) | Next.js site served at openmail.rodger.top; GitHub Pages build also supported |
 | [`packages/contracts/`](packages/contracts/) | Strings, provider presets and the sync format |
 
 ## Community

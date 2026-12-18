@@ -16,6 +16,12 @@ html {
   overflow: clip;
 }
 
+html.menu-bar-window,
+html.menu-bar-window body,
+html.menu-bar-window #root {
+  background: transparent !important;
+}
+
 :root {
   --sidebar: hsl(0 0% 98%);
   --sidebar-foreground: hsl(240 5.3% 26.1%);
@@ -25,6 +31,8 @@ html {
   --sidebar-accent-foreground: hsl(240 5.9% 10%);
   --sidebar-border: hsl(220 13% 91%);
   --sidebar-ring: hsl(217.2 91.2% 59.8%);
+  --mail-code-background: #e8f3ef;
+  --mail-code-text: #1c6c56;
 }
 
 .dark {
@@ -36,6 +44,8 @@ html {
   --sidebar-accent-foreground: hsl(240 4.8% 95.9%);
   --sidebar-border: hsl(240 3.7% 15.9%);
   --sidebar-ring: hsl(217.2 91.2% 59.8%);
+  --mail-code-background: #28423e;
+  --mail-code-text: #b0e4d0;
 }
 
 @theme inline {
@@ -51,10 +61,23 @@ html {
 
 @utility drag {
   -webkit-app-region: drag;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 @utility no-drag {
   -webkit-app-region: no-drag;
+}
+
+.drag,
+.drag * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.drag :is(input, textarea, select, [contenteditable='true']) {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* -------------------------------------------------------------------------
@@ -118,8 +141,6 @@ html.use-system-accent {
   --mail-flat-hover: color-mix(in oklab, var(--foreground) 5%, transparent);
   --mail-flat-selection: color-mix(in oklab, var(--mail-accent) 10%, transparent);
   --mail-flat-divider: color-mix(in oklab, var(--foreground) 8%, transparent);
-  --mail-code-background: #e8f3ef;
-  --mail-code-text: #1c6c56;
   --mail-pane-duration: 240ms;
   --mail-pane-fade: 170ms;
   --mail-motion-curve: cubic-bezier(0.22, 1, 0.36, 1);
@@ -144,8 +165,6 @@ html.use-system-accent {
   --mail-selection: color-mix(in oklab, var(--mail-accent) 17%, var(--mail-card));
   --mail-flat-hover: color-mix(in oklab, var(--foreground) 6%, transparent);
   --mail-flat-selection: color-mix(in oklab, var(--mail-accent) 14%, transparent);
-  --mail-code-background: #28423e;
-  --mail-code-text: #b0e4d0;
 }
 
 .use-system-accent .mail-list-stage {
@@ -665,13 +684,50 @@ html.use-system-accent {
   transform: translateX(14px);
 }
 
-.mail-verification-code {
-  padding: 2px 6px;
-  border-radius: 5px;
+.verification-code-box {
+  display: inline-flex;
+  align-items: stretch;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 7px;
   background-color: var(--mail-code-background);
   color: var(--mail-code-text);
+  vertical-align: middle;
+}
+
+.verification-code-value {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px 0 9px;
   font: 600 11px / 1.4 var(--font-mono);
   letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.verification-code-copy {
+  display: grid;
+  min-width: 28px;
+  place-items: center;
+  padding: 0 7px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.verification-code-copy:hover:not(:disabled) {
+  background-color: color-mix(in oklab, currentColor 12%, transparent);
+}
+
+.verification-code-copy:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.verification-code-copy:disabled {
+  cursor: default;
+  opacity: 0.55;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -28,6 +28,7 @@ import type {
   AppApi,
   AppIconStyle,
   AppInfo,
+  AppNavigation,
   CategorizationResult,
   Category,
   CategoryAction,
@@ -48,6 +49,7 @@ import type {
   MailFetchRequest,
   MailMoveFailure,
   MailSyncSnapshot,
+  MenuBarApi,
   Message,
   MessageCounts,
   MessageFolder,
@@ -104,6 +106,7 @@ const settings: SettingsApi = {
     ipcRenderer.invoke('settings:setWindowStyle', style) as Promise<UiSettings>,
   setIconStyle: (style: AppIconStyle) =>
     ipcRenderer.invoke('settings:setIconStyle', style) as Promise<UiSettings>,
+  setMenuBar: (config) => ipcRenderer.invoke('settings:setMenuBar', config) as Promise<UiSettings>,
   setUseSystemAccent: (enabled: boolean) =>
     ipcRenderer.invoke('settings:setUseSystemAccent', enabled) as Promise<UiSettings>,
   setSummaryLanguage: (language: SummaryLanguage) =>
@@ -326,7 +329,29 @@ const appApi: AppApi = {
     return () => {
       ipcRenderer.removeListener('app:updateState', listener)
     }
+  },
+  onNavigate: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, target: AppNavigation): void =>
+      handler(target)
+    ipcRenderer.on('app:navigate', listener)
+    return () => {
+      ipcRenderer.removeListener('app:navigate', listener)
+    }
+  },
+  onPreferencesChanged: (handler) => {
+    const listener = (): void => handler()
+    ipcRenderer.on('app:preferencesChanged', listener)
+    return () => {
+      ipcRenderer.removeListener('app:preferencesChanged', listener)
+    }
   }
+}
+
+const menuBar: MenuBarApi = {
+  open: (target) => ipcRenderer.invoke('menuBar:open', target) as Promise<void>,
+  compose: () => ipcRenderer.invoke('menuBar:compose') as Promise<void>,
+  hide: () => ipcRenderer.invoke('menuBar:hide') as Promise<void>,
+  quit: () => ipcRenderer.invoke('menuBar:quit') as Promise<void>
 }
 
 const smartBoards: SmartBoardsApi = {
@@ -334,10 +359,16 @@ const smartBoards: SmartBoardsApi = {
   overview: () => ipcRenderer.invoke('smartBoards:overview'),
   setEnabled: (board, enabled) => ipcRenderer.invoke('smartBoards:setEnabled', board, enabled),
   view: (board, acknowledge) => ipcRenderer.invoke('smartBoards:view', board, acknowledge),
-  generate: (board, description) => ipcRenderer.invoke('smartBoards:generate', board, description),
-  apply: (board, token) => ipcRenderer.invoke('smartBoards:apply', board, token),
+  generate: (request) => ipcRenderer.invoke('smartBoards:generate', request),
+  apply: (token) => ipcRenderer.invoke('smartBoards:apply', token),
+  duplicate: (board) => ipcRenderer.invoke('smartBoards:duplicate', board),
+  remove: (board) => ipcRenderer.invoke('smartBoards:remove', board),
+  reorder: (orderedIds) => ipcRenderer.invoke('smartBoards:reorder', orderedIds),
+  resetDefault: (board) => ipcRenderer.invoke('smartBoards:resetDefault', board),
   complete: (board, refs) => ipcRenderer.invoke('smartBoards:complete', board, refs),
   undo: (board, batch) => ipcRenderer.invoke('smartBoards:undo', board, batch),
+  suppress: (board, refs) => ipcRenderer.invoke('smartBoards:suppress', board, refs),
+  unsuppress: (board, batch) => ipcRenderer.invoke('smartBoards:unsuppress', board, batch),
   onChanged: (handler) => {
     const listener = (): void => handler()
     ipcRenderer.on('smartBoards:changed', listener)
@@ -354,6 +385,7 @@ const api = {
   contacts,
   deviceSync,
   permissions,
+  menuBar,
   smartBoards,
   app: appApi
 }
