@@ -96,7 +96,7 @@ async function checkRulePrimitives() {
   assert.equal(verificationDetails(message, '请使用 382619 验证你的账号。').expiresAt, null)
   assert.equal(pendingGroup(message, '工作', '工作邮箱'), 'work')
   noteBoardArrivals('work', [{ uid: 1, uidValidity: 1 }])
-  for (const board of ['award', 'pending', 'verification', 'custom-board']) {
+  for (const board of ['important', 'pending', 'verification', 'custom-board']) {
     assert.equal(isNewForBoard(board, { accountId: 'work', uid: 1, uidValidity: 1 }), true)
   }
   assert.equal(
@@ -104,8 +104,8 @@ async function checkRulePrimitives() {
     true
   )
   assert.equal(isNewForBoard('pending', { accountId: 'work', uid: 1, uidValidity: 1 }), false)
-  assert.equal(isNewForBoard('award', { accountId: 'work', uid: 1, uidValidity: 1 }), true)
-  await acknowledgeBoardArrivals('award', [{ accountId: 'work', uid: 1, uidValidity: 1 }])
+  assert.equal(isNewForBoard('important', { accountId: 'work', uid: 1, uidValidity: 1 }), true)
+  await acknowledgeBoardArrivals('important', [{ accountId: 'work', uid: 1, uidValidity: 1 }])
   await acknowledgeBoardArrivals('verification', [{ accountId: 'work', uid: 1, uidValidity: 1 }])
   assert.equal(
     acknowledgeBoardArrivals('verification', [{ accountId: 'work', uid: 1, uidValidity: 1 }]),
@@ -357,7 +357,7 @@ try {
         '登录验证码 382619，10 分钟内有效。',
         null,
         null,
-        null,
+        'high',
         0,
         'github@example.test',
         1,
@@ -384,18 +384,18 @@ try {
       [
         'work',
         7,
-        'award@example.test',
-        '华东项目中标结果通知',
-        '采购中心',
-        'award@example.test',
+        'contract@example.test',
+        '合同今天确认',
+        '客户',
+        'contract@example.test',
         now - 4000,
         0,
-        '经评审确定你单位为中标候选人，请于2个工作日内确认合同材料。',
+        '合同内容已确认，请在今天下班前回传盖章版本。',
         'work',
-        '中标候选人通知',
-        'normal',
+        '合同今天确认',
+        'high',
         0,
-        'award@example.test',
+        'contract@example.test',
         0,
         null
       ]
@@ -448,7 +448,7 @@ try {
   const initial = await api('settings')
   assert.deepEqual(
     initial.slice(0, 3).map((entry) => entry.id),
-    ['award', 'pending', 'verification']
+    ['important', 'pending', 'verification']
   )
   assert.deepEqual(
     initial.slice(0, 3).map((entry) => entry.enabled),
@@ -473,21 +473,24 @@ try {
   assert.equal(grouped.deadline.dateOnly, false)
   assert.equal(grouped.evidence, '请在今天下午5点前确认第二版报价和交期。')
 
-  const award = await api('view', 'award', false)
-  assert.equal(award.counts.total, 1)
-  assert.equal(award.groups[0].labelKey, 'boards.awardPending')
-  const suppressToken = await api('suppress', 'award', [
+  const important = await api('view', 'important', false)
+  assert.equal(important.counts.total, 3)
+  assert.deepEqual(
+    important.groups.map((group) => group.labelKey),
+    ['boards.priority', 'boards.otherImportant']
+  )
+  const suppressToken = await api('suppress', 'important', [
     { accountId: 'work', uid: 7, uidValidity: 1 }
   ])
   assert.equal(typeof suppressToken, 'string')
-  assert.equal((await api('view', 'award', false)).counts.total, 0)
+  assert.equal((await api('view', 'important', false)).counts.total, 2)
   assert.equal(
     (await api('view', 'pending', false)).counts.total,
     2,
     'removing from one board leaves other boards unchanged'
   )
-  await api('unsuppress', 'award', suppressToken)
-  assert.equal((await api('view', 'award', false)).counts.total, 1)
+  await api('unsuppress', 'important', suppressToken)
+  assert.equal((await api('view', 'important', false)).counts.total, 3)
   const verification = await api('view', 'verification', false)
   assert.equal(verification.counts.total, 2)
   assert.equal(verification.groups[0].items[0].verification.platform, 'GitHub')
@@ -501,23 +504,23 @@ try {
   assert.equal(corrected.aiNeedsReply, true)
   console.log('Manual classification preserves importance, pending state and summary.')
 
-  const token = await api('complete', 'award', [{ accountId: 'work', uid: 7, uidValidity: 1 }])
+  const token = await api('complete', 'important', [{ accountId: 'work', uid: 7, uidValidity: 1 }])
   assert.equal(typeof token, 'string')
-  const afterComplete = await api('view', 'award', false)
-  assert.equal(afterComplete.counts.total, 0)
+  const afterComplete = await api('view', 'important', false)
+  assert.equal(afterComplete.counts.total, 2)
   const pendingStill = await api('view', 'pending', false)
   assert.equal(pendingStill.counts.total, 2, 'completing one board leaves other boards intact')
-  await api('undo', 'award', token)
-  assert.equal((await api('view', 'award', false)).counts.total, 1)
+  await api('undo', 'important', token)
+  assert.equal((await api('view', 'important', false)).counts.total, 3)
   console.log('Independent completion and undo preserve the other board.')
 
-  await api('setEnabled', 'award', false)
+  await api('setEnabled', 'important', false)
   const disabled = await api('overview')
-  assert.equal(disabled.find((board) => board.id === 'award').enabled, false)
-  assert.equal(disabled.find((board) => board.id === 'award').total, 0)
+  assert.equal(disabled.find((board) => board.id === 'important').enabled, false)
+  assert.equal(disabled.find((board) => board.id === 'important').total, 0)
   assert.equal(disabled.find((board) => board.id === 'pending').enabled, true)
-  await api('setEnabled', 'award', true)
-  assert.equal((await api('overview')).find((board) => board.id === 'award').total, 1)
+  await api('setEnabled', 'important', true)
+  assert.equal((await api('overview')).find((board) => board.id === 'important').total, 3)
   console.log('Board switches persist and restore counts.')
 
   const description = '只看需要我确认报价或交期的邮件，归到「客户确认」，按截止时间排序。'
@@ -552,7 +555,7 @@ try {
 
   aiMode = 'category'
   const categoryPreview = await api('generate', {
-    boardId: 'award',
+    boardId: 'important',
     description: '只看工作分类中的来信'
   })
   assert.equal(
@@ -615,9 +618,9 @@ try {
     (await api('remove', copied.id)).some((board) => board.id === copied.id),
     false
   )
-  const resetAward = await api('resetDefault', 'award')
-  assert.equal(resetAward.description, '')
-  assert.equal((await api('view', 'award', false)).counts.total, 1)
+  const resetImportant = await api('resetDefault', 'important')
+  assert.equal(resetImportant.description, '')
+  assert.equal((await api('view', 'important', false)).counts.total, 3)
   console.log('A new custom board can be generated, previewed, saved and counted.')
 
   await page.evaluate(() => {
@@ -806,7 +809,7 @@ try {
   }))
   assert.equal(persisted.settings.find((board) => board.id === 'pending').description, description)
   assert.equal(persisted.pending.counts.total, 1)
-  assert.equal(persisted.overview.find((board) => board.id === 'award').total, 1)
+  assert.equal(persisted.overview.find((board) => board.id === 'important').total, 3)
   assert.equal(persisted.overview.find((board) => board.id === 'verification').total, 2)
   console.log('Applied rules, switches and board state survive an application restart.')
 
@@ -839,7 +842,7 @@ try {
   }
   const started = Date.now()
   for (const [route, title] of [
-    ['boards/award', '中标（1）'],
+    ['boards/important', '重要（803）'],
     ['boards/pending', '待处理（1）'],
     ['boards/verification', '验证码（152）']
   ]) {
@@ -891,6 +894,159 @@ try {
   console.log(
     'smart boards: independent switches, preview/apply, grouping, correction and completion checks passed'
   )
+
+  await app.close()
+  app = null
+  {
+    const migrationDb = new Database(join(userData, 'cache.sqlite'))
+    try {
+      const now = Date.now()
+      migrationDb.prepare("DELETE FROM board_definitions WHERE id = 'important'").run()
+      migrationDb
+        .prepare(
+          `INSERT INTO board_definitions
+            (id, title, title_key, icon, description, rule_json, enabled, position, built_in, revision, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          'important',
+          'Important',
+          null,
+          'Bell',
+          'Legacy important description',
+          JSON.stringify({
+            scope: 'built-in',
+            include: [],
+            exclude: [],
+            groups: [],
+            grouping: 'built-in',
+            sort: 'built-in'
+          }),
+          1,
+          9,
+          0,
+          4,
+          now,
+          now
+        )
+      migrationDb
+        .prepare(
+          `INSERT INTO board_definitions
+            (id, title, title_key, icon, description, rule_json, enabled, position, built_in, revision, created_at, updated_at)
+           VALUES (?, ?, ?, ?, '', NULL, 1, ?, 1, 1, ?, ?)`
+        )
+        .run('award', 'Award', 'boards.award', 'Award', 0, now, now)
+      migrationDb
+        .prepare(
+          `INSERT OR REPLACE INTO smart_board_completions(board, account_id, message_key, batch)
+           VALUES ('award', 'work', 'quote@example.test', 'legacy-award-batch')`
+        )
+        .run()
+      migrationDb
+        .prepare(
+          `INSERT OR REPLACE INTO smart_board_suppressions
+            (board, account_id, message_key, batch, created_at)
+           VALUES ('award', 'work', 'quote@example.test', 'legacy-award-batch', ?)`
+        )
+        .run(now)
+    } finally {
+      migrationDb.close()
+    }
+  }
+
+  app = await launchDesktop()
+  const migratedPage = await app.firstWindow({ timeout: 15000 })
+  migratedPage.setDefaultTimeout(8000)
+  await migratedPage.waitForFunction(() => Boolean(window.api?.smartBoards))
+  const migrated = await migratedPage.evaluate(async () => ({
+    settings: await window.api.smartBoards.settings(),
+    view: await window.api.smartBoards.view('important', false)
+  }))
+  assert.equal(
+    migrated.settings.some((board) => board.id === 'award'),
+    false
+  )
+  assert.equal(migrated.settings.filter((board) => board.id === 'important').length, 1)
+  const restoredImportant = migrated.settings.find((board) => board.id === 'important')
+  assert.equal(restoredImportant.builtIn, true)
+  assert.equal(restoredImportant.titleKey, 'inbox.important')
+  assert.equal(restoredImportant.icon, 'Flame')
+  assert.equal(restoredImportant.description, 'Legacy important description')
+  assert.equal(restoredImportant.revision, 4)
+  assert.equal(restoredImportant.position, 0)
+  assert.equal(migrated.view.counts.total, 803)
+  await app.close()
+  app = null
+
+  const verifyDb = new Database(join(userData, 'cache.sqlite'))
+  try {
+    assert.equal(
+      verifyDb
+        .prepare("SELECT COUNT(*) AS count FROM smart_board_completions WHERE board = 'award'")
+        .get().count,
+      0
+    )
+    assert.equal(
+      verifyDb
+        .prepare("SELECT COUNT(*) AS count FROM smart_board_suppressions WHERE board = 'award'")
+        .get().count,
+      0
+    )
+  } finally {
+    verifyDb.close()
+  }
+  console.log('Legacy award state migrates to the built-in Important board without duplicates.')
+
+  const legacyDb = new Database(join(userData, 'cache.sqlite'))
+  try {
+    legacyDb.exec(`
+      DELETE FROM board_definitions;
+      DELETE FROM smart_board_completions;
+      DELETE FROM smart_board_suppressions;
+      DELETE FROM smart_board_settings;
+    `)
+    legacyDb.prepare("DELETE FROM board_meta WHERE key = 'legacy-smart-boards-v1'").run()
+    legacyDb
+      .prepare(
+        `INSERT INTO smart_board_settings(board, enabled, description, rule_json, revision)
+         VALUES ('important', 1, 'Legacy settings description', ?, 2)`
+      )
+      .run(
+        JSON.stringify({
+          scope: 'built-in',
+          include: [],
+          exclude: [],
+          groups: [],
+          grouping: 'built-in',
+          sort: 'built-in'
+        })
+      )
+  } finally {
+    legacyDb.close()
+  }
+
+  app = await launchDesktop()
+  const legacyPage = await app.firstWindow({ timeout: 15000 })
+  legacyPage.setDefaultTimeout(8000)
+  await legacyPage.waitForFunction(() => Boolean(window.api?.smartBoards))
+  const legacyState = await legacyPage.evaluate(async () => ({
+    settings: await window.api.smartBoards.settings(),
+    view: await window.api.smartBoards.view('important', false)
+  }))
+  assert.equal(
+    legacyState.settings.some((board) => board.id === 'award'),
+    false
+  )
+  assert.equal(legacyState.settings.filter((board) => board.id === 'important').length, 1)
+  const legacyImportant = legacyState.settings.find((board) => board.id === 'important')
+  assert.equal(legacyImportant.builtIn, true)
+  assert.equal(legacyImportant.description, 'Legacy settings description')
+  assert.equal(legacyImportant.revision, 2)
+  assert.equal(legacyImportant.titleKey, 'inbox.important')
+  assert.equal(legacyState.view.counts.total, 803)
+  await app.close()
+  app = null
+  console.log('Pre-2.1 settings migrate into the single built-in Important board.')
 } finally {
   if (app) await app.close()
   await new Promise((resolve) => server.close(resolve))

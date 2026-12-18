@@ -1,13 +1,14 @@
 import type { MessageKey } from './i18n'
 import type { Message } from './settings'
 
-export const BUILT_IN_BOARD_IDS = ['award', 'pending', 'verification'] as const
+export const BUILT_IN_BOARD_IDS = ['important', 'pending', 'verification'] as const
 export type BuiltInBoardId = (typeof BUILT_IN_BOARD_IDS)[number]
 export type SmartBoardId = string
 
 export const BOARD_DESCRIPTION_LIMIT = 1200
 
 export const BOARD_ICON_OPTIONS = [
+  'Flame',
   'Award',
   'ListChecks',
   'KeyRound',

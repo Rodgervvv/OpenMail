@@ -29,7 +29,7 @@ import { cn } from '@/lib/utils'
 import { SmartBoardView } from '@/pages/smart-board'
 
 const EXAMPLES = {
-  award: '只看与我相关的中标、成交和中标候选人结果通知，排除普通招标公告，按最新时间排列。',
+  important: '收录重要工作邮件，把账号安全提醒分到「账号安全」，其他重要邮件放在下面。',
   pending: '只看需要我回复、决定或确认的邮件，按截止时间排序。',
   verification: '显示所有登录和验证码邮件，按平台分组，过期的放在下方。',
   new: '收集最近 90 天的生活账单，按待付和已付分组；第二栏显示账单列表，第三栏显示金额、到期日和原邮件。'
@@ -42,7 +42,7 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
   const [aiReady, setAiReady] = useState(false)
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
-  const [selectedId, setSelectedId] = useState<string>('award')
+  const [selectedId, setSelectedId] = useState<string>('important')
   const [edits, setEdits] = useState<Record<string, string>>({})
   const [toggling, setToggling] = useState<string | null>(null)
   const [generating, setGenerating] = useState(false)
@@ -67,7 +67,7 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
       setBoards(next)
       setSelectedId((current) => {
         if (current === 'new' || next.some((board) => board.id === current)) return current
-        return next.find((board) => board.id === 'award')?.id ?? next[0]?.id ?? 'new'
+        return next.find((board) => board.id === 'important')?.id ?? next[0]?.id ?? 'new'
       })
     }
     return next
@@ -91,7 +91,7 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
         setSelectedId((current) =>
           current === 'new' || boardList.some((board) => board.id === current)
             ? current
-            : (boardList.find((board) => board.id === 'award')?.id ?? boardList[0]?.id ?? 'new')
+            : (boardList.find((board) => board.id === 'important')?.id ?? boardList[0]?.id ?? 'new')
         )
       })
       .catch(() => {
@@ -181,7 +181,7 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
     setBusyAction('remove')
     try {
       setBoards(await window.api.smartBoards.remove(selected.id))
-      setSelectedId('award')
+      setSelectedId('important')
       toast.success(t('boards.removed'))
     } catch (error) {
       toast.error(errorMessage(error))
@@ -378,7 +378,7 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
                   const example =
                     selectedId === 'new'
                       ? EXAMPLES.new
-                      : selectedId === 'award' ||
+                      : selectedId === 'important' ||
                           selectedId === 'pending' ||
                           selectedId === 'verification'
                         ? EXAMPLES[selectedId]

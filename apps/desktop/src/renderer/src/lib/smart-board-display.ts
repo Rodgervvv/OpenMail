@@ -6,6 +6,7 @@ import {
   BriefcaseIcon,
   CalendarDaysIcon,
   FileTextIcon,
+  FlameIcon,
   KeyRoundIcon,
   LayoutListIcon,
   ListChecksIcon,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react'
 
 export const SMART_BOARD_ICONS = {
+  Flame: FlameIcon,
   Award: AwardIcon,
   ListChecks: ListChecksIcon,
   KeyRound: KeyRoundIcon,

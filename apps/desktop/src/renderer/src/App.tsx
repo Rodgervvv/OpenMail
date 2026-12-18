@@ -264,7 +264,9 @@ function MainApplication(): React.JSX.Element {
           <Route path="/mail/:folder" element={<MailPage />} />
           <Route path="/mail/:accountId/:folder" element={<MailPage accountScoped />} />
           <Route path="/boards/:boardId" element={<SmartBoardRoute />} />
-          <Route path="/important" element={<Navigate to="/boards/award" replace />} />
+          <Route path="/important" element={<Navigate to="/boards/important" replace />} />
+          <Route path="/award" element={<Navigate to="/boards/important" replace />} />
+          <Route path="/boards/award" element={<Navigate to="/boards/important" replace />} />
           <Route path="/pending" element={<Navigate to="/boards/pending" replace />} />
           <Route path="/verification" element={<Navigate to="/boards/verification" replace />} />
           <Route path="/needs-reply" element={<Navigate to="/boards/pending" replace />} />
