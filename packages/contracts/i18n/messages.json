@@ -3095,18 +3095,6 @@
     "en": "To do",
     "zh-CN": "待处理"
   },
-  "boards.award": {
-    "en": "Awards",
-    "zh-CN": "中标"
-  },
-  "boards.awardPending": {
-    "en": "Needs confirmation",
-    "zh-CN": "待确认"
-  },
-  "boards.awardConfirmed": {
-    "en": "Award results",
-    "zh-CN": "中标结果"
-  },
   "boards.new": {
     "en": "New board",
     "zh-CN": "新建板块"

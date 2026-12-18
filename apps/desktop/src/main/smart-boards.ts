@@ -107,10 +107,10 @@ const BUILT_IN_META: Record<
   BuiltInBoardId,
   { title: string; titleKey: MessageKey; icon: BoardIcon; position: number }
 > = {
-  award: {
-    title: 'Award',
-    titleKey: 'boards.award',
-    icon: 'Award',
+  important: {
+    title: 'Important',
+    titleKey: 'inbox.important',
+    icon: 'Flame',
     position: 0
   },
   pending: {
@@ -128,23 +128,13 @@ const BUILT_IN_META: Record<
 }
 
 const DEFAULT_RULES: Record<BuiltInBoardId, SmartBoardRule> = {
-  award: {
-    scope: 'matching',
-    include: [
-      {
-        field: 'text',
-        terms: ['中标', '成交结果', '成交公告', '中标候选人', '结果公示', '中标通知']
-      }
-    ],
-    exclude: [
-      {
-        field: 'text',
-        terms: ['招标公告', '采购公告', '招标邀请', '询价公告']
-      }
-    ],
+  important: {
+    scope: 'built-in',
+    include: [],
+    exclude: [],
     groups: [],
     grouping: 'built-in',
-    sort: 'newest'
+    sort: 'built-in'
   },
   pending: {
     scope: 'built-in',
@@ -252,42 +242,74 @@ async function migrateLegacyState(): Promise<void> {
     }[]
     const now = Date.now()
     for (const row of rows) {
-      if (row.board === 'pending' || row.board === 'verification') {
-        if (row.description === null && row.rule_json === null && row.revision === 0) continue
-        db.prepare(
-          `UPDATE board_definitions
-           SET description = ?, rule_json = COALESCE(?, rule_json), enabled = ?, revision = ?,
-               updated_at = ?
-           WHERE id = ?`
-        ).run(
-          row.description ?? '',
-          parseSavedRule(row.rule_json) ? row.rule_json : null,
-          row.enabled,
-          Math.max(1, row.revision),
-          now,
-          row.board
-        )
-      } else if (
-        row.board === 'important' &&
-        (row.description || row.rule_json || row.revision > 0)
-      ) {
-        db.prepare(
-          `INSERT OR IGNORE INTO board_definitions
-            (id, title, title_key, icon, description, rule_json, enabled, position, built_in, revision, created_at, updated_at)
-           VALUES ('important', 'Important', NULL, 'Bell', ?, ?, ?, ?, 0, ?, ?, ?)`
-        ).run(
-          row.description ?? '',
-          parseSavedRule(row.rule_json) ? row.rule_json : null,
-          row.enabled,
-          nextPosition(),
-          Math.max(1, row.revision),
-          now,
-          now
-        )
-      }
+      if (!(BUILT_IN_BOARD_IDS as readonly string[]).includes(row.board)) continue
+      if (row.description === null && row.rule_json === null && row.revision === 0) continue
+      db.prepare(
+        `UPDATE board_definitions
+         SET description = ?, rule_json = COALESCE(?, rule_json), enabled = ?, revision = ?,
+             updated_at = ?
+         WHERE id = ?`
+      ).run(
+        row.description ?? '',
+        parseSavedRule(row.rule_json) ? row.rule_json : null,
+        row.enabled,
+        Math.max(1, row.revision),
+        now,
+        row.board
+      )
     }
     metaSet('legacy-smart-boards-v1', '1')
   }
+}
+
+function restoreImportantBoard(): void {
+  const db = getDb()
+  const award = db
+    .prepare("SELECT * FROM board_definitions WHERE id = 'award' AND built_in = 1")
+    .get() as SavedBoardRow | undefined
+  const current = db.prepare("SELECT * FROM board_definitions WHERE id = 'important'").get() as
+    | SavedBoardRow
+    | undefined
+  if (!award && (!current || current.built_in !== 0)) return
+  const meta = BUILT_IN_META.important
+  const now = Date.now()
+  db.transaction(() => {
+    const position = award?.position ?? current?.position ?? meta.position
+    if (current) {
+      db.prepare(
+        `UPDATE board_definitions
+         SET title = ?, title_key = ?, icon = ?, built_in = 1, position = ?, updated_at = ?
+         WHERE id = 'important'`
+      ).run(meta.title, meta.titleKey, meta.icon, position, now)
+    } else {
+      db.prepare(
+        `INSERT INTO board_definitions
+          (id, title, title_key, icon, description, rule_json, enabled, position, built_in, revision, created_at, updated_at)
+         VALUES (?, ?, ?, ?, '', ?, 1, ?, 1, 1, ?, ?)`
+      ).run(
+        'important',
+        meta.title,
+        meta.titleKey,
+        meta.icon,
+        JSON.stringify(DEFAULT_RULES.important),
+        position,
+        now,
+        now
+      )
+    }
+    if (award) {
+      db.prepare("DELETE FROM smart_board_completions WHERE board = 'award'").run()
+      db.prepare("DELETE FROM smart_board_suppressions WHERE board = 'award'").run()
+      db.prepare("DELETE FROM board_definitions WHERE id = 'award' AND built_in = 1").run()
+    }
+    const rows = db
+      .prepare('SELECT id FROM board_definitions ORDER BY position ASC, created_at ASC, id ASC')
+      .all() as { id: string }[]
+    const update = db.prepare(
+      'UPDATE board_definitions SET position = ?, updated_at = ? WHERE id = ?'
+    )
+    for (const [index, row] of rows.entries()) update.run(index, now, row.id)
+  })()
 }
 
 async function syncCategoriesToBoards(): Promise<void> {
@@ -332,6 +354,7 @@ async function ensureBoardsReady(): Promise<void> {
     readyPromise = (async () => {
       seedBuiltIns()
       await migrateLegacyState()
+      restoreImportantBoard()
     })().catch((error) => {
       readyPromise = null
       throw error
@@ -401,8 +424,10 @@ function matches(clause: SmartBoardClause, candidate: Candidate, now: number): b
 function eligible(definition: SmartBoardDefinition, message: Message): boolean {
   const rule = definition.rule
   if (definition.id === 'important') {
+    if (message.isVerification) return false
     if (!rule) return message.aiPriority === 'high'
     if (rule.scope === 'built-in') return message.aiPriority === 'high'
+    return rule.include.length > 0
   }
   if (!rule) return false
   if (rule.scope === 'matching') return rule.include.length > 0
@@ -444,12 +469,6 @@ function describeGroup(
       ? { id: 'expired', label: null, labelKey: 'boards.expired' }
       : { id: 'current', label: null, labelKey: 'boards.currentCodes' }
   }
-  if (definition.id === 'award') {
-    const pending = /候选人|公示|待确认|补充材料|确认合同/.test(candidate.text)
-    return pending
-      ? { id: 'award-pending', label: null, labelKey: 'boards.awardPending' }
-      : { id: 'award-confirmed', label: null, labelKey: 'boards.awardConfirmed' }
-  }
   if (definition.id === 'important') {
     return candidate.action.deadline && candidate.action.deadline.at <= now + DAY
       ? { id: 'priority', label: null, labelKey: 'boards.priority' }
@@ -470,17 +489,7 @@ const PENDING_LABELS = {
   personal: 'boards.personal',
   other: 'nav.other'
 } as const
-const GROUP_ORDER = [
-  'award-pending',
-  'award-confirmed',
-  'priority',
-  'important',
-  'work',
-  'personal',
-  'other',
-  'current',
-  'expired'
-]
+const GROUP_ORDER = ['priority', 'important', 'work', 'personal', 'other', 'current', 'expired']
 
 function groupOrder(group: GroupLabel): number {
   if (group.id.startsWith('custom:')) return Number(group.id.slice(7))
@@ -684,10 +693,11 @@ async function generateDraft(
   const accountLabels = [...new Set(accounts.map(accountDisplayName))]
   const categoryLabels = categories.map((category) => category.name)
   const isNew = !target
-  const isCodeOrPending = target?.id === 'pending' || target?.id === 'verification'
+  const isBuiltInRuleBoard =
+    target?.id === 'important' || target?.id === 'pending' || target?.id === 'verification'
   const system = `Translate the user's description of an email board into a read-only board definition for OpenMail.
-${isNew ? 'This is a NEW board. Use rule.scope "matching" and provide at least one positive include clause. Propose a concise title in the user language and choose one icon from: Award, ListChecks, KeyRound, ReceiptText, Plane, Briefcase, Bell, Tag, Mail, CalendarDays, FileText.' : `You are editing the existing board "${target.title}". Keep its identity.`}
-${isCodeOrPending ? 'This built-in board may keep rule.scope "built-in" for its base meaning: pending means mail that needs a reply/action; verification means one-time-code mail. Include/exclude clauses refine it.' : 'The award board and all custom boards use rule.scope "matching"; scope "built-in" is not allowed for them.'}
+${isNew ? 'This is a NEW board. Use rule.scope "matching" and provide at least one positive include clause. Propose a concise title in the user language and choose one icon from: Flame, Award, ListChecks, KeyRound, ReceiptText, Plane, Briefcase, Bell, Tag, Mail, CalendarDays, FileText.' : `You are editing the existing board "${target.title}". Keep its identity.`}
+${isBuiltInRuleBoard ? 'These built-in boards may keep rule.scope "built-in" for their base meaning: important means high-priority mail excluding one-time codes; pending means mail that needs a reply/action; verification means one-time-code mail. Include/exclude clauses refine that meaning.' : 'Custom boards use rule.scope "matching"; scope "built-in" is not allowed for them.'}
 For matching rules, all include clauses must match and any exclude clause removes the mail. Within one clause, terms are alternatives matched as case-insensitive literal substrings. Fields are subject, sender, account, category, text (subject, summary, snippet and body), deadline ("present"/"absent"), and validity ("valid"/"expired"/"unknown").
 Only use concrete words supported by the user's description. Do not invent sender addresses or hidden data. Available account labels: ${JSON.stringify(accountLabels)}. Available category names: ${JSON.stringify(categoryLabels)}. Use exact account/category names when referencing them.
 Custom groups are optional; the first matching group wins. Other mail follows grouping: built-in, account, platform (verification only), or none. Sort is built-in, newest, or deadline. All rules are read-only and may not archive, delete, send, run commands or call external services.
@@ -704,8 +714,8 @@ Write title and custom group labels in the same language as the user's descripti
   })
   void recordAiUsage('categorize', usage).catch(() => {})
   await assertAiEnabled()
-  if (!isCodeOrPending && object.rule.scope !== 'matching') {
-    throw new Error('A custom or award board must use a matching rule.')
+  if (!isBuiltInRuleBoard && object.rule.scope !== 'matching') {
+    throw new Error('A custom board must use a matching rule.')
   }
   return object
 }
