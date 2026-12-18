@@ -45,9 +45,11 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useDelayedPending } from '@/hooks/use-delayed-pending'
 import { useSmartBoardQuery } from '@/hooks/use-smart-board-query'
+import { APP_ICON_SOURCES } from '@/lib/app-icons'
 import { categoryIconComponent } from '@/lib/category-icon'
 import { useI18n } from '@/lib/i18n'
 import { SMART_BOARD_ICONS } from '@/lib/smart-board-display'
+import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
 const EMPTY_COUNTS: MessageCounts = {
@@ -103,6 +105,7 @@ function CountBadge({ count }: { count: number }): React.JSX.Element | null {
 
 export function AppSidebar(): React.JSX.Element {
   const { t, errorMessage } = useI18n()
+  const { iconStyle } = useTheme()
   const location = useLocation()
   const pathname = location.pathname
   const [, mailRoute, scope, view] = pathname.split('/')
@@ -245,6 +248,15 @@ export function AppSidebar(): React.JSX.Element {
       <SidebarContent>
         <SidebarGroup className="pb-0">
           <SidebarGroupContent className="space-y-2">
+            <div className="no-drag flex items-center gap-2.5 px-2 pb-1">
+              <img
+                src={APP_ICON_SOURCES[iconStyle]}
+                alt=""
+                className="size-7 object-contain"
+                draggable={false}
+              />
+              <span className="text-sm font-semibold tracking-tight">OpenMail</span>
+            </div>
             <Button
               type="button"
               variant="outline"

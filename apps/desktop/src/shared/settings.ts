@@ -325,6 +325,20 @@ export const WINDOW_STYLES: {
 
 export const WINDOW_STYLE_DEFAULT: WindowStyle = 'vibrant'
 
+export type AppIconStyle = 'monogram' | 'monogram-light' | 'portal' | 'portal-dark'
+
+export const APP_ICON_STYLES: {
+  value: AppIconStyle
+  labelKey: MessageKey
+}[] = [
+  { value: 'monogram', labelKey: 'appearance.iconMonogram' },
+  { value: 'monogram-light', labelKey: 'appearance.iconMonogramLight' },
+  { value: 'portal', labelKey: 'appearance.iconPortal' },
+  { value: 'portal-dark', labelKey: 'appearance.iconPortalDark' }
+]
+
+export const APP_ICON_STYLE_DEFAULT: AppIconStyle = 'monogram'
+
 export const THEME_PREFERENCES: {
   value: ThemePreference
   labelKey: MessageKey
@@ -494,7 +508,8 @@ export type UiSettings = {
   theme: ThemePreference
   /** Native window chrome preference (vibrancy / translucency). */
   windowStyle: WindowStyle
-  /** How strongly the material shows through the panels. */
+  /** Icon style shown in the sidebar, About page and Dock or taskbar. */
+  iconStyle: AppIconStyle
   /** Honor the system accent color for selection and focus rings. */
   useSystemAccent: boolean
   /** Language used for AI-generated summaries (`auto` = detect per email). */
@@ -700,6 +715,7 @@ export type SettingsApi = {
   reorderCategories: (orderedIds: string[]) => Promise<UiSettings>
   setTheme: (theme: ThemePreference) => Promise<UiSettings>
   setWindowStyle: (style: WindowStyle) => Promise<UiSettings>
+  setIconStyle: (style: AppIconStyle) => Promise<UiSettings>
   setUseSystemAccent: (enabled: boolean) => Promise<UiSettings>
   setSummaryLanguage: (language: SummaryLanguage) => Promise<UiSettings>
   setUiLanguage: (language: UiLanguage) => Promise<UiSettings>

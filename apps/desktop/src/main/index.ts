@@ -1,8 +1,8 @@
 import { join } from 'node:path'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import { app, BrowserWindow, shell } from 'electron'
-import icon from '../../resources/icon.png?asset'
 import { list as listAccounts } from './accounts-store'
+import { appIconImage, applyAppIcon } from './app-icon'
 import { startAutoUpdater } from './auto-updater'
 import { backfillFromMessages, isEmpty as contactsEmpty } from './contacts-store'
 import { initDb } from './db'
@@ -19,6 +19,7 @@ const windows = new Set<BrowserWindow>()
 async function applyNativeChrome(): Promise<void> {
   const settings = await getUiSettings()
   applyThemeSource(settings.theme)
+  applyAppIcon(settings.iconStyle)
   for (const win of windows) applyWindowStyle(win, settings.windowStyle)
 }
 
@@ -31,7 +32,7 @@ async function createWindow(): Promise<void> {
     autoHideMenuBar: true,
     titleBarStyle: 'hiddenInset',
     backgroundColor: '#00000000',
-    ...(process.platform === 'linux' ? { icon } : {}),
+    ...(process.platform !== 'darwin' ? { icon: appIconImage(settings.iconStyle) } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false

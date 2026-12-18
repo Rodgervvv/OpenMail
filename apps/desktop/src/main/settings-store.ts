@@ -22,6 +22,9 @@ import {
   type AiUsageBucket,
   type AiUsageKind,
   type AiUsageSummary,
+  APP_ICON_STYLE_DEFAULT,
+  APP_ICON_STYLES,
+  type AppIconStyle,
   CATEGORY_COUNT_MODE_DEFAULT,
   CATEGORY_COUNT_MODES,
   CATEGORY_ICON_DEFAULT,
@@ -165,6 +168,7 @@ type PersistedSettings = {
   uncategorizedCountMode: CategoryCountMode
   theme: ThemePreference
   windowStyle: WindowStyle
+  iconStyle: AppIconStyle
   useSystemAccent: boolean
   summaryLanguage: SummaryLanguage
   uiLanguage: UiLanguage
@@ -399,6 +403,7 @@ function makeInitialSettings(): PersistedSettings {
     uncategorizedCountMode: CATEGORY_COUNT_MODE_DEFAULT,
     theme: THEME_DEFAULT,
     windowStyle: WINDOW_STYLE_DEFAULT,
+    iconStyle: APP_ICON_STYLE_DEFAULT,
     useSystemAccent: true,
     summaryLanguage: SUMMARY_LANGUAGE_DEFAULT,
     uiLanguage: UI_LANGUAGE_DEFAULT,
@@ -569,6 +574,12 @@ function sanitizeWindowStyle(value: unknown): WindowStyle {
     : WINDOW_STYLE_DEFAULT
 }
 
+function sanitizeAppIconStyle(value: unknown): AppIconStyle {
+  return APP_ICON_STYLES.some((style) => style.value === value)
+    ? (value as AppIconStyle)
+    : APP_ICON_STYLE_DEFAULT
+}
+
 function sanitizeAiReplyPreferences(value: unknown): AiReplyPreferences {
   if (!value || typeof value !== 'object') return { ...AI_REPLY_PREFERENCES_DEFAULT }
   const raw = value as Partial<AiReplyPreferences>
@@ -708,6 +719,7 @@ async function read(): Promise<PersistedSettings> {
       uncategorizedCountMode: sanitizeCountMode(parsed.uncategorizedCountMode),
       theme: sanitizeTheme(parsed.theme),
       windowStyle: sanitizeWindowStyle(parsed.windowStyle),
+      iconStyle: sanitizeAppIconStyle(parsed.iconStyle),
       useSystemAccent: typeof parsed.useSystemAccent === 'boolean' ? parsed.useSystemAccent : true,
       summaryLanguage: sanitizeSummaryLanguage(parsed.summaryLanguage),
       uiLanguage: sanitizeUiLanguage(parsed.uiLanguage),
@@ -763,6 +775,7 @@ function toUi(settings: PersistedSettings): UiSettings {
     uncategorizedCountMode: settings.uncategorizedCountMode,
     theme: settings.theme,
     windowStyle: settings.windowStyle,
+    iconStyle: settings.iconStyle,
     useSystemAccent: settings.useSystemAccent,
     summaryLanguage: settings.summaryLanguage,
     uiLanguage: settings.uiLanguage,
@@ -1018,6 +1031,13 @@ export async function setTheme(theme: ThemePreference): Promise<UiSettings> {
 export async function setWindowStyle(style: WindowStyle): Promise<UiSettings> {
   const current = await read()
   const next: PersistedSettings = { ...current, windowStyle: sanitizeWindowStyle(style) }
+  await write(next)
+  return toUi(next)
+}
+
+export async function setIconStyle(style: AppIconStyle): Promise<UiSettings> {
+  const current = await read()
+  const next: PersistedSettings = { ...current, iconStyle: sanitizeAppIconStyle(style) }
   await write(next)
   return toUi(next)
 }

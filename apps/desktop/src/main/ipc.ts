@@ -31,6 +31,7 @@ import type {
   AiRewriteRequest,
   AiRewriteResult,
   AiThreadSummary,
+  AppIconStyle,
   AppInfo,
   Category,
   CategoryAction,
@@ -56,6 +57,7 @@ import { getConfiguredAiClient, testAiApi } from './ai-client'
 import { digestBucket, rewriteText, summarizeThread } from './ai-digest'
 import { draftReply } from './ai-draft-reply'
 import { listModels } from './ai-models'
+import { applyAppIcon } from './app-icon'
 import { checkForUpdatesManually, getUpdateState, quitAndInstallUpdate } from './auto-updater'
 import * as contacts from './contacts-store'
 import {
@@ -379,6 +381,12 @@ export function registerIpcHandlers(): void {
     for (const win of BrowserWindow.getAllWindows()) {
       applyWindowStyle(win, next.windowStyle)
     }
+    return next
+  })
+
+  ipcMain.handle('settings:setIconStyle', async (_event, style: AppIconStyle) => {
+    const next = await store.setIconStyle(style)
+    applyAppIcon(next.iconStyle)
     return next
   })
 

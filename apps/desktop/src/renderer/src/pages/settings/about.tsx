@@ -10,7 +10,9 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { APP_ICON_SOURCES } from '@/lib/app-icons'
 import { type TFunction, useI18n } from '@/lib/i18n'
+import { useTheme } from '@/lib/theme'
 
 function statusLabel(t: TFunction, language: ConcreteLanguage, state: UpdateState): string {
   switch (state.status) {
@@ -52,6 +54,7 @@ function statusLabel(t: TFunction, language: ConcreteLanguage, state: UpdateStat
 
 export function SettingsAboutPage(): React.JSX.Element {
   const { t, language, errorMessage } = useI18n()
+  const { iconStyle } = useTheme()
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [updateState, setUpdateState] = useState<UpdateState>({ status: 'idle' })
   const [manualError, setManualError] = useState<string | null>(null)
@@ -137,19 +140,27 @@ export function SettingsAboutPage(): React.JSX.Element {
 
   return (
     <section className="space-y-8">
-      <div>
-        <h2 className="text-base font-semibold">{t('about.title')}</h2>
-        <p className="text-sm text-muted-foreground">
-          {t('about.descriptionPrefix')}{' '}
-          <button
-            type="button"
-            onClick={() => handleOpen('https://github.com/Rodgervvv/OpenMail')}
-            className="font-medium text-foreground underline-offset-2 hover:underline"
-          >
-            Rodger
-          </button>
-          {t('about.descriptionSuffix')}
-        </p>
+      <div className="flex items-start gap-4">
+        <img
+          src={APP_ICON_SOURCES[iconStyle]}
+          alt=""
+          className="size-14 shrink-0 object-contain"
+          draggable={false}
+        />
+        <div>
+          <h2 className="text-base font-semibold">{t('about.title')}</h2>
+          <p className="text-sm text-muted-foreground">
+            {t('about.descriptionPrefix')}{' '}
+            <button
+              type="button"
+              onClick={() => handleOpen('https://github.com/Rodgervvv/OpenMail')}
+              className="font-medium text-foreground underline-offset-2 hover:underline"
+            >
+              Rodger
+            </button>
+            {t('about.descriptionSuffix')}
+          </p>
+        </div>
       </div>
 
       <div className="space-y-2">
