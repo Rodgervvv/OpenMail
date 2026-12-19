@@ -2,9 +2,10 @@
 
 import Image, { type StaticImageData } from "next/image";
 import { useEffect, useRef, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, Download, Mail, Maximize2, Plus, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Download, Maximize2, Plus, X, ZoomIn, ZoomOut } from "lucide-react";
 import { launchContent, type Locale } from "@/content/launch-content";
 import stamp from "@/assets/air-mail.webp";
+import openmailIcon from "@/assets/openmail-icon.png";
 import zhInbox from "@/assets/screens/zh-inbox.webp";
 import zhAi from "@/assets/screens/zh-ai.webp";
 import zhSettings from "@/assets/screens/zh-settings.webp";
@@ -107,18 +108,13 @@ function Screenshot({ src, alt, locale, label, kind, step, releaseLabel }: {
   );
 }
 
-export default function Home() {
-  const [locale, setLocale] = useState<Locale>("zh");
+export function SitePage({ locale }: { locale: Locale }) {
   const [step, setStep] = useState(0);
   const [releaseVersion, setReleaseVersion] = useState<string | null>(null);
   const c = launchContent[locale];
   const shots = screens[locale];
   const current = c.steps[step];
   const releaseLabel = releaseVersion ?? c.latestLabel;
-
-  useEffect(() => {
-    document.documentElement.lang = locale === "zh" ? "zh-CN" : "en";
-  }, [locale]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -160,10 +156,10 @@ export default function Home() {
           {sections.map((id, i) => <a key={id} href={"#" + id}>{c.nav[i]}</a>)}
         </nav>
         <div className="utilities">
-          <button onClick={() => setLocale(locale === "zh" ? "en" : "zh")}
+          <a className="locale-switch" href={locale === "zh" ? "/en/" : "/"}
             aria-label={locale === "zh" ? "Switch to English" : "切换到中文"}>
             {locale === "zh" ? "EN" : "中文"}
-          </button>
+          </a>
           <a className="pill primary" href={releases}>{c.download}<ArrowUpRight size={15} /></a>
         </div>
       </header>
@@ -243,13 +239,13 @@ export default function Home() {
 
 function LogoMark({ small = false }: { small?: boolean }) {
   return (
-    <span
-      className={`grid shrink-0 place-items-center rounded-[0.62rem] bg-[#1e5a91] text-white ${
-        small ? "size-6" : "size-7"
-      }`}
-    >
-      <Mail className={small ? "size-3" : "size-3.5"} />
-    </span>
+    <Image
+      src={openmailIcon}
+      alt=""
+      width={512}
+      height={512}
+      className={`shrink-0 ${small ? "size-8" : "size-10"}`}
+    />
   );
 }
 
