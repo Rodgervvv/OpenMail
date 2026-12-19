@@ -158,6 +158,7 @@ npm run build
 **官网**
 
 公开地址（唯一产品发布站点）：<https://openmail.rodger.top/>
+英文版官网：<https://openmail.rodger.top/en/>
 
 ```bash
 npm --prefix apps/site ci

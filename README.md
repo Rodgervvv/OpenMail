@@ -22,7 +22,7 @@ cache on your computer.</p>
 
 <p>
   <a href="https://github.com/Rodgervvv/OpenMail/releases/latest"><img src="https://img.shields.io/badge/Download-2f6feb?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="Download OpenMail"></a>
-  <a href="https://openmail.rodger.top/"><img src="https://img.shields.io/badge/Website-2f6feb?style=for-the-badge&amp;logo=safari&amp;logoColor=white" alt="OpenMail website"></a>
+  <a href="https://openmail.rodger.top/en/"><img src="https://img.shields.io/badge/Website-2f6feb?style=for-the-badge&amp;logo=safari&amp;logoColor=white" alt="OpenMail website"></a>
   <a href="https://github.com/Rodgervvv/OpenMail"><img src="https://img.shields.io/badge/Source-2f6feb?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="OpenMail source code"></a>
 </p>
 
@@ -222,7 +222,8 @@ should be checked with the release artifacts on their target systems.
 
 **Website**
 
-Public site and only product release site: <https://openmail.rodger.top/>
+English site and only product release site: <https://openmail.rodger.top/en/>
+Chinese site: <https://openmail.rodger.top/>
 
 ```bash
 npm --prefix apps/site ci

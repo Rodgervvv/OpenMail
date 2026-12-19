@@ -39,8 +39,8 @@ header {
 .brand { font: 600 19px var(--serif); gap: 9px; letter-spacing: -.035em; }
 nav { gap: 34px; color: #485563; }
 .utilities { gap: 7px; }
-.utilities button { font-size: 12px; font-weight: 600; width: 39px; height: 38px; border-radius: 50%; }
-.utilities button:hover { background: #edf2f7; }
+.utilities .locale-switch { font-size: 12px; font-weight: 600; width: 39px; height: 38px; border-radius: 50%; justify-content: center; }
+.utilities .locale-switch:hover { background: #edf2f7; }
 .pill { border-radius: 40px; gap: 9px; justify-content: center; font-size: 15px; font-weight: 500; min-width: 158px; padding: 12px 25px; }
 .primary { color: #fff; background: var(--blue); }
 .primary:hover { color: #fff; background: #113f65; }
