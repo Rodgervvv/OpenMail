@@ -5,6 +5,9 @@
   "main": "index.js",
   "types": "index.d.ts",
   "gypfile": true,
+  "os": [
+    "darwin"
+  ],
   "files": [
     "index.js",
     "index.d.ts",

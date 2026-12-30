@@ -6,6 +6,7 @@ directories:
 # Win32 cross-build: swap better-sqlite3 for the win32 prebuild and skip
 # electron-builder's own rebuild (node-gyp can't cross-compile to Windows).
 beforeBuild: scripts/before-build.cjs
+artifactBuildCompleted: scripts/verify-windows.cjs
 files:
   - '!**/.vscode/*'
   - '!src/*'
@@ -29,6 +30,7 @@ files:
   - '!*.md'
   - '!**/*.tsbuildinfo'
   - '!build{,/**/*}'
+  - '!native{,/**/*}'
   # better-sqlite3 ships its C/C++ sources, SQLite amalgamation and rebuild
   # scripts in the published package. Runtime loading only needs lib/,
   # package.json, the Electron-ABI .node, and its license. Excluding these
@@ -76,46 +78,17 @@ dmg:
   artifactName: ${productName}-${version}-mac-${arch}.${ext}
 
 win:
+  signExts:
+    - .dll
+    - .node
+  signtoolOptions:
+    signingHashAlgorithms:
+      - sha256
   target:
     - target: nsis
       arch:
         - x64
         - arm64
-  # electron-builder REPLACES the root `files` list with the platform one
-  # (it does not merge), so everything the root list excludes must be
-  # repeated here. On top of that, the Contacts bridge is an Objective-C++
-  # macOS addon — the runtime guards every call behind
-  # `process.platform === 'darwin'` (src/main/mac-contacts.ts), so it is left
-  # out of the Windows bundle entirely instead of shipping a binary that can
-  # never load.
-  files:
-    - '!**/.vscode/*'
-    - '!src/*'
-    - '!electron.vite.config.{js,ts,mjs,cjs}'
-    - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md,CLAUDE.md,AGENTS.md}'
-    - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
-    - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
-    - '!agent{,/**/*}'
-    - '!scripts{,/**/*}'
-    - '!release.sh'
-    - '!.signing{,/**/*}'
-    - '!release{,/**/*}'
-    - '!site{,/**/*}'
-    - '!.git{,/**/*}'
-    - '!.github{,/**/*}'
-    - '!.claude{,/**/*}'
-    - '!docs{,/**/*}'
-    - '!*.md'
-    - '!**/*.tsbuildinfo'
-    - '!build{,/**/*}'
-    - '!node_modules/better-sqlite3/{src,deps}{,/**/*}'
-    - '!node_modules/better-sqlite3/build/{deps,obj}{,/**/*}'
-    - '!node_modules/better-sqlite3/build/Release/{obj,obj.target,.deps}{,/**/*}'
-    - '!node_modules/better-sqlite3/build/*.mk'
-    - '!node_modules/better-sqlite3/build/Makefile'
-    - '!node_modules/better-sqlite3/build/config.gypi'
-    - '!node_modules/better-sqlite3/build/gyp-mac-tool'
-    - '!native{,/**/*}'
   # One universal installer per build (x64 + ARM64 packed together, the
   # installer picks the matching app at install time). `${arch}` expands to
   # nothing for the universal installer, hence no arch suffix in the name.
@@ -124,6 +97,23 @@ win:
 nsis:
   shortcutName: OpenMail
   deleteAppDataOnUninstall: false
+  # The assisted wizard displays its language selector in customInit, after
+  # the instance check, so a second launch brings the existing wizard forward.
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  displayLanguageSelector: false
+  # Shipped UI languages (packages/contracts/i18n): English, Simplified
+  # Chinese and Traditional Chinese, plus the two desktop locales most often
+  # requested from the site. electron-builder falls back to English for any
+  # string a language does not translate.
+  installerLanguages:
+    - en_US
+    - zh_CN
+    - zh_TW
+    - ja_JP
+    - ko_KR
+  include: build/installer.nsh
 npmRebuild: true
 publish:
   provider: github

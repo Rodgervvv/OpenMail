@@ -79,7 +79,7 @@ macOS 的 `.zip` 文件供自动更新使用；首次安装请选择 `.dmg`。Wi
   xattr -dr com.apple.quarantine /Applications/OpenMail.app
   ```
 
-- **Windows：** 当前安装包未做 Authenticode 签名。如果出现 SmartScreen 提示，请选择**更多信息** → **仍要运行**。
+- **Windows：** v2.2.0 安装包未签名。遇到 SmartScreen 提示时，请先对照[发布页](https://github.com/Rodgervvv/OpenMail/releases/tag/v2.2.0)核实下载来源和文件的 SHA-256。
 - **更新：** 打包版本会检查 GitHub Releases。能否在应用内直接安装取决于构建的签名状态；请按对应版本的 Release notes 操作。
 
 ## 开始使用
@@ -152,8 +152,10 @@ npm run build
 修改共享契约后，运行 `npm run contracts:generate` 与 `npm run contracts:check`，
 并将重新生成的 Electron 文件与源文件一起提交。`OMSYNC1` 版本 1 的信封格式必须保持字节兼容。
 
-`npm run dist` 只在本地构建 macOS 与 Windows 产物，不会发布或自动检查它们；
-`dist:mac` 与 `dist:win` 只构建单一平台。打包相关改动应在目标系统上检查发布产物。
+`npm run dist` 在本地构建 macOS 与 Windows 产物，不会发布；在 Windows 主机上还会检查
+Windows 安装包、应用 EXE、DLL 和原生模块的 Authenticode 签名。Windows 发布构建必须配置代码签名证书。
+签名与真机验收待办见[安装器计划](../plans/windows-installer.md)。`dist:mac` 与 `dist:win`
+用于选择平台；打包变更仍需在目标系统上测试。
 
 **官网**
 

@@ -10,7 +10,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /**
@@ -24,6 +24,10 @@ import { fileURLToPath } from 'node:url'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const RELEASE_SCRIPT = join(ROOT, 'release.sh')
 const REAL_NODE = process.execPath
+const BASH =
+  process.platform === 'win32'
+    ? resolve(git('', '--exec-path').trim(), '../../../bin/bash.exe')
+    : 'bash'
 const TARGET_VERSION = '1.1.0'
 const TAG = `v${TARGET_VERSION}`
 const ASSETS = [
@@ -37,11 +41,11 @@ const ASSETS = [
 ]
 
 const scenarios = [
-  { name: 'release-check failure', failAt: 'check' },
-  { name: 'build failure', failAt: 'build' },
-  { name: 'draft upload failure', failAt: 'upload' },
-  { name: 'draft publish failure', failAt: 'publish' },
-  { name: 'remote asset-set mismatch', failAt: 'assets' },
+  { name: 'release-check failure', failAt: 'check', expected: 'fixture check failure' },
+  { name: 'build failure', failAt: 'build', expected: 'fixture build failure' },
+  { name: 'draft upload failure', failAt: 'upload', expected: 'fixture upload failure' },
+  { name: 'draft publish failure', failAt: 'publish', expected: 'fixture publish failure' },
+  { name: 'remote asset-set mismatch', failAt: 'assets', expected: 'uploaded assets do not match' },
   { name: 'successful publication', failAt: null }
 ]
 
@@ -104,7 +108,10 @@ function runScenario(scenario) {
   )
   writeFileSync(
     join(work, 'apps/desktop/check-release-step.mjs'),
-    `if (process.env.RELEASE_TEST_FAIL === 'check') process.exit(23)\n`
+    `if (process.env.RELEASE_TEST_FAIL === 'check') {
+  console.error('fixture check failure')
+  process.exit(23)
+}\n`
   )
   writeFileSync(join(work, '.signing/release.env'), 'GH_TOKEN=release-check-token\n')
   writeFileSync(join(work, '.gitignore'), 'apps/desktop/release/\n')
@@ -130,11 +137,11 @@ function runScenario(scenario) {
 
   const env = {
     ...process.env,
-    PATH: `${bin}:${process.env.PATH ?? ''}`,
+    PATH: [bin, process.env.PATH].join(delimiter),
     NODE_PATH: join(ROOT, 'node_modules'),
     RELEASE_TEST_FAIL: scenario.failAt ?? '',
     RELEASE_TEST_GH_STATE: ghState,
-    RELEASE_TEST_REAL_NODE: REAL_NODE,
+    RELEASE_TEST_REAL_NODE: REAL_NODE.replaceAll('\\', '/'),
     RELEASE_TEST_BUILD_STUB: join(support, 'build-stub.mjs'),
     RELEASE_TEST_GH_STUB: join(support, 'gh-stub.mjs'),
     GIT_AUTHOR_NAME: 'Release Check',
@@ -142,7 +149,7 @@ function runScenario(scenario) {
     GIT_COMMITTER_NAME: 'Release Check',
     GIT_COMMITTER_EMAIL: 'release-check@example.com'
   }
-  const run = spawnSync('bash', [join(work, 'apps/desktop/release.sh'), TARGET_VERSION], {
+  const run = spawnSync(BASH, ['release.sh', TARGET_VERSION], {
     cwd: join(work, 'apps/desktop'),
     env,
     encoding: 'utf8'
@@ -202,6 +209,7 @@ function runScenario(scenario) {
   const remoteTagExists = remoteTag !== ''
   const ok =
     run.status !== 0 &&
+    output.includes(scenario.expected) &&
     localHead === base &&
     remoteHead === base &&
     localStatus === '' &&
