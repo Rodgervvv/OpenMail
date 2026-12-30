@@ -102,7 +102,7 @@ function sqliteTables(path) {
   )
   if (result.error) throw result.error
   if (result.status !== 0) throw new Error(result.stderr || 'SQLite schema check failed')
-  return result.stdout.split('\n').filter(Boolean)
+  return result.stdout.split(/\r?\n/).filter(Boolean)
 }
 
 function canonicalPath(path) {

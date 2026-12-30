@@ -55,7 +55,7 @@
 
 ### W0　确定基准
 
-- [ ] 从同一提交构建独立的 Mac 包与 Windows 包，记录架构、签名、SHA-256 和原生模块版本。保留旧安装和用户配置。按[验收表](desktop-parity.md)准备空白、存量和故障数据。
+- [ ] 从同一提交构建独立的 Mac 包与 Windows 包，记录架构、签名、SHA-256 和原生模块版本。保留旧安装和用户配置。按[验收表](desktop-parity.md)准备空白、存量和故障数据。Windows 安装流程与告警复核见[安装器待办](windows-installer.md)。
 - [ ] 用 Mac 打包版逐项录入基线。核对 `src/renderer/src/App.tsx` 路由与实际菜单。当前 `/settings/categories` 重定向到 `/settings/smart-boards`，旧 `SettingsCategoriesPage` 仍有源码。验证分类编辑是否可达，若缺失，在智能板块设置中补分类入口，保留旧链接重定向，更新使用说明。
 - [ ] 对照上轮盘点重测写信、AI、同步、权限与板块。Mac 上也出现的丢稿、覆盖配置等问题纳入 W3 修复，禁止把缺陷当作目标行为。
 

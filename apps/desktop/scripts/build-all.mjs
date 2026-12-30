@@ -6,7 +6,7 @@
  *   node scripts/build-all.mjs                 # both platforms, all arches
  *   node scripts/build-all.mjs --platform=mac  # macOS only
  *   node scripts/build-all.mjs --platform=win  # Windows only
- *   node scripts/build-all.mjs --arch=x64      # narrow to one architecture
+ *   node scripts/build-all.mjs --platform=mac --arch=x64
  *   node scripts/build-all.mjs --prepare-release
  *                                              # release build; no upload
  *
@@ -26,8 +26,9 @@
  *   macOS-only: electron-builder compiles it per Mac arch and the Windows
  *   bundle excludes it (the runtime never touches it off macOS).
  * - Without .signing/release.env the Mac build is ad-hoc signed and
- *   un-notarized; ./release.sh remains the signed release path. Windows is
- *   unsigned too, so SmartScreen shows its usual first-run prompt.
+ *   un-notarized. Windows builds are unsigned; release builds require an
+ *   Authenticode certificate, though signing cannot guarantee SmartScreen or
+ *   antivirus reputation outcomes.
  * - The host's own native binaries are restored before the script exits,
  *   so `npm run dev` keeps working afterwards.
  */
@@ -58,7 +59,6 @@ const CONTACTS_DIR = join(ROOT, 'native/mac-contacts-native')
 const SIGNING_ENV = join(REPO_ROOT, '.signing/release.env')
 
 const MAC_TARGETS = ['dmg', 'zip']
-const WIN_TARGETS = ['nsis']
 const ARCHES = ['arm64', 'x64']
 
 const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm'
@@ -114,6 +114,8 @@ function run(cmd, args, options = {}) {
   console.log(`\n$ ${cmd} ${args.join(' ')}`)
   const result = spawnSync(cmd, args, {
     cwd,
+    // Node 18+ refuses to spawn .cmd/.bat without a shell on Windows (EINVAL).
+    shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(cmd),
     stdio: 'inherit',
     env: { ...process.env, ...options.env }
   })
@@ -200,13 +202,7 @@ function platformFlags(opts) {
       flags.push('--mac')
     }
   }
-  if (opts.platform !== 'mac') {
-    if (opts.arch != null) {
-      for (const target of WIN_TARGETS) flags.push(`--win=${target}:${opts.arch}`)
-    } else {
-      flags.push('--win')
-    }
-  }
+  if (opts.platform !== 'mac') flags.push('--win')
   return flags
 }
 
@@ -220,11 +216,10 @@ function compile() {
  * one file drives both this script and the signed release flow.
  * Recognizes `KEY=VALUE`, optional `export`, quotes and `#` comments.
  */
-function loadSigningEnv() {
-  if (!existsSync(SIGNING_ENV)) return null
-  console.log('\n==> signing credentials found (.signing/release.env)')
+function loadSigningEnv(opts) {
   const vars = {}
-  for (const raw of readFileSync(SIGNING_ENV, 'utf8').split('\n')) {
+  const content = existsSync(SIGNING_ENV) ? readFileSync(SIGNING_ENV, 'utf8') : ''
+  for (const raw of content.split('\n')) {
     const line = raw.trim()
     if (!line || line.startsWith('#')) continue
     const match = line.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/)
@@ -238,6 +233,20 @@ function loadSigningEnv() {
     }
     vars[match[1]] = value
   }
+  for (const key of ['WIN_CSC_LINK', 'WIN_CSC_KEY_PASSWORD', 'WIN_CSC_THUMBPRINT']) {
+    if (process.env[key] != null) vars[key] = process.env[key]
+  }
+  if (opts.platform === 'win') {
+    for (const key of Object.keys(vars)) {
+      if (key.startsWith('CSC_') || key.startsWith('APPLE_')) delete vars[key]
+    }
+  }
+  if (opts.platform === 'mac') {
+    for (const key of Object.keys(vars)) {
+      if (key.startsWith('WIN_CSC_')) delete vars[key]
+    }
+  }
+  if (!Object.keys(vars).length) return null
   const hasCert = Boolean(vars.CSC_LINK || vars.CSC_NAME)
   const hasNotaryAppleId = Boolean(
     vars.APPLE_ID && vars.APPLE_APP_SPECIFIC_PASSWORD && vars.APPLE_TEAM_ID
@@ -247,17 +256,42 @@ function loadSigningEnv() {
   )
   const hasNotaryKeychain = Boolean(vars.APPLE_KEYCHAIN_PROFILE)
   const hasNotary = hasNotaryAppleId || hasNotaryApiKey || hasNotaryKeychain
-  const isReleaseBuild =
-    process.argv.includes('--publish') || process.argv.includes('--prepare-release')
+  const hasWindowsCert = Boolean(vars.WIN_CSC_LINK || vars.WIN_CSC_THUMBPRINT)
+  const isReleaseBuild = opts.publish || opts.prepareRelease
+  // `.signing/release.env` lives at the repository root, so paths written as
+  // `.signing/foo.pfx` are relative to the repo root (not apps/desktop).
+  for (const key of ['CSC_LINK', 'WIN_CSC_LINK', 'APPLE_API_KEY']) {
+    const value = vars[key]
+    if (!value || value.startsWith('http') || value.startsWith('data:')) continue
+    const candidate = resolve(REPO_ROOT, value)
+    if (existsSync(candidate)) vars[key] = candidate
+  }
   console.log(
     `  certificate: ${hasCert ? 'yes' : 'no'}   notarization: ${
       hasNotary ? 'yes' : isReleaseBuild ? 'missing' : 'no'
-    }`
+    }   windows certificate: ${hasWindowsCert ? 'yes' : 'no'}`
   )
   if (isReleaseBuild && (vars.CSC_LINK || vars.CSC_NAME) && !hasNotary) {
     throw new Error(
       'A release build with signing credentials requires complete notarization credentials'
     )
+  }
+  if (vars.WIN_CSC_THUMBPRINT) {
+    if (vars.WIN_CSC_LINK) fail('Choose one of WIN_CSC_LINK and WIN_CSC_THUMBPRINT')
+    if (process.platform !== 'win32') fail('WIN_CSC_THUMBPRINT requires a Windows signing host')
+    if (!/^[0-9a-f]{40}$/i.test(vars.WIN_CSC_THUMBPRINT)) {
+      fail('WIN_CSC_THUMBPRINT must contain 40 hexadecimal characters')
+    }
+  }
+  if (vars.WIN_CSC_KEY_PASSWORD && !vars.WIN_CSC_LINK) {
+    fail('WIN_CSC_KEY_PASSWORD requires WIN_CSC_LINK')
+  }
+  if (
+    vars.WIN_CSC_LINK &&
+    /\.(pfx|p12)$/i.test(vars.WIN_CSC_LINK) &&
+    !existsSync(vars.WIN_CSC_LINK)
+  ) {
+    fail('WIN_CSC_LINK points to a missing certificate file')
   }
   return vars
 }
@@ -276,21 +310,32 @@ function packageEverything(opts, signing) {
     ...platformFlags(opts)
   ]
   const env = {}
-  if (signing != null && opts.platform !== 'win' && !signing.CSC_LINK && !signing.CSC_NAME) {
+  if (
+    opts.platform !== 'win' &&
+    !signing?.CSC_LINK &&
+    !signing?.CSC_NAME &&
+    (opts.publish || opts.prepareRelease)
+  ) {
     fail('signed release credentials require a macOS Developer ID certificate')
   }
-  if (signing == null) {
+  if (signing) Object.assign(env, signing)
+  if (opts.platform !== 'win' && !signing?.CSC_LINK && !signing?.CSC_NAME) {
     // No credentials: ad-hoc sign every Mac arch with the hardened runtime.
     // (Without this x64 ships unsigned while arm64 gets an ad-hoc fallback.)
     // Auto-discovery stays off so the local Apple *Development* certificate
     // is never used for a release build.
     env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
-    if (opts.platform !== 'win') args.push('--config.mac.identity=-')
-  } else {
-    Object.assign(env, signing)
-    // CSC_LINK is shared by both platforms; without an explicit Windows
-    // certificate the Windows pass must not try to sign with the Mac one.
-    if (opts.platform !== 'mac' && signing.WIN_CSC_LINK == null) env.WIN_CSC_LINK = ''
+    args.push('--config.mac.identity=-')
+  }
+  if (opts.platform !== 'mac') {
+    env.WIN_CSC_LINK = signing?.WIN_CSC_LINK ?? ''
+    env.WIN_CSC_KEY_PASSWORD = signing?.WIN_CSC_KEY_PASSWORD ?? ''
+    if (signing?.WIN_CSC_THUMBPRINT) {
+      args.push(`--config.win.signtoolOptions.certificateSha1=${signing.WIN_CSC_THUMBPRINT}`)
+    }
+    if (signing?.WIN_CSC_LINK || signing?.WIN_CSC_THUMBPRINT) {
+      args.push('--config.win.forceCodeSigning=true')
+    }
   }
   run(process.execPath, args, { env })
 }
@@ -300,7 +345,7 @@ function packageEverything(opts, signing) {
  * `codesign --verify --deep --strict`, and with credentials present it must
  * actually carry a Developer ID signature (not the ad-hoc fallback).
  */
-function verifyMacApps(signing) {
+function verifyMacApps(macSigned) {
   if (process.platform !== 'darwin') return
   const apps = [
     ['mac-arm64', join(OUT_DIR, 'mac-arm64/OpenMail.app')],
@@ -329,10 +374,10 @@ function verifyMacApps(signing) {
     )
     const identity = developerId ?? authorities[0] ?? '(ad-hoc)'
     const adhoc = output.includes('adhoc')
-    if (signing != null && adhoc) {
+    if (macSigned && adhoc) {
       fail(`${label}: still ad-hoc signed although credentials were provided`)
     }
-    if (signing != null && !developerId) {
+    if (macSigned && !developerId) {
       fail(`${label}: expected a Developer ID Application signature, found ${identity}`)
     }
     console.log(`  ${label}: ${identity} — flags=${flags || 'none'}`)
@@ -488,14 +533,29 @@ function main() {
     fail('macOS targets can only be built on macOS')
   }
 
-  const signing = process.platform === 'darwin' ? loadSigningEnv() : null
-  if (signing == null && opts.platform !== 'win') {
+  const isReleaseBuild = opts.publish || opts.prepareRelease
+  const targetsMac = opts.platform !== 'win'
+  const targetsWin = opts.platform !== 'mac'
+  // `.signing/release.env` drives both platforms. Reading it on every host is
+  // what lets a Windows build pick up WIN_CSC_LINK (it used to be loaded on
+  // macOS only, so Windows artifacts were always shipped unsigned).
+  const signing = loadSigningEnv(opts)
+  const macSigned = Boolean(signing?.CSC_LINK || signing?.CSC_NAME)
+  if (!macSigned && targetsMac) {
     console.log(
       '\n==> no .signing/release.env — Mac builds are ad-hoc signed (Gatekeeper still warns on first launch)'
     )
   }
-  if (signing == null && opts.platform !== 'mac') {
-    console.log('==> Windows build: unsigned installer (SmartScreen shows its first-run prompt)')
+  const windowsSigned = Boolean(signing?.WIN_CSC_LINK || signing?.WIN_CSC_THUMBPRINT)
+  if (!windowsSigned && targetsWin) {
+    console.log(
+      '==> Windows build: unsigned installer (Windows may show an unknown-publisher prompt)'
+    )
+  }
+  if (targetsWin && isReleaseBuild && !windowsSigned) {
+    fail(
+      'Windows release builds require Authenticode signing. Configure WIN_CSC_LINK or WIN_CSC_THUMBPRINT. See .signing/release.env.example.'
+    )
   }
 
   let packagingStarted = false
@@ -505,7 +565,7 @@ function main() {
     prepareOutput(opts)
     packagingStarted = true
     packageEverything(opts, signing)
-    verifyMacApps(signing)
+    if (targetsMac) verifyMacApps(macSigned)
     writeCompleteMacManifest(opts)
   } catch (err) {
     failure = err
@@ -519,13 +579,8 @@ function main() {
     return
   }
   printArtifacts()
-  if (signing != null) {
-    console.log('\nDone. Mac builds are signed with the provided Developer ID credentials.')
-  } else {
-    console.log(
-      '\nDone. Unsigned builds (ad-hoc Mac, unsigned Windows). Drop a Developer ID .p12 + notarization credentials into .signing/release.env (template: .signing/release.env.example) to produce signed, notarized installers.'
-    )
-  }
+  if (targetsMac) console.log(`macOS: ${macSigned ? 'Developer ID' : 'ad-hoc'}`)
+  if (targetsWin) console.log(`Windows: ${windowsSigned ? 'Authenticode' : 'unsigned local build'}`)
 }
 
 main()

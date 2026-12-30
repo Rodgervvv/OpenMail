@@ -99,8 +99,9 @@ the release you download.
   xattr -dr com.apple.quarantine /Applications/OpenMail.app
   ```
 
-- **Windows:** the installer is not Authenticode-signed. If SmartScreen appears,
-  choose **More info** → **Run anyway**.
+- **Windows:** the v2.2.0 installer is unsigned. If SmartScreen warns, check
+  the source and SHA-256 against the [release assets](https://github.com/Rodgervvv/OpenMail/releases/tag/v2.2.0)
+  before proceeding.
 - **Updates:** packaged builds check GitHub Releases. In-app installation
   depends on the build's signing state; the release notes explain the
   applicable path.
@@ -216,9 +217,12 @@ After editing a contract, run `npm run contracts:generate` and
 `npm run contracts:check`; commit the regenerated Electron files with the source
 change. Keep the `OMSYNC1` version-1 envelope byte-compatible.
 
-`npm run dist` builds local macOS and Windows artifacts; it does not publish or
-inspect them. `dist:mac` and `dist:win` select one platform. Packaging changes
-should be checked with the release artifacts on their target systems.
+`npm run dist` builds local macOS and Windows artifacts and does not publish
+them. On Windows hosts, it also checks Authenticode signatures for the installer,
+executables, DLLs and native modules. Release-mode Windows builds require a configured
+code-signing certificate. See [`docs/plans/windows-installer.md`](docs/plans/windows-installer.md)
+for the signing and on-device validation checklist. `dist:mac` and `dist:win`
+select one platform. Packaging changes still need testing on their target systems.
 
 **Website**
 

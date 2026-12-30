@@ -54,6 +54,13 @@ const CONTACTS_MARKER = join(ROOT, 'node_modules/.openmail-contacts-link')
 const SQLITE_FORGE_META = join(ROOT, 'node_modules/better-sqlite3/build/Release/.forge-meta')
 
 function hideContactsAddon() {
+  // npm installs the Contacts add-on only on macOS (`os: ["darwin"]` +
+  // optionalDependencies), so on Windows there is normally no symlink in
+  // node_modules. In that case the source directory is already invisible to
+  // the dependency collector (win.files excludes `native/`) and must be left
+  // in place: renaming it makes `npm list` report an invalid tree and the
+  // collector fails with ENOENT.
+  if (!existsSync(CONTACTS_LINK) && !existsSync(CONTACTS_MARKER)) return
   // Rename the add-on source directory too: the dependency collector resolves
   // `file:` deps to their real path and copies that directory byte-for-byte,
   // bypassing `files` patterns. On Windows the add-on never loads, so the
@@ -63,7 +70,6 @@ function hideContactsAddon() {
     console.log('[before-build] Contacts add-on source moved aside (win32)')
   }
   if (existsSync(CONTACTS_MARKER)) return // symlink already hidden (or left over)
-  if (!existsSync(CONTACTS_LINK)) return // not installed (e.g. npm ci on Windows)
   const target = readlinkSync(CONTACTS_LINK)
   writeFileSync(CONTACTS_MARKER, target)
   unlinkSync(CONTACTS_LINK)
