@@ -841,6 +841,13 @@ export type AccountDraft = {
   analyzeOnAdd?: boolean
 }
 
+/** Editable account settings; a null fetch window follows the global setting. */
+export type AccountUpdateDraft = Omit<AccountDraft, 'password' | 'fetchWindow' | 'analyzeOnAdd'> & {
+  label: string | null
+  password?: string
+  fetchWindow: FetchWindow | null
+}
+
 /** What to do with AI after a new account's first import. */
 export type AiImportChoice = 'analyze' | 'skip'
 
@@ -906,6 +913,8 @@ export type AccountsApi = {
   test: (draft: AccountDraft) => Promise<void>
   /** Tests first, then persists. Rejects without saving if the test fails. */
   add: (draft: AccountDraft, operationId?: string) => Promise<Account>
+  /** Tests updated settings first; omitted password keeps the existing credential. */
+  update: (id: string, draft: AccountUpdateDraft, operationId?: string) => Promise<Account>
   updatePassword: (id: string, password: string, operationId?: string) => Promise<Account>
   onSetupProgress: (handler: (operationId: string, phase: AccountSetupPhase) => void) => () => void
   remove: (id: string) => Promise<void>

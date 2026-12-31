@@ -254,6 +254,12 @@ export const en = {
   'accounts.addTitle': 'Add email account',
   'accounts.addDescription':
     'Pick your provider and we\'ll fill in the servers. Use the app password or authorization code from the provider\'s website, not your regular password.',
+  'accounts.edit': 'Edit',
+  'accounts.editFor': 'Edit {email}',
+  'accounts.editTitle': 'Edit email account',
+  'accounts.editDescription':
+    'Update this account\'s settings. Leave the password blank to keep the current one.',
+  'accounts.editPasswordPlaceholder': 'Leave blank to keep the current password',
   'accounts.provider': 'Provider',
   'accounts.groupInternational': 'International',
   'accounts.groupChina': 'China',
@@ -347,11 +353,21 @@ export const en = {
   'accounts.testNote':
     'Both the incoming and outgoing servers are tested before the account is saved.',
   'accounts.addButton': 'Add account',
+  'accounts.saveChanges': 'Save changes',
   'accounts.emptyTitle': 'No accounts yet',
   'accounts.emptyBody': 'Add your first account to start fetching mail.',
-  'accounts.moveUp': 'Move {email} up',
-  'accounts.moveDown': 'Move {email} down',
+  'accounts.reorderHint': 'Drag the handle on the left to reorder accounts.',
+  'accounts.dragHandle': 'Drag to reorder {email}',
+  'accounts.dragInstructions':
+    'Press Space or Enter to pick up the account, use the Up and Down Arrow keys to move it, then press Space or Enter to drop it. Press Escape to cancel.',
+  'accounts.dragStarted':
+    'Picked up {email}. There are {total} accounts; use the Up and Down Arrow keys to move it.',
+  'accounts.dragMoved': '{email} moved to position {position} of {total}.',
+  'accounts.dragDropped': 'Dropped {email} at position {position}.',
+  'accounts.dragCancelled': 'Canceled reordering {email}.',
   'accounts.remove': 'Remove {email}',
+  'accounts.windowGlobal': 'Global',
+  'accounts.windowGlobalHint': 'Use the sync date configured in Settings.',
   'accounts.labelFor': 'Label for {email}',
   'accounts.fetchWindow': 'Fetch mail from',
   'accounts.window7': 'Last 7 days',
@@ -945,10 +961,15 @@ export const en = {
   'boards.new': 'New board',
   'boards.builtIn': 'Built-in',
   'boards.custom': 'Custom',
-  'boards.moveUp': 'Move {board} up',
-  'boards.moveDown': 'Move {board} down',
+  'boards.dragHandle': 'Hold and drag to reorder {board}',
+  'boards.dragInstructions':
+    'Hold and drag the handle on the left to reorder boards. Keyboard alternative: focus a handle, press Space or Enter to pick it up, use the arrow keys to move it, then press Space or Enter to drop it; press Escape to cancel.',
+  'boards.dragStarted': 'Picked up {board}, {total} boards total. Use the arrow keys to move it.',
+  'boards.dragMoved': '{board} moved to position {position} of {total}.',
+  'boards.dragDropped': 'Dropped {board} at position {position}.',
+  'boards.dragCancelled': 'Canceled reordering {board}.',
   'boards.manageHint':
-    'Create, edit, reorder and switch boards only here. The mailbox sidebar shows enabled boards for everyday use.',
+    'Create and edit boards here, and drag the handle on the left to reorder them. The mailbox sidebar shows enabled boards for everyday use.',
   'boards.editBuiltInHint':
     'Describe how this built-in board should refine its matching, grouping or sorting.',
   'boards.editCustomHint':
@@ -999,9 +1020,10 @@ export const en = {
   'boards.newCount': '{count} new',
   'boards.openCount': '{count} unfinished',
   'boards.titleWithCount': '{board} ({count})',
-  'boards.completeAll': 'Complete all',
-  'boards.completingAll': 'Completing…',
-  'boards.completedAll': 'Completed {count} items in {board}',
+  'boards.clearNewArrivals': 'Clear new indicators',
+  'boards.clearingNewArrivals': 'Clearing new indicators…',
+  'boards.clearedNewArrivals':
+    'Cleared new-mail indicators in {board}. Emails remain in the board.',
   'boards.empty': 'Nothing to handle in this board.',
   'boards.loadFailed': 'Could not load this board.',
   'boards.priority': 'Handle first',

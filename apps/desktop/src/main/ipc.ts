@@ -17,6 +17,7 @@ import type { PermissionPromptDecision, PermissionSettingsTarget } from '../shar
 import {
   type AccountDraft,
   type AccountSetupPhase,
+  type AccountUpdateDraft,
   type AiApiConfig,
   type AiApiCredentials,
   type AiApiTestResult,
@@ -537,6 +538,44 @@ export function registerIpcHandlers(): void {
     )
     return account
   })
+
+  ipcMain.handle(
+    'accounts:update',
+    async (event, id: string, draft: AccountUpdateDraft, operationId?: string) => {
+      const current = (await accounts.list()).find((item) => item.id === id)
+      if (!current) throw i18nError('errors.account.notFound')
+      const password = draft.password || (await accounts.getPassword(id))
+      if (!password) throw i18nError('errors.account.noPassword', { email: current.email })
+      const validationDraft: AccountDraft = {
+        ...draft,
+        password,
+        fetchWindow: draft.fetchWindow ?? undefined
+      }
+      const updated = await validateAndAddAccount(
+        validationDraft,
+        {
+          testImap: testImapAuth,
+          testSmtp: testSmtpAuth,
+          save: (testedDraft) =>
+            accounts.update(id, {
+              ...draft,
+              password: draft.password ? testedDraft.password : undefined
+            })
+        },
+        (phase) => {
+          if (operationId && !event.sender.isDestroyed()) {
+            event.sender.send('accounts:setupProgress', operationId, phase)
+          }
+        }
+      )
+      renameMailSyncAccount(updated)
+      void refreshMailCredentials(id).catch((err) =>
+        console.error(`[sync] failed to refresh updated account ${updated.email}:`, err)
+      )
+      notifyChanged(id)
+      return updated
+    }
+  )
 
   ipcMain.handle(
     'accounts:updatePassword',

@@ -885,6 +885,26 @@
     "en": "Pick your provider and we'll fill in the servers. Use the app password or authorization code from the provider's website, not your regular password.",
     "zh-CN": "选择服务商后会自动填入服务器地址。密码请使用服务商官网生成的专用密码或授权码，而不是日常登录密码。"
   },
+  "accounts.edit": {
+    "en": "Edit",
+    "zh-CN": "编辑"
+  },
+  "accounts.editFor": {
+    "en": "Edit {email}",
+    "zh-CN": "编辑 {email}"
+  },
+  "accounts.editTitle": {
+    "en": "Edit email account",
+    "zh-CN": "编辑电子邮件账户"
+  },
+  "accounts.editDescription": {
+    "en": "Update this account's settings. Leave the password blank to keep the current one.",
+    "zh-CN": "修改此账户的设置。密码留空则保留当前密码。"
+  },
+  "accounts.editPasswordPlaceholder": {
+    "en": "Leave blank to keep the current password",
+    "zh-CN": "留空以保留当前密码"
+  },
   "accounts.provider": {
     "en": "Provider",
     "zh-CN": "服务商"
@@ -1181,6 +1201,10 @@
     "en": "Add account",
     "zh-CN": "添加账户"
   },
+  "accounts.saveChanges": {
+    "en": "Save changes",
+    "zh-CN": "保存更改"
+  },
   "accounts.emptyTitle": {
     "en": "No accounts yet",
     "zh-CN": "还没有账户"
@@ -1189,17 +1213,45 @@
     "en": "Add your first account to start fetching mail.",
     "zh-CN": "添加第一个账户，开始收取邮件。"
   },
-  "accounts.moveUp": {
-    "en": "Move {email} up",
-    "zh-CN": "将 {email} 上移"
+  "accounts.reorderHint": {
+    "en": "Drag the handle on the left to reorder accounts.",
+    "zh-CN": "拖动左侧手柄调整账户顺序。"
   },
-  "accounts.moveDown": {
-    "en": "Move {email} down",
-    "zh-CN": "将 {email} 下移"
+  "accounts.dragHandle": {
+    "en": "Drag to reorder {email}",
+    "zh-CN": "拖动调整 {email} 的顺序"
+  },
+  "accounts.dragInstructions": {
+    "en": "Press Space or Enter to pick up the account, use the Up and Down Arrow keys to move it, then press Space or Enter to drop it. Press Escape to cancel.",
+    "zh-CN": "按空格或回车拿起账户，使用上下方向键移动，再按空格或回车放下；按 Esc 取消。"
+  },
+  "accounts.dragStarted": {
+    "en": "Picked up {email}. There are {total} accounts; use the Up and Down Arrow keys to move it.",
+    "zh-CN": "已拿起 {email}，共 {total} 个账户。使用上下方向键移动。"
+  },
+  "accounts.dragMoved": {
+    "en": "{email} moved to position {position} of {total}.",
+    "zh-CN": "{email} 已移动到第 {position} 位，共 {total} 位。"
+  },
+  "accounts.dragDropped": {
+    "en": "Dropped {email} at position {position}.",
+    "zh-CN": "已放下 {email}，当前为第 {position} 位。"
+  },
+  "accounts.dragCancelled": {
+    "en": "Canceled reordering {email}.",
+    "zh-CN": "已取消调整 {email} 的顺序。"
   },
   "accounts.remove": {
     "en": "Remove {email}",
     "zh-CN": "移除 {email}"
+  },
+  "accounts.windowGlobal": {
+    "en": "Global",
+    "zh-CN": "跟随全局"
+  },
+  "accounts.windowGlobalHint": {
+    "en": "Use the sync date configured in Settings.",
+    "zh-CN": "使用“设置”中配置的同步日期。"
   },
   "accounts.labelFor": {
     "en": "Label for {email}",
@@ -3183,17 +3235,33 @@
     "en": "Custom",
     "zh-CN": "自定义板块"
   },
-  "boards.moveUp": {
-    "en": "Move {board} up",
-    "zh-CN": "上移「{board}」"
+  "boards.dragHandle": {
+    "en": "Hold and drag to reorder {board}",
+    "zh-CN": "按住手柄拖动「{board}」调整顺序"
   },
-  "boards.moveDown": {
-    "en": "Move {board} down",
-    "zh-CN": "下移「{board}」"
+  "boards.dragInstructions": {
+    "en": "Hold and drag the handle on the left to reorder boards. Keyboard alternative: focus a handle, press Space or Enter to pick it up, use the arrow keys to move it, then press Space or Enter to drop it; press Escape to cancel.",
+    "zh-CN": "按住左侧手柄并拖动板块调整顺序；也可聚焦手柄，按空格或回车拿起，再用上下方向键移动，空格或回车放下，Esc 取消。"
+  },
+  "boards.dragStarted": {
+    "en": "Picked up {board}, {total} boards total. Use the arrow keys to move it.",
+    "zh-CN": "已拿起「{board}」，共 {total} 个板块。使用上下方向键移动。"
+  },
+  "boards.dragMoved": {
+    "en": "{board} moved to position {position} of {total}.",
+    "zh-CN": "「{board}」已移动到第 {position} 位，共 {total} 位。"
+  },
+  "boards.dragDropped": {
+    "en": "Dropped {board} at position {position}.",
+    "zh-CN": "已放下「{board}」，当前为第 {position} 位。"
+  },
+  "boards.dragCancelled": {
+    "en": "Canceled reordering {board}.",
+    "zh-CN": "已取消调整「{board}」的顺序。"
   },
   "boards.manageHint": {
-    "en": "Create, edit, reorder and switch boards only here. The mailbox sidebar shows enabled boards for everyday use.",
-    "zh-CN": "新建、编辑、排序和开关只在设置中完成；邮箱侧栏只显示已启用的日常入口。"
+    "en": "Create and edit boards here, and drag the handle on the left to reorder them. The mailbox sidebar shows enabled boards for everyday use.",
+    "zh-CN": "新建、编辑和排序只在设置中完成；拖动左侧手柄调整顺序；邮箱侧栏只显示已启用的日常入口。"
   },
   "boards.editBuiltInHint": {
     "en": "Describe how this built-in board should refine its matching, grouping or sorting.",
@@ -3355,17 +3423,17 @@
     "en": "{board} ({count})",
     "zh-CN": "{board}（{count}）"
   },
-  "boards.completeAll": {
-    "en": "Complete all",
-    "zh-CN": "一键完成"
+  "boards.clearNewArrivals": {
+    "en": "Clear new indicators",
+    "zh-CN": "清除新邮件提示"
   },
-  "boards.completingAll": {
-    "en": "Completing…",
-    "zh-CN": "正在完成…"
+  "boards.clearingNewArrivals": {
+    "en": "Clearing new indicators…",
+    "zh-CN": "正在清除新邮件提示…"
   },
-  "boards.completedAll": {
-    "en": "Completed {count} items in {board}",
-    "zh-CN": "已在「{board}」完成 {count} 项"
+  "boards.clearedNewArrivals": {
+    "en": "Cleared new-mail indicators in {board}. Emails remain in the board.",
+    "zh-CN": "已清除「{board}」的新邮件提示，邮件仍保留在板块中。"
   },
   "boards.empty": {
     "en": "Nothing to handle in this board.",

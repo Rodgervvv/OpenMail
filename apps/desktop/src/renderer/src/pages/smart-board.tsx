@@ -37,9 +37,9 @@ export function SmartBoardView({
   const [pageSizes, setPageSizes] = useState<Record<string, number>>({})
   const [completing, setCompleting] = useState<Set<string>>(new Set())
   const [removing, setRemoving] = useState<Set<string>>(new Set())
-  const [completingAll, setCompletingAll] = useState(false)
+  const [acknowledgingAll, setAcknowledgingAll] = useState(false)
   const inFlight = useRef(new Set<string>())
-  const completingAllRef = useRef(false)
+  const acknowledgingAllRef = useRef(false)
   const items = useMemo(() => view.groups.flatMap(({ items }) => items), [view.groups])
   const selectedItem = items.find((item) => item.key === selection?.item) ?? items[0]
   const selectedMessage =
@@ -71,7 +71,7 @@ export function SmartBoardView({
 
   const complete = useCallback(
     async (item: SmartBoardItem): Promise<void> => {
-      if (preview || completingAllRef.current || inFlight.current.has(item.key)) return
+      if (preview || acknowledgingAllRef.current || inFlight.current.has(item.key)) return
       inFlight.current.add(item.key)
       setCompleting(new Set(inFlight.current))
       try {
@@ -111,7 +111,7 @@ export function SmartBoardView({
 
   const removeFromBoard = useCallback(
     async (item: SmartBoardItem): Promise<void> => {
-      if (preview || completingAllRef.current || inFlight.current.has(item.key)) return
+      if (preview || acknowledgingAllRef.current || inFlight.current.has(item.key)) return
       inFlight.current.add(item.key)
       setRemoving(new Set(inFlight.current))
       try {
@@ -145,45 +145,23 @@ export function SmartBoardView({
     [board, boardName, errorMessage, preview, t]
   )
 
-  const completeAll = useCallback(async (): Promise<void> => {
-    if (preview || completingAllRef.current || inFlight.current.size > 0 || items.length === 0) {
+  const acknowledgeNewArrivals = useCallback(async (): Promise<void> => {
+    if (preview || acknowledgingAllRef.current || inFlight.current.size > 0 || items.length === 0) {
       return
     }
-    const seen = new Set<string>()
-    const refs = items
-      .flatMap((item) => item.members)
-      .filter((message) => {
-        const key = smartBoardRefKey(message)
-        if (seen.has(key)) return false
-        seen.add(key)
-        return true
-      })
-      .map(({ accountId, uidValidity, uid }) => ({ accountId, uidValidity, uid }))
-    if (refs.length === 0) return
 
-    completingAllRef.current = true
-    setCompletingAll(true)
+    acknowledgingAllRef.current = true
+    setAcknowledgingAll(true)
     try {
-      const token = await window.api.smartBoards.complete(board, refs)
-      if (token) {
-        notify.completed(t('boards.completedAll', { board: boardName, count: items.length }), {
-          action: {
-            label: t('common.undo'),
-            onClick: () => {
-              void window.api.smartBoards
-                .undo(board, token)
-                .catch((error) => notify.failed(errorMessage(error)))
-            }
-          }
-        })
-      }
+      await window.api.smartBoards.acknowledgeNewArrivals(board)
+      notify.completed(t('boards.clearedNewArrivals', { board: boardName }))
     } catch (error) {
       notify.failed(errorMessage(error))
     } finally {
-      completingAllRef.current = false
-      setCompletingAll(false)
+      acknowledgingAllRef.current = false
+      setAcknowledgingAll(false)
     }
-  }, [board, boardName, errorMessage, items, preview, t])
+  }, [board, boardName, errorMessage, items.length, preview, t])
 
   function renderItem(item: SmartBoardItem): React.JSX.Element {
     const { message, verification, deadline } = item
@@ -247,7 +225,7 @@ export function SmartBoardView({
             className="no-drag size-7 text-muted-foreground hover:text-destructive"
             aria-label={t('boards.removeItem')}
             title={t('boards.removeItem')}
-            disabled={preview || completing.has(item.key) || completingAll}
+            disabled={preview || completing.has(item.key) || acknowledgingAll}
             onClick={() => void removeFromBoard(item)}
           >
             <XIcon />
@@ -260,7 +238,7 @@ export function SmartBoardView({
             aria-label={t('boards.completeItem')}
             title={t('boards.completeItem')}
             disabled={
-              preview || completing.has(item.key) || removing.has(item.key) || completingAll
+              preview || completing.has(item.key) || removing.has(item.key) || acknowledgingAll
             }
             onClick={() => void complete(item)}
           >
@@ -286,16 +264,20 @@ export function SmartBoardView({
                 size="sm"
                 className="no-drag h-7 shrink-0 gap-1 rounded-lg bg-primary/10 px-2 text-xs font-medium text-primary hover:bg-primary/15"
                 disabled={
-                  items.length === 0 || completingAll || completing.size > 0 || removing.size > 0
+                  view.counts.newCount === 0 ||
+                  items.length === 0 ||
+                  acknowledgingAll ||
+                  completing.size > 0 ||
+                  removing.size > 0
                 }
-                onClick={() => void completeAll()}
+                onClick={() => void acknowledgeNewArrivals()}
               >
-                {completingAll ? (
+                {acknowledgingAll ? (
                   <Loader2Icon className="size-3.5 motion-safe:animate-spin" />
                 ) : (
                   <CheckCheckIcon className="size-3.5" />
                 )}
-                {t(completingAll ? 'boards.completingAll' : 'boards.completeAll')}
+                {t(acknowledgingAll ? 'boards.clearingNewArrivals' : 'boards.clearNewArrivals')}
               </Button>
             )}
           </header>
@@ -381,7 +363,7 @@ export function SmartBoardView({
 export function SmartBoardPage({ board }: { board: SmartBoardId }): React.JSX.Element {
   const { t } = useI18n()
   const [accounts, setAccounts] = useState<Account[]>([])
-  const read = useCallback(() => window.api.smartBoards.view(board, true), [board])
+  const read = useCallback(() => window.api.smartBoards.view(board, false), [board])
   const { value, error, retry } = useSmartBoardQuery(read, REFRESH_INTERVAL)
   useEffect(() => {
     let current = true

@@ -139,6 +139,7 @@ export type SmartBoardsApi = {
   reorder: (orderedIds: SmartBoardId[]) => Promise<SmartBoardDefinition[]>
   resetDefault: (board: SmartBoardId) => Promise<SmartBoardDefinition>
   complete: (board: SmartBoardId, refs: SmartBoardRef[]) => Promise<string | null>
+  acknowledgeNewArrivals: (board: SmartBoardId) => Promise<boolean>
   undo: (board: SmartBoardId, batch: string) => Promise<void>
   suppress: (board: SmartBoardId, refs: SmartBoardRef[]) => Promise<string | null>
   unsuppress: (board: SmartBoardId, batch: string) => Promise<void>

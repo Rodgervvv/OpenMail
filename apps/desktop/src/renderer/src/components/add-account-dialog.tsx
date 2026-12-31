@@ -1,6 +1,7 @@
 import {
   type Account,
   type AccountDraft,
+  type AccountUpdateDraft,
   detectProviderByEmail,
   FETCH_WINDOW_DEFAULT,
   FETCH_WINDOWS,
@@ -16,7 +17,7 @@ import {
   type MailServerConfig,
   providerEntry
 } from '@shared/settings'
-import { ExternalLinkIcon, Loader2Icon } from 'lucide-react'
+import { CheckIcon, ExternalLinkIcon, Loader2Icon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
@@ -43,10 +44,13 @@ import {
 } from '@/components/ui/select'
 import { useAccountSetup } from '@/hooks/use-account-setup'
 import { useI18n } from '@/lib/i18n'
+import { cn } from '@/lib/utils'
 
 type Props = {
   trigger: React.ReactNode
-  onAdded: (account: Account, fetchWindow: FetchWindow) => void
+  account?: Account
+  onAdded?: (account: Account, fetchWindow: FetchWindow) => void
+  onUpdated?: (account: Account) => void
   /** Called when the user closes the post-add confirmation. */
   onDone?: () => void
 }
@@ -54,14 +58,21 @@ type Props = {
 const DEFAULT_PROVIDER: ImapProvider = 'gmail'
 const CUSTOM_PROVIDER: ImapProvider = 'custom'
 
-export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX.Element {
+export function AddAccountDialog({
+  trigger,
+  account,
+  onAdded,
+  onUpdated,
+  onDone
+}: Props): React.JSX.Element {
   const { t, errorMessage } = useI18n()
   const [open, setOpen] = useState(false)
   const [provider, setProvider] = useState<ImapProvider>(DEFAULT_PROVIDER)
-  const [fetchWindow, setFetchWindow] = useState<FetchWindow>(FETCH_WINDOW_DEFAULT)
+  const [fetchWindow, setFetchWindow] = useState<FetchWindow | null>(FETCH_WINDOW_DEFAULT)
   /** The account just created — swaps the form for a "mail is on its way" note. */
   const [added, setAdded] = useState<Account | null>(null)
   const [email, setEmail] = useState('')
+  const [displayName, setDisplayName] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [imap, setImap] = useState<MailServerConfig>(() => ({
@@ -79,13 +90,32 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
   const [analyzeOnAdd, setAnalyzeOnAdd] = useState(false)
   /** The user picked a provider by hand — stop overriding it from the address. */
   const [providerChosen, setProviderChosen] = useState(false)
+  const [usernameFollowsEmail, setUsernameFollowsEmail] = useState(false)
 
-  // Reset the form whenever the dialog closes.
+  // Populate edit mode from the selected account and clear add-mode state on close.
   useEffect(() => {
+    if (open && account) {
+      setProvider(account.provider)
+      setFetchWindow(account.fetchWindow)
+      setEmail(account.email)
+      setDisplayName(account.label ?? '')
+      setUsername(account.username)
+      setUsernameFollowsEmail(account.username === account.email)
+      setPassword('')
+      setImap({ ...account.imap })
+      setSmtp({ ...account.smtp })
+      setAdded(null)
+      setError(null)
+      setAiReady(false)
+      setAnalyzeOnAdd(false)
+      setProviderChosen(false)
+      return
+    }
     if (open) return
     setProvider(DEFAULT_PROVIDER)
     setFetchWindow(FETCH_WINDOW_DEFAULT)
     setEmail('')
+    setDisplayName('')
     setUsername('')
     setPassword('')
     setImap({ ...(providerEntry(DEFAULT_PROVIDER).imap ?? MAIL_SERVER_DEFAULT.imap) })
@@ -95,7 +125,8 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
     setAiReady(false)
     setAnalyzeOnAdd(false)
     setProviderChosen(false)
-  }, [open])
+    setUsernameFollowsEmail(false)
+  }, [open, account])
 
   useEffect(() => {
     if (!open) return
@@ -139,6 +170,7 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
    */
   function handleEmailChange(value: string): void {
     setEmail(value)
+    if (usernameFollowsEmail) setUsername(value)
     const detected = detectProviderByEmail(value)
     if (!detected || detected.value === provider) return
     if (providerChosen && !isCustom) return
@@ -176,28 +208,49 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
     Number.isInteger(server.port) &&
     server.port > 0 &&
     server.port <= 65535
-  const canSubmit = emailValid && password.length > 0 && serverValid(imap) && serverValid(smtp)
+  const canSubmit =
+    emailValid &&
+    (account !== undefined || password.length > 0) &&
+    serverValid(imap) &&
+    serverValid(smtp)
 
   async function handleSubmit(event: React.FormEvent): Promise<void> {
     event.preventDefault()
     if (!canSubmit || submitting) return
     setError(null)
-    const draft: AccountDraft = {
+    const accountFields = {
       provider,
       email: email.trim(),
       username: username.trim(),
-      password,
       imap: { ...imap, host: imap.host.trim() },
       smtp: { ...smtp, host: smtp.host.trim() },
-      fetchWindow,
-      analyzeOnAdd: aiReady && analyzeOnAdd
+      fetchWindow
     }
     try {
-      const account = await run((operationId) => window.api.accounts.add(draft, operationId))
-      onAdded(account, fetchWindow)
+      if (account) {
+        const draft: AccountUpdateDraft = {
+          ...accountFields,
+          label: displayName.trim() || null,
+          password: password.length > 0 ? password : undefined
+        }
+        const updated = await run((operationId) =>
+          window.api.accounts.update(account.id, draft, operationId)
+        )
+        onUpdated?.(updated)
+        setOpen(false)
+        return
+      }
+      const draft: AccountDraft = {
+        ...accountFields,
+        password,
+        fetchWindow: fetchWindow ?? FETCH_WINDOW_DEFAULT,
+        analyzeOnAdd: aiReady && analyzeOnAdd
+      }
+      const createdAccount = await run((operationId) => window.api.accounts.add(draft, operationId))
+      onAdded?.(createdAccount, draft.fetchWindow ?? FETCH_WINDOW_DEFAULT)
       // Keep the dialog up with a short confirmation: the first sync runs in
       // the background and a large backfill may take a while.
-      setAdded(account)
+      setAdded(createdAccount)
     } catch (err) {
       setError(errorMessage(err))
     }
@@ -296,8 +349,10 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
         ) : (
           <form onSubmit={handleSubmit} className="space-y-5">
             <DialogHeader>
-              <DialogTitle>{t('accounts.addTitle')}</DialogTitle>
-              <DialogDescription>{t('accounts.addDescription')}</DialogDescription>
+              <DialogTitle>{t(account ? 'accounts.editTitle' : 'accounts.addTitle')}</DialogTitle>
+              <DialogDescription>
+                {t(account ? 'accounts.editDescription' : 'accounts.addDescription')}
+              </DialogDescription>
             </DialogHeader>
 
             <div className="space-y-2">
@@ -373,14 +428,32 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
                   type="password"
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder={t('accounts.appPasswordPlaceholder')}
+                  placeholder={
+                    account
+                      ? t('accounts.editPasswordPlaceholder')
+                      : t('accounts.appPasswordPlaceholder')
+                  }
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={submitting}
-                  required
+                  required={!account}
                 />
               </div>
             </div>
+
+            {account && (
+              <div className="space-y-2">
+                <Label htmlFor="account-display-name">{t('accounts.displayName')}</Label>
+                <Input
+                  id="account-display-name"
+                  autoComplete="off"
+                  value={displayName}
+                  onChange={(event) => setDisplayName(event.target.value)}
+                  placeholder={account.email}
+                  disabled={submitting}
+                />
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor="account-username">{t('accounts.username')}</Label>
@@ -390,7 +463,10 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
                 spellCheck={false}
                 placeholder={t('accounts.usernamePlaceholder')}
                 value={username}
-                onChange={(e) => setUsername(e.target.value)}
+                onChange={(e) => {
+                  setUsername(e.target.value)
+                  setUsernameFollowsEmail(false)
+                }}
                 disabled={submitting}
               />
               <p className="text-xs text-muted-foreground">{t('accounts.usernameHint')}</p>
@@ -421,41 +497,77 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
             <div className="space-y-2">
               <Label>{t('accounts.fetchWindow')}</Label>
               <div className="flex gap-2">
-                {FETCH_WINDOWS.map((window) => (
+                {account && (
                   <Button
-                    key={window.value}
                     type="button"
-                    variant={fetchWindow === window.value ? 'secondary' : 'outline'}
+                    variant="outline"
                     size="sm"
-                    aria-pressed={fetchWindow === window.value}
-                    onClick={() => setFetchWindow(window.value)}
+                    aria-pressed={fetchWindow === null}
+                    data-selected={fetchWindow === null}
+                    onClick={() => setFetchWindow(null)}
                     disabled={submitting}
-                    className="flex-1"
+                    className={cn(
+                      'min-w-0 flex-1 gap-1.5 px-2',
+                      fetchWindow === null
+                        ? 'border-primary bg-primary/12 font-semibold text-foreground ring-1 ring-primary hover:bg-primary/15 dark:border-primary dark:bg-primary/15 dark:hover:bg-primary/20'
+                        : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground dark:hover:bg-accent/50'
+                    )}
                   >
-                    {t(window.labelKey)}
+                    {fetchWindow === null && <CheckIcon aria-hidden="true" className="size-3.5" />}
+                    {t('accounts.windowGlobal')}
                   </Button>
-                ))}
+                )}
+                {FETCH_WINDOWS.map((window) => {
+                  const selected = fetchWindow === window.value
+                  return (
+                    <Button
+                      key={window.value}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-pressed={selected}
+                      data-selected={selected}
+                      onClick={() => setFetchWindow(window.value)}
+                      disabled={submitting}
+                      className={cn(
+                        'min-w-0 flex-1 gap-1.5 px-2',
+                        selected
+                          ? 'border-primary bg-primary/12 font-semibold text-foreground ring-1 ring-primary hover:bg-primary/15 dark:border-primary dark:bg-primary/15 dark:hover:bg-primary/20'
+                          : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground dark:hover:bg-accent/50'
+                      )}
+                    >
+                      {selected && <CheckIcon aria-hidden="true" className="size-3.5" />}
+                      {t(window.labelKey)}
+                    </Button>
+                  )
+                })}
               </div>
               <p className="text-xs text-muted-foreground">
-                {windowHint ? t(windowHint.hintKey) : null}
+                {windowHint
+                  ? t(windowHint.hintKey)
+                  : account && fetchWindow === null
+                    ? t('accounts.windowGlobalHint')
+                    : null}
               </p>
             </div>
 
-            <label className="flex items-start gap-3 rounded-md border px-3 py-3">
-              <input
-                type="checkbox"
-                className="mt-0.5 size-4 shrink-0 accent-primary"
-                checked={analyzeOnAdd && aiReady}
-                onChange={(event) => setAnalyzeOnAdd(event.target.checked)}
-                disabled={!aiReady || submitting}
-              />
-              <span className="space-y-0.5">
-                <span className="block text-sm font-medium">{t('accounts.analyzeOnAdd')}</span>
-                <span className="block text-xs text-muted-foreground">
-                  {t(aiReady ? 'accounts.analyzeOnAddHint' : 'accounts.analyzeOnAddUnavailable')}
+            {!account && (
+              <label className="flex items-start gap-3 rounded-md border px-3 py-3">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 shrink-0 accent-primary"
+                  checked={analyzeOnAdd && aiReady}
+                  onChange={(event) => setAnalyzeOnAdd(event.target.checked)}
+                  disabled={!aiReady || submitting}
+                />
+                <span className="space-y-0.5">
+                  <span className="block text-sm font-medium">{t('accounts.analyzeOnAdd')}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {t(aiReady ? 'accounts.analyzeOnAddHint' : 'accounts.analyzeOnAddUnavailable')}
+                  </span>
                 </span>
-              </span>
-            </label>
+              </label>
+            )}
 
             <p className="text-xs text-muted-foreground">{t('accounts.testNote')}</p>
 
@@ -479,7 +591,7 @@ export function AddAccountDialog({ trigger, onAdded, onDone }: Props): React.JSX
               </span>
               <Button type="submit" disabled={!canSubmit || submitting}>
                 {submitting && <Loader2Icon className="motion-safe:animate-spin" />}
-                {t(pendingLabel ?? 'accounts.addButton')}
+                {t(pendingLabel ?? (account ? 'accounts.saveChanges' : 'accounts.addButton'))}
               </Button>
             </DialogFooter>
           </form>

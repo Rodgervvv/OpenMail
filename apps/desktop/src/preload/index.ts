@@ -7,6 +7,7 @@ import type {
   AccountDraft,
   AccountSetupPhase,
   AccountsApi,
+  AccountUpdateDraft,
   AiAnalysisProgress,
   AiApi,
   AiApiConfig,
@@ -130,6 +131,8 @@ const accounts: AccountsApi = {
   test: (draft: AccountDraft) => ipcRenderer.invoke('accounts:test', draft) as Promise<void>,
   add: (draft, operationId) =>
     ipcRenderer.invoke('accounts:add', draft, operationId) as Promise<Account>,
+  update: (id: string, draft: AccountUpdateDraft, operationId?: string) =>
+    ipcRenderer.invoke('accounts:update', id, draft, operationId) as Promise<Account>,
   updatePassword: (id, password, operationId) =>
     ipcRenderer.invoke('accounts:updatePassword', id, password, operationId) as Promise<Account>,
   onSetupProgress: (handler) => {
@@ -373,6 +376,8 @@ const smartBoards: SmartBoardsApi = {
   reorder: (orderedIds) => ipcRenderer.invoke('smartBoards:reorder', orderedIds),
   resetDefault: (board) => ipcRenderer.invoke('smartBoards:resetDefault', board),
   complete: (board, refs) => ipcRenderer.invoke('smartBoards:complete', board, refs),
+  acknowledgeNewArrivals: (board) =>
+    ipcRenderer.invoke('smartBoards:acknowledgeNewArrivals', board),
   undo: (board, batch) => ipcRenderer.invoke('smartBoards:undo', board, batch),
   suppress: (board, refs) => ipcRenderer.invoke('smartBoards:suppress', board, refs),
   unsuppress: (board, batch) => ipcRenderer.invoke('smartBoards:unsuppress', board, batch),

@@ -628,6 +628,62 @@ try {
   })
   await page.getByRole('heading', { name: '智能板块', exact: true }).waitFor()
   assert.equal(await page.getByRole('switch').count(), 5)
+  const boardRows = page.locator('[data-smart-board-id]')
+  const originalBoardOrder = await boardRows.evaluateAll((rows) =>
+    rows.map((row) => row.getAttribute('data-smart-board-id'))
+  )
+  assert.ok(originalBoardOrder.includes('important'))
+  assert.ok(originalBoardOrder.includes('verification'))
+  assert.equal(await page.getByRole('button', { name: /上移「|下移「/ }).count(), 0)
+  const verificationHandle = page.getByRole('button', {
+    name: '按住手柄拖动「验证码」调整顺序',
+    exact: true
+  })
+  assert.equal(await verificationHandle.count(), 1)
+  const hoverTarget = page.locator('[data-smart-board-id="important"]')
+  const idleBackground = await hoverTarget.evaluate((row) => getComputedStyle(row).backgroundColor)
+  const hoverBounds = await hoverTarget.boundingBox()
+  assert.ok(hoverBounds)
+  await page.mouse.move(
+    hoverBounds.x + hoverBounds.width - 6,
+    hoverBounds.y + hoverBounds.height / 2
+  )
+  const hoveredBackground = await hoverTarget.evaluate(
+    (row) => getComputedStyle(row).backgroundColor
+  )
+  assert.notEqual(hoveredBackground, idleBackground, 'hover changes the entire board row surface')
+
+  const handleBounds = await verificationHandle.boundingBox()
+  const firstRowBounds = await boardRows.first().boundingBox()
+  assert.ok(handleBounds)
+  assert.ok(firstRowBounds)
+  await page.mouse.move(
+    handleBounds.x + handleBounds.width / 2,
+    handleBounds.y + handleBounds.height / 2
+  )
+  await page.mouse.down()
+  await page.mouse.move(firstRowBounds.x + firstRowBounds.width / 2, firstRowBounds.y + 2, {
+    steps: 10
+  })
+  await page.mouse.up()
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[data-smart-board-id]')?.getAttribute('data-smart-board-id') ===
+      'verification'
+  )
+  await page.evaluate((order) => window.api.smartBoards.reorder(order), originalBoardOrder)
+  await page.waitForFunction(
+    (order) =>
+      JSON.stringify(
+        Array.from(document.querySelectorAll('[data-smart-board-id]')).map((row) =>
+          row.getAttribute('data-smart-board-id')
+        )
+      ) === JSON.stringify(order),
+    originalBoardOrder
+  )
+  console.log(
+    'Settings reorders boards from the left drag handle and applies hover to the full row.'
+  )
   if (shots) {
     await page.waitForTimeout(250)
     await page.screenshot({ path: join(shots, 'settings.png') })
@@ -711,7 +767,7 @@ try {
   })
   await page.getByRole('heading', { name: '客户确认', exact: true }).waitFor()
   await page.getByRole('heading', { name: '待处理（1）', exact: true }).waitFor()
-  await page.getByRole('button', { name: '一键完成', exact: true }).waitFor()
+  await page.getByRole('button', { name: '清除新邮件提示', exact: true }).waitFor()
   await page
     .getByText(/会话中 2 封邮件/)
     .first()
@@ -769,15 +825,34 @@ try {
     await page.waitForTimeout(250)
     await page.screenshot({ path: join(shots, 'verification.png') })
   }
-
-  await page.getByRole('button', { name: '一键完成', exact: true }).click()
-  await page.getByText('这个板块暂无待处理邮件。', { exact: true }).waitFor()
-  await page.getByRole('heading', { name: '验证码（0）', exact: true }).waitFor()
-  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  const verificationBeforeClear = await page.evaluate(() =>
+    window.api.smartBoards.view('verification', false)
+  )
+  assert.equal(verificationBeforeClear.counts.newCount, 0, 'seeded messages have no new arrivals')
+  assert.equal(
+    await page.getByRole('button', { name: '清除新邮件提示', exact: true }).isDisabled(),
+    true,
+    'clearing arrivals is disabled when there is nothing new'
+  )
+  assert.equal(
+    await page.evaluate(() => window.api.smartBoards.acknowledgeNewArrivals('verification')),
+    false,
+    'acknowledging a board without new arrivals is a no-op'
+  )
   await page.getByRole('heading', { name: '验证码（2）', exact: true }).waitFor()
   await page.locator('.verification-code-box').first().waitFor()
+  const verificationAfterClear = await page.evaluate(() =>
+    window.api.smartBoards.view('verification', false)
+  )
+  assert.equal(verificationAfterClear.counts.newCount, 0)
+  assert.equal(verificationAfterClear.counts.total, verificationBeforeClear.counts.total)
+  assert.equal(
+    await page.getByText('这个板块暂无待处理邮件。', { exact: true }).count(),
+    0,
+    'clearing arrival indicators keeps every board item visible'
+  )
   console.log(
-    'Verification board shows title count, one-click completion with undo, drag region, and a unified code/copy surface.'
+    'Verification board shows title count, new-arrival acknowledgement, drag region, and a unified code/copy surface.'
   )
 
   await page.evaluate(() => {
@@ -898,7 +973,7 @@ try {
 
   assert.deepEqual(errors, [])
   console.log(
-    'smart boards: independent switches, preview/apply, grouping, correction and completion checks passed'
+    'smart boards: independent switches, preview/apply, grouping, correction, new-arrival acknowledgement and completion checks passed'
   )
 
   await app.close()

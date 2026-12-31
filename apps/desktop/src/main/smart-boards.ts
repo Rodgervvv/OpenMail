@@ -803,6 +803,14 @@ function defaultDefinitionFor(id: BuiltInBoardId): SmartBoardDefinition {
   }
 }
 
+function acknowledgeView(board: string, view: SmartBoardView): boolean {
+  const refs = view.groups.flatMap(({ items }) => items.flatMap(({ members }) => members))
+  if (!acknowledgeBoardArrivals(board, refs)) return false
+  view.counts.newCount = 0
+  notifyBoards()
+  return true
+}
+
 export function registerSmartBoardIpc(): void {
   ipcMain.handle('smartBoards:settings', async () => {
     await ensureBoardsReady()
@@ -840,14 +848,18 @@ export function registerSmartBoardIpc(): void {
     const views = await readViews(listDefinitions(), [id])
     const view = views.get(id)
     if (!view) throw i18nError('errors.boards.notAvailable')
-    if (acknowledge === true) {
-      const refs = view.groups.flatMap(({ items }) => items.flatMap(({ members }) => members))
-      if (acknowledgeBoardArrivals(id, refs)) {
-        view.counts.newCount = 0
-        notifyBoards()
-      }
-    }
+    if (acknowledge === true) acknowledgeView(id, view)
     return view
+  })
+
+  ipcMain.handle('smartBoards:acknowledgeNewArrivals', async (_event, rawId: unknown) => {
+    await ensureBoardsReady()
+    const id = boardIdSchema.parse(rawId)
+    if (!boardById(id)) throw i18nError('errors.boards.notAvailable')
+    const views = await readViews(listDefinitions(), [id])
+    const view = views.get(id)
+    if (!view) throw i18nError('errors.boards.notAvailable')
+    return acknowledgeView(id, view)
   })
 
   ipcMain.handle(

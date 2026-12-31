@@ -5,11 +5,10 @@ import {
   type SmartBoardPreview
 } from '@shared/smart-boards'
 import {
-  ArrowDownIcon,
   ArrowLeftIcon,
-  ArrowUpIcon,
   CheckIcon,
   CopyIcon,
+  GripVerticalIcon,
   Loader2Icon,
   PlusIcon,
   RotateCcwIcon,
@@ -27,6 +26,41 @@ import { notify } from '@/lib/notifications'
 import { smartBoardIconComponent, smartBoardTitle } from '@/lib/smart-board-display'
 import { cn } from '@/lib/utils'
 import { SmartBoardView } from '@/pages/smart-board'
+
+type BoardDragMode = 'pointer' | 'keyboard'
+
+type BoardDragState = {
+  boardId: string
+  title: string
+  mode: BoardDragMode
+  pointerId?: number
+  originalIndex: number
+  targetIndex: number
+  dropBoundary: number
+}
+
+const DRAG_THRESHOLD_PX = 4
+
+function boardRowElements(list: HTMLDivElement | null): HTMLElement[] {
+  return list ? Array.from(list.querySelectorAll<HTMLElement>('[data-smart-board-id]')) : []
+}
+
+function dropBoundaryAt(list: HTMLDivElement | null, pointerY: number): number {
+  const rows = boardRowElements(list)
+  for (let index = 0; index < rows.length; index += 1) {
+    const rect = rows[index].getBoundingClientRect()
+    if (pointerY < rect.top + rect.height / 2) return index
+  }
+  return rows.length
+}
+
+function targetIndexForBoundary(boundary: number, originalIndex: number): number {
+  return boundary > originalIndex ? boundary - 1 : boundary
+}
+
+function boundaryForTargetIndex(targetIndex: number, originalIndex: number): number {
+  return targetIndex > originalIndex ? targetIndex + 1 : targetIndex
+}
 
 const EXAMPLES = {
   important: '收录重要工作邮件，把账号安全提醒分到「账号安全」，其他重要邮件放在下面。',
@@ -48,9 +82,21 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
   const [generating, setGenerating] = useState(false)
   const [applying, setApplying] = useState(false)
   const [busyAction, setBusyAction] = useState<string | null>(null)
+  const [drag, setDrag] = useState<BoardDragState | null>(null)
+  const [reorderAnnouncement, setReorderAnnouncement] = useState('')
   const [preview, setPreview] = useState<SmartBoardPreview | null>(null)
   const active = useRef(false)
   const editor = useRef<HTMLTextAreaElement>(null)
+  const boardListRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<BoardDragState | null>(null)
+  const pointerStartRef = useRef<{
+    boardId: string
+    originalIndex: number
+    pointerId: number
+    startX: number
+    startY: number
+    handle: HTMLButtonElement
+  } | null>(null)
 
   const ordered = useMemo(
     () => [...(boards ?? [])].sort((left, right) => left.position - right.position),
@@ -60,6 +106,13 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
     selectedId === 'new' ? null : (ordered.find((board) => board.id === selectedId) ?? null)
   const prompt =
     selectedId === 'new' ? (edits.new ?? '') : (edits[selectedId] ?? selected?.description ?? '')
+  const sortable = ordered.length > 1
+  const dragActive = drag !== null
+
+  const applyDrag = useCallback((next: BoardDragState | null): void => {
+    dragRef.current = next
+    setDrag(next)
+  }, [])
 
   const reloadBoards = useCallback(async (): Promise<SmartBoardDefinition[]> => {
     const next = await window.api.smartBoards.settings()
@@ -108,6 +161,32 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
       void reloadBoards().catch(() => {})
     })
   }, [reloadBoards])
+
+  useEffect(() => {
+    if (!dragActive) return
+    const cancel = (): void => {
+      const pending = pointerStartRef.current
+      if (pending?.handle.hasPointerCapture(pending.pointerId)) {
+        pending.handle.releasePointerCapture(pending.pointerId)
+      }
+      pointerStartRef.current = null
+      const current = dragRef.current
+      if (!current) return
+      applyDrag(null)
+      setReorderAnnouncement(t('boards.dragCancelled', { board: current.title }))
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      cancel()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('blur', cancel)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('blur', cancel)
+    }
+  }, [dragActive, applyDrag, t])
 
   async function toggle(board: SmartBoardDefinition): Promise<void> {
     if (toggling !== null) return
@@ -205,20 +284,195 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
     }
   }
 
-  async function move(board: SmartBoardDefinition, offset: -1 | 1): Promise<void> {
-    if (busyAction) return
-    const index = ordered.findIndex((item) => item.id === board.id)
-    const target = index + offset
-    if (index < 0 || target < 0 || target >= ordered.length) return
+  async function reorderBoard(boardId: string, targetIndex: number): Promise<boolean> {
+    if (busyAction || toggling !== null) return false
+    const index = ordered.findIndex((item) => item.id === boardId)
+    if (index < 0 || targetIndex < 0 || targetIndex >= ordered.length) return false
+    if (index === targetIndex) return true
     const next = ordered.slice()
-    ;[next[index], next[target]] = [next[target], next[index]]
+    const [moved] = next.splice(index, 1)
+    next.splice(targetIndex, 0, moved)
     setBusyAction('reorder')
     try {
       setBoards(await window.api.smartBoards.reorder(next.map((item) => item.id)))
+      return true
     } catch (error) {
       notify.failed(errorMessage(error))
+      return false
     } finally {
       setBusyAction(null)
+    }
+  }
+
+  function finishPointerDrag(pointerId: number, clientY: number, cancelled: boolean): void {
+    const pending = pointerStartRef.current
+    if (!pending || pending.pointerId !== pointerId) return
+    pointerStartRef.current = null
+    if (pending.handle.hasPointerCapture(pointerId)) {
+      pending.handle.releasePointerCapture(pointerId)
+    }
+    const current = dragRef.current
+    const activeDrag =
+      current?.mode === 'pointer' && current.pointerId === pointerId ? current : null
+    if (!activeDrag) return
+    applyDrag(null)
+    if (cancelled) {
+      setReorderAnnouncement(t('boards.dragCancelled', { board: activeDrag.title }))
+      return
+    }
+    const boundary = dropBoundaryAt(boardListRef.current, clientY)
+    const targetIndex = targetIndexForBoundary(boundary, activeDrag.originalIndex)
+    if (targetIndex === activeDrag.originalIndex) return
+    void reorderBoard(activeDrag.boardId, targetIndex).then((saved) => {
+      if (saved) {
+        setReorderAnnouncement(
+          t('boards.dragDropped', { board: activeDrag.title, position: targetIndex + 1 })
+        )
+      }
+    })
+  }
+
+  function handleDragPointerDown(
+    board: SmartBoardDefinition,
+    index: number,
+    event: React.PointerEvent<HTMLButtonElement>
+  ): void {
+    if (!event.isPrimary || event.button !== 0) return
+    if (!sortable || busyAction || toggling !== null || generating || dragRef.current) return
+    pointerStartRef.current = {
+      boardId: board.id,
+      originalIndex: index,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      handle: event.currentTarget
+    }
+    event.currentTarget.focus({ preventScroll: true })
+    event.currentTarget.setPointerCapture(event.pointerId)
+    event.preventDefault()
+  }
+
+  function handleDragPointerMove(
+    board: SmartBoardDefinition,
+    event: React.PointerEvent<HTMLButtonElement>
+  ): void {
+    const pending = pointerStartRef.current
+    if (!pending || pending.boardId !== board.id || pending.pointerId !== event.pointerId) return
+    const current = dragRef.current
+    if (!current) {
+      const distance = Math.hypot(event.clientX - pending.startX, event.clientY - pending.startY)
+      if (distance < DRAG_THRESHOLD_PX) return
+      const boundary = dropBoundaryAt(boardListRef.current, event.clientY)
+      applyDrag({
+        boardId: board.id,
+        title: smartBoardTitle(board, t),
+        mode: 'pointer',
+        pointerId: event.pointerId,
+        originalIndex: pending.originalIndex,
+        targetIndex: targetIndexForBoundary(boundary, pending.originalIndex),
+        dropBoundary: boundary
+      })
+      return
+    }
+    if (
+      current.mode !== 'pointer' ||
+      current.boardId !== board.id ||
+      current.pointerId !== event.pointerId
+    ) {
+      return
+    }
+    const boundary = dropBoundaryAt(boardListRef.current, event.clientY)
+    const targetIndex = targetIndexForBoundary(boundary, current.originalIndex)
+    if (current.dropBoundary !== boundary || current.targetIndex !== targetIndex) {
+      applyDrag({ ...current, targetIndex, dropBoundary: boundary })
+    }
+  }
+
+  function handleDragPointerUp(event: React.PointerEvent<HTMLButtonElement>): void {
+    finishPointerDrag(event.pointerId, event.clientY, false)
+  }
+
+  function handleDragPointerCancel(event: React.PointerEvent<HTMLButtonElement>): void {
+    finishPointerDrag(event.pointerId, event.clientY, true)
+  }
+
+  function handleDragLostPointerCapture(event: React.PointerEvent<HTMLButtonElement>): void {
+    finishPointerDrag(event.pointerId, event.clientY, true)
+  }
+
+  function handleDragKeyDown(
+    board: SmartBoardDefinition,
+    index: number,
+    event: React.KeyboardEvent<HTMLButtonElement>
+  ): void {
+    if (event.metaKey || event.ctrlKey || event.altKey) return
+    const current = dragRef.current
+    if (!current) {
+      if (!sortable || busyAction || toggling !== null || generating) return
+      if (event.repeat || (event.key !== ' ' && event.key !== 'Enter')) return
+      event.preventDefault()
+      event.stopPropagation()
+      applyDrag({
+        boardId: board.id,
+        title: smartBoardTitle(board, t),
+        mode: 'keyboard',
+        originalIndex: index,
+        targetIndex: index,
+        dropBoundary: index
+      })
+      setReorderAnnouncement(
+        t('boards.dragStarted', { board: smartBoardTitle(board, t), total: ordered.length })
+      )
+      return
+    }
+    if (current.mode !== 'keyboard' || current.boardId !== board.id) return
+    if (event.key === 'Tab') {
+      event.preventDefault()
+      return
+    }
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault()
+      event.stopPropagation()
+      const delta = event.key === 'ArrowUp' ? -1 : 1
+      const targetIndex = Math.max(0, Math.min(ordered.length - 1, current.targetIndex + delta))
+      if (targetIndex === current.targetIndex) return
+      applyDrag({
+        ...current,
+        targetIndex,
+        dropBoundary: boundaryForTargetIndex(targetIndex, current.originalIndex)
+      })
+      setReorderAnnouncement(
+        t('boards.dragMoved', {
+          board: current.title,
+          position: targetIndex + 1,
+          total: ordered.length
+        })
+      )
+      return
+    }
+    if (event.key === ' ' || event.key === 'Enter') {
+      if (event.repeat) return
+      event.preventDefault()
+      event.stopPropagation()
+      applyDrag(null)
+      if (current.targetIndex === current.originalIndex) {
+        setReorderAnnouncement(t('boards.dragCancelled', { board: current.title }))
+        return
+      }
+      void reorderBoard(board.id, current.targetIndex).then((saved) => {
+        setReorderAnnouncement(
+          saved
+            ? t('boards.dragDropped', { board: current.title, position: current.targetIndex + 1 })
+            : t('boards.dragCancelled', { board: current.title })
+        )
+      })
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      applyDrag(null)
+      setReorderAnnouncement(t('boards.dragCancelled', { board: current.title }))
     }
   }
 
@@ -251,23 +505,81 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
               <PlusIcon />
               {t('boards.new')}
             </Button>
-            <div className="space-y-2">
+            <div ref={boardListRef} className="space-y-2" aria-busy={busyAction === 'reorder'}>
               {ordered.map((board, index) => {
                 const Icon = smartBoardIconComponent(board.icon)
                 const title = smartBoardTitle(board, t)
+                const activeDrag = drag?.boardId === board.id ? drag : null
+                const dropBefore =
+                  drag !== null &&
+                  drag.targetIndex !== drag.originalIndex &&
+                  drag.dropBoundary === index
+                const dropAfter =
+                  drag !== null &&
+                  drag.targetIndex !== drag.originalIndex &&
+                  drag.dropBoundary === ordered.length &&
+                  index === ordered.length - 1
                 return (
                   <div
                     key={board.id}
+                    data-smart-board-id={board.id}
+                    data-dragging={activeDrag?.mode}
                     className={cn(
-                      'flex min-w-0 items-center gap-1 rounded-lg border bg-background/70 px-1.5',
-                      board.id === selectedId && 'border-primary/45 bg-primary/8'
+                      'relative flex min-w-0 items-center gap-1 rounded-lg border bg-background/70 px-1.5 transition-[opacity,background-color,border-color,box-shadow] duration-150 hover:bg-muted/70',
+                      board.id === selectedId &&
+                        'border-primary/45 bg-primary/8 hover:bg-primary/12',
+                      activeDrag?.mode === 'pointer' && 'bg-muted/30 opacity-40',
+                      activeDrag?.mode === 'keyboard' &&
+                        'z-10 bg-primary/8 ring-2 ring-primary ring-inset'
                     )}
                   >
+                    {dropBefore && (
+                      <span
+                        aria-hidden="true"
+                        data-drop-indicator="before"
+                        className="pointer-events-none absolute inset-x-2 -top-px z-20 h-0.5 rounded-full bg-primary shadow-[0_0_0_2px_var(--background)]"
+                      />
+                    )}
+                    {dropAfter && (
+                      <span
+                        aria-hidden="true"
+                        data-drop-indicator="after"
+                        className="pointer-events-none absolute inset-x-2 -bottom-px z-20 h-0.5 rounded-full bg-primary shadow-[0_0_0_2px_var(--background)]"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      className={cn(
+                        'no-drag grid size-8 shrink-0 touch-none place-items-center rounded-md text-muted-foreground transition-colors outline-none select-none',
+                        sortable &&
+                          'cursor-grab hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing',
+                        !sortable && 'cursor-default opacity-35',
+                        (busyAction !== null || toggling !== null || generating || drag !== null) &&
+                          !activeDrag &&
+                          'cursor-default opacity-40',
+                        activeDrag !== null && 'bg-primary/10 text-primary'
+                      )}
+                      aria-label={t('boards.dragHandle', { board: title })}
+                      aria-describedby={sortable ? 'smart-board-reorder-instructions' : undefined}
+                      aria-disabled={
+                        !sortable || busyAction !== null || toggling !== null || generating
+                      }
+                      tabIndex={!sortable || (drag !== null && !activeDrag) ? -1 : 0}
+                      disabled={!sortable || busyAction !== null || toggling !== null || generating}
+                      onPointerDown={(event) => handleDragPointerDown(board, index, event)}
+                      onPointerMove={(event) => handleDragPointerMove(board, event)}
+                      onPointerUp={handleDragPointerUp}
+                      onPointerCancel={handleDragPointerCancel}
+                      onLostPointerCapture={handleDragLostPointerCapture}
+                      onKeyDown={(event) => handleDragKeyDown(board, index, event)}
+                    >
+                      <GripVerticalIcon aria-hidden="true" className="pointer-events-none size-4" />
+                    </button>
                     <button
                       type="button"
                       aria-pressed={board.id === selectedId}
-                      disabled={generating}
-                      className="no-drag flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2.5 text-left hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-primary"
+                      disabled={generating || drag !== null}
+                      className="no-drag flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-primary"
                       onClick={() => setSelectedId(board.id)}
                     >
                       <Icon className="size-4 shrink-0 text-primary" />
@@ -281,28 +593,10 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
                     <div className="flex shrink-0 items-center">
                       <button
                         type="button"
-                        className="no-drag grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted disabled:opacity-30"
-                        aria-label={t('boards.moveUp', { board: title })}
-                        disabled={index === 0 || busyAction !== null}
-                        onClick={() => void move(board, -1)}
-                      >
-                        <ArrowUpIcon className="size-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        className="no-drag grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted disabled:opacity-30"
-                        aria-label={t('boards.moveDown', { board: title })}
-                        disabled={index === ordered.length - 1 || busyAction !== null}
-                        onClick={() => void move(board, 1)}
-                      >
-                        <ArrowDownIcon className="size-3.5" />
-                      </button>
-                      <button
-                        type="button"
                         role="switch"
                         aria-checked={board.enabled}
                         aria-label={t('boards.enable', { board: title })}
-                        disabled={toggling !== null}
+                        disabled={toggling !== null || busyAction !== null || drag !== null}
                         className="no-drag grid size-9 shrink-0 place-items-center rounded-md focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60"
                         onClick={() => void toggle(board)}
                       >
@@ -326,6 +620,14 @@ export function SettingsSmartBoardsPage(): React.JSX.Element {
                 )
               })}
             </div>
+            {sortable && (
+              <p id="smart-board-reorder-instructions" className="sr-only">
+                {t('boards.dragInstructions')}
+              </p>
+            )}
+            <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+              {reorderAnnouncement}
+            </p>
             <p className="px-1 text-xs leading-relaxed text-muted-foreground">
               {t('boards.manageHint')}
             </p>

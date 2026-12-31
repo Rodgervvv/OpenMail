@@ -7,6 +7,7 @@ import type { PermissionCopyKey } from '../shared/permissions'
 import {
   type Account,
   type AccountDraft,
+  type AccountUpdateDraft,
   type AiImportChoice,
   FETCH_WINDOW_DEFAULT,
   FETCH_WINDOWS,
@@ -257,6 +258,47 @@ export function updatePassword(id: string, password: string): Promise<Account> {
     const account = file.accounts.find((item) => item.id === id)
     if (!account) throw i18nError('errors.account.notFound')
     account.encryptedPassword = await encryptPassword(password, 'mailAccount')
+    await write(file)
+    return toUi(account)
+  })
+}
+
+export function update(id: string, draft: AccountUpdateDraft): Promise<Account> {
+  return changeAccounts(async (file) => {
+    const account = file.accounts.find((item) => item.id === id)
+    if (!account) throw i18nError('errors.account.notFound')
+
+    const email = draft.email.trim()
+    const normalizedEmail = email.toLowerCase()
+    if (
+      file.accounts.some((item) => item.id !== id && item.email.toLowerCase() === normalizedEmail)
+    ) {
+      throw i18nError('errors.account.exists', { email })
+    }
+
+    const fetchWindow =
+      draft.fetchWindow === null
+        ? null
+        : draft.fetchWindow && FETCH_WINDOW_VALUES.has(draft.fetchWindow)
+          ? draft.fetchWindow
+          : null
+    const fetchWindowChanged = account.fetchWindow !== fetchWindow
+
+    account.provider = isProvider(draft.provider) ? draft.provider : 'custom'
+    account.email = email
+    account.label = draft.label?.trim() || null
+    account.username = loginName(draft)
+    account.imap = normalizeServer(draft.imap, 'imap')
+    account.smtp = normalizeServer(draft.smtp, 'smtp')
+    account.fetchWindow = fetchWindow
+    if (fetchWindowChanged) {
+      account.fetchHistoryFromMs =
+        fetchWindow === null ? null : resolveFetchWindowMs(fetchWindow, Date.now())
+    }
+    if (draft.password) {
+      account.encryptedPassword = await encryptPassword(draft.password, 'mailAccount')
+    }
+
     await write(file)
     return toUi(account)
   })
