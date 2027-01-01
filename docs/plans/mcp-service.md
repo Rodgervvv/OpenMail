@@ -52,7 +52,7 @@
 - **敏感识别为启发式而非 DLP 保证**：`isLikelySensitive` 基于验证码模式与密码重置/登录链接特征在本地识别并默认遮蔽，无法保证覆盖所有形式的秘密。
 - **未对真实服务商实测**：协议与端到端测试均在 `127.0.0.1` 假 IMAP/SMTP 服务上进行，尚未在真实 Gmail / iCloud / Outlook / 企业自建服务器上验证各家的特殊文件夹命名、`MOVE`/`UIDPLUS` 扩展、服务器草稿和限流差异。建议正式连接真实邮箱后先用「只读助理」预设小范围验证。
 - **本机回环边界**：当前只支持本机回环访问，不开放公网远程 MCP、跨设备配对或云端 Agent 直连；跨设备授权需另行评审设计。
-- **发布与签名**：桌面 `3.0.0` 的 macOS 包为 ad-hoc 签名、未公证，仅用于本机安装；未创建 GitHub Release，Windows 与 Intel Mac 的 `3.0.0` 安装包需在对应平台另行构建验证。
+- **发布与签名**：桌面 `3.0.0` 已发布到 GitHub Releases，提供 macOS Apple Silicon、macOS Intel 与 Windows（x64 + ARM64）安装包。macOS 包为 ad-hoc 签名、未公证；Windows 安装包未签名，且 Windows 与 Intel Mac 包均未在对应实机平台运行验证。移动端 `1.0.0` 仍为仓库内源码预览。
 
 ## 1. 产品目标
 

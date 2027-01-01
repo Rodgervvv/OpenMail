@@ -94,25 +94,25 @@ the installer for your platform:
 The macOS `.zip` files are used by the updater. For a first install, choose the
 `.dmg`. Windows chooses x64 or ARM64 during installation.
 
-GitHub Releases currently serves the `v2.2.0` installers. The `main` branch
-prepares desktop `3.0.0` with the MCP service; its installers are not attached
-to a GitHub Release yet.
+The latest GitHub Release is `v3.0.0`, with installers for macOS Apple
+Silicon, macOS Intel and Windows (x64 + ARM64). See the
+[3.0.0 release notes](docs/releases/v3.0.0.md) for changes and verification
+scope.
 
 ### First launch notes
 
-These notes describe the current `v2.2.0` artifacts. Always follow the notes on
+These notes describe the current `v3.0.0` artifacts. Always follow the notes on
 the release you download.
 
-- **macOS:** the build is ad-hoc signed and not notarized. If macOS blocks the
-  first launch, right-click the app and choose **Open**, or run:
+- **macOS:** the `v3.0.0` builds are ad-hoc signed and not notarized. If macOS
+  blocks the first launch, right-click the app and choose **Open**, or run:
 
   ```bash
   xattr -dr com.apple.quarantine /Applications/OpenMail.app
   ```
-  Local `3.0.0` builds from `main` share this caveat.
 
-- **Windows:** the v2.2.0 installer is unsigned. If SmartScreen warns, check
-  the source and SHA-256 against the [release assets](https://github.com/Rodgervvv/OpenMail/releases/tag/v2.2.0)
+- **Windows:** the `v3.0.0` installer is unsigned. If SmartScreen warns, check
+  the source and SHA-256 against the [release assets](https://github.com/Rodgervvv/OpenMail/releases/tag/v3.0.0)
   before proceeding.
 - **Updates:** packaged builds check GitHub Releases. In-app installation
   depends on the build's signing state; the release notes explain the
