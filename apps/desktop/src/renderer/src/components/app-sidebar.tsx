@@ -20,7 +20,7 @@ import {
   SendIcon,
   SettingsIcon
 } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { ComposeDialog } from '@/components/compose-dialog'
 import { MailSyncControl } from '@/components/mail-sync-control'
@@ -113,8 +113,6 @@ export function AppSidebar(): React.JSX.Element {
   const [updateState, setUpdateState] = useState<UpdateState>({ status: 'idle' })
   const [installing, setInstalling] = useState(false)
   const [fetching, setFetching] = useState(false)
-  const [scrollUnderFooter, setScrollUnderFooter] = useState(false)
-  const scrollRef = useRef<HTMLDivElement | null>(null)
   const showFetching = useDelayedPending(fetching)
 
   /**
@@ -192,39 +190,6 @@ export function AppSidebar(): React.JSX.Element {
     return window.api.app.onUpdateState(setUpdateState)
   }, [])
 
-  useLayoutEffect(() => {
-    const scroller = scrollRef.current
-    if (!scroller) return
-    const root = scroller.closest<HTMLElement>('[data-slot="sidebar"]')
-    const clearance =
-      Number.parseFloat(
-        getComputedStyle(root ?? scroller).getPropertyValue('--sidebar-content-clearance')
-      ) || 0
-    const update = (): void => {
-      // Last row clears the fade zone by the CSS clearance at max scroll; blur only while
-      // actual list content still reaches into the zone above the footer.
-      const active = scroller.scrollTop < scroller.scrollHeight - scroller.clientHeight - clearance
-      setScrollUnderFooter((previous) => (previous === active ? previous : active))
-    }
-    update()
-    scroller.addEventListener('scroll', update, { passive: true })
-    const resizeObserver = new ResizeObserver(update)
-    resizeObserver.observe(scroller)
-    const mutationObserver = new MutationObserver(update)
-    mutationObserver.observe(root ?? scroller, {
-      attributeFilter: ['data-update-available'],
-      attributes: true,
-      characterData: true,
-      childList: true,
-      subtree: true
-    })
-    return () => {
-      scroller.removeEventListener('scroll', update)
-      resizeObserver.disconnect()
-      mutationObserver.disconnect()
-    }
-  }, [])
-
   function handleInstallUpdate(): void {
     setInstalling(true)
     window.api.app.quitAndInstall().catch((err) => {
@@ -234,14 +199,9 @@ export function AppSidebar(): React.JSX.Element {
   }
 
   return (
-    <Sidebar
-      collapsible="none"
-      className="app-sidebar w-full"
-      data-scroll-under={scrollUnderFooter}
-      data-update-available={updateState.status === 'downloaded'}
-    >
+    <Sidebar collapsible="none" className="app-sidebar w-full">
       <SidebarHeader className="drag h-10 p-0" />
-      <SidebarContent ref={scrollRef} className="app-sidebar-scroll no-drag">
+      <SidebarContent className="app-sidebar-scroll no-drag">
         <SidebarGroup className="pb-0">
           <SidebarGroupContent className="space-y-2">
             <div className="no-drag flex items-center gap-2.5 px-2 pb-1">

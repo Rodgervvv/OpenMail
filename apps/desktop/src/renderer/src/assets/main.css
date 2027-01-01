@@ -128,14 +128,13 @@ html.window-translucent .bg-surface {
   background-color: color-mix(in oklab, var(--surface) 84%, transparent);
 }
 
-/* The settings footer stays pinned over the scrolling sidebar list. The list
-   fades out through the strip above the footer while a masked backdrop blur
-   softens it on the way down; both clear before the bottom edge so glass
-   windows keep the sidebar's original material there. */
+/* The sidebar list fades out just before its normal-flow settings footer.
+   Keeping the footer out of the scroller avoids compositing a backdrop sample
+   over moving content, which can retain stale frames with Electron's macOS
+   Graphite renderer. */
 .app-sidebar {
   --sidebar-content-clearance: 8px;
-  --sidebar-content-fade: 5.5rem;
-  position: relative;
+  --sidebar-content-fade: 2.5rem;
 }
 
 .app-sidebar-scroll {
@@ -143,59 +142,13 @@ html.window-translucent .bg-surface {
   -webkit-mask-image: linear-gradient(
     to bottom,
     #000 calc(100% - var(--sidebar-content-fade)),
-    transparent calc(100% - 1.25rem)
+    transparent 100%
   );
   mask-image: linear-gradient(
     to bottom,
     #000 calc(100% - var(--sidebar-content-fade)),
-    transparent calc(100% - 1.25rem)
+    transparent 100%
   );
-}
-
-.app-sidebar[data-update-available='true'] {
-  --sidebar-content-fade: 8.25rem;
-}
-
-.app-sidebar-footer {
-  position: absolute;
-  z-index: 20;
-  inset-inline: 0;
-  bottom: 0;
-}
-
-.app-sidebar[data-scroll-under='true'] .app-sidebar-footer::before {
-  position: absolute;
-  z-index: 0;
-  inset: -2.5rem 0 0;
-  -webkit-backdrop-filter: blur(18px) saturate(115%);
-  backdrop-filter: blur(18px) saturate(115%);
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    transparent 0%,
-    rgb(0 0 0 / 20%) 14%,
-    rgb(0 0 0 / 70%) 34%,
-    #000 48%,
-    rgb(0 0 0 / 92%) 62%,
-    rgb(0 0 0 / 30%) 78%,
-    transparent 90%
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    transparent 0%,
-    rgb(0 0 0 / 20%) 14%,
-    rgb(0 0 0 / 70%) 34%,
-    #000 48%,
-    rgb(0 0 0 / 92%) 62%,
-    rgb(0 0 0 / 30%) 78%,
-    transparent 90%
-  );
-  content: '';
-  pointer-events: none;
-}
-
-.app-sidebar-footer > * {
-  position: relative;
-  z-index: 1;
 }
 
 /* Sidebar selection and hover use the system accent color when enabled. */
