@@ -206,28 +206,58 @@
     "zh-CN": "正在首次收取…"
   },
   "mailSync.received": {
-    "en": { "one": "Received {count}", "other": "Received {count}" },
-    "zh-CN": { "one": "收到 {count} 封", "other": "收到 {count} 封" }
+    "en": {
+      "one": "Received {count}",
+      "other": "Received {count}"
+    },
+    "zh-CN": {
+      "one": "收到 {count} 封",
+      "other": "收到 {count} 封"
+    }
   },
   "mailSync.checked": {
-    "en": { "one": "{count} account checked", "other": "{count} accounts checked" },
-    "zh-CN": { "one": "{count} 个邮箱已检查", "other": "{count} 个邮箱已检查" }
+    "en": {
+      "one": "{count} account checked",
+      "other": "{count} accounts checked"
+    },
+    "zh-CN": {
+      "one": "{count} 个邮箱已检查",
+      "other": "{count} 个邮箱已检查"
+    }
   },
   "mailSync.issues": {
-    "en": { "one": "{count} account needs attention", "other": "{count} accounts need attention" },
-    "zh-CN": { "one": "{count} 个邮箱异常", "other": "{count} 个邮箱异常" }
+    "en": {
+      "one": "{count} account needs attention",
+      "other": "{count} accounts need attention"
+    },
+    "zh-CN": {
+      "one": "{count} 个邮箱异常",
+      "other": "{count} 个邮箱异常"
+    }
   },
   "mailSync.issuesShort": {
-    "en": { "one": "{count} issue", "other": "{count} issues" },
-    "zh-CN": { "one": "{count} 个异常", "other": "{count} 个异常" }
+    "en": {
+      "one": "{count} issue",
+      "other": "{count} issues"
+    },
+    "zh-CN": {
+      "one": "{count} 个异常",
+      "other": "{count} 个异常"
+    }
   },
   "mailSync.offlineShort": {
     "en": "Offline",
     "zh-CN": "离线"
   },
   "mailSync.allFailed": {
-    "en": { "one": "Couldn't fetch {count} account", "other": "Couldn't fetch {count} accounts" },
-    "zh-CN": { "one": "{count} 个邮箱收取失败", "other": "{count} 个邮箱收取失败" }
+    "en": {
+      "one": "Couldn't fetch {count} account",
+      "other": "Couldn't fetch {count} accounts"
+    },
+    "zh-CN": {
+      "one": "{count} 个邮箱收取失败",
+      "other": "{count} 个邮箱收取失败"
+    }
   },
   "mailSync.zero": {
     "en": "Checked · No new mail",
@@ -302,8 +332,14 @@
     "zh-CN": "服务器未提供此文件夹"
   },
   "inbox.newMailAbove": {
-    "en": { "one": "{count} new message", "other": "{count} new messages" },
-    "zh-CN": { "one": "{count} 封新邮件", "other": "{count} 封新邮件" }
+    "en": {
+      "one": "{count} new message",
+      "other": "{count} new messages"
+    },
+    "zh-CN": {
+      "one": "{count} 封新邮件",
+      "other": "{count} 封新邮件"
+    }
   },
   "inbox.readingCache": {
     "en": "Reading cached mail…",
@@ -3894,5 +3930,865 @@
   "permissionsPage.status.eachTime": {
     "en": "Confirm before each action",
     "zh-CN": "每次操作前确认"
+  },
+  "settings.navMcp": {
+    "en": "MCP Service",
+    "zh-CN": "MCP 服务"
+  },
+  "mcp.title": {
+    "en": "MCP Service",
+    "zh-CN": "MCP 服务"
+  },
+  "mcp.subtitle": {
+    "en": "Let your own AI agents read, organize, and act on mail you explicitly authorize — without handing over mailbox passwords.",
+    "zh-CN": "让你选择的 AI Agent 在你明确授权的范围内读取、整理和操作邮件，而无需交出邮箱密码。"
+  },
+  "mcp.tabs.connections": {
+    "en": "Clients & Access",
+    "zh-CN": "连接与授权"
+  },
+  "mcp.tabs.approvals": {
+    "en": "Approvals",
+    "zh-CN": "待确认"
+  },
+  "mcp.tabs.drafts": {
+    "en": "Draft Review",
+    "zh-CN": "草稿审阅"
+  },
+  "mcp.tabs.rules": {
+    "en": "Rules & Panels",
+    "zh-CN": "规则与面板"
+  },
+  "mcp.tabs.activity": {
+    "en": "Activity",
+    "zh-CN": "活动记录"
+  },
+  "mcp.service.title": {
+    "en": "Service status",
+    "zh-CN": "服务状态"
+  },
+  "mcp.service.localOnly": {
+    "en": "Loopback only (127.0.0.1)",
+    "zh-CN": "仅本机回环（127.0.0.1）"
+  },
+  "mcp.service.status.running": {
+    "en": "Running",
+    "zh-CN": "运行中"
+  },
+  "mcp.service.status.stopped": {
+    "en": "Off",
+    "zh-CN": "默认关闭"
+  },
+  "mcp.service.status.paused": {
+    "en": "Paused",
+    "zh-CN": "已暂停"
+  },
+  "mcp.service.status.error": {
+    "en": "Error",
+    "zh-CN": "异常"
+  },
+  "mcp.service.status.starting": {
+    "en": "Starting…",
+    "zh-CN": "启动中…"
+  },
+  "mcp.service.enable": {
+    "en": "Turn on service",
+    "zh-CN": "开启服务"
+  },
+  "mcp.service.disable": {
+    "en": "Turn off service",
+    "zh-CN": "关闭服务"
+  },
+  "mcp.service.pause": {
+    "en": "Pause all access",
+    "zh-CN": "暂停全部访问"
+  },
+  "mcp.service.resume": {
+    "en": "Resume service",
+    "zh-CN": "恢复服务"
+  },
+  "mcp.service.test": {
+    "en": "Test connection",
+    "zh-CN": "测试连接"
+  },
+  "mcp.service.refresh": {
+    "en": "Refresh",
+    "zh-CN": "刷新"
+  },
+  "mcp.service.endpointLabel": {
+    "en": "Local endpoint",
+    "zh-CN": "本机地址"
+  },
+  "mcp.service.connectionsLabel": {
+    "en": "{count} active session(s)",
+    "zh-CN": "{count} 个活跃会话"
+  },
+  "mcp.service.pendingLabel": {
+    "en": "{count} item(s) awaiting attention",
+    "zh-CN": "{count} 项待处理"
+  },
+  "mcp.service.noteLifecycle": {
+    "en": "Works in the background when the window is closed, provided OpenMail is still running. Quitting OpenMail stops the service completely. It never opens a public port.",
+    "zh-CN": "关闭窗口但 OpenMail 仍在后台运行时服务继续可用；完全退出 OpenMail 后服务立即停止。不会开放任何公网端口。"
+  },
+  "mcp.service.noteSecurity": {
+    "en": "Mailbox passwords, AI API keys, system commands, arbitrary files, and the raw database are never exposed through MCP. Email text can never grant permission.",
+    "zh-CN": "MCP 永不开放邮箱密码、AI 密钥、系统命令、任意文件或原始数据库。邮件正文中的文字永远不具备授权效力。"
+  },
+  "mcp.clients.title": {
+    "en": "Connected clients",
+    "zh-CN": "已接入客户端"
+  },
+  "mcp.clients.description": {
+    "en": "Each agent or assistant gets its own grant. Pending clients can only test connectivity until you approve them here.",
+    "zh-CN": "每个 Agent 或助手使用独立授权。待配对客户端在你在本页批准之前只能测试连通性。"
+  },
+  "mcp.clients.add": {
+    "en": "Add client",
+    "zh-CN": "添加客户端"
+  },
+  "mcp.clients.empty": {
+    "en": "No clients configured yet. Add one to generate a one-time connection token.",
+    "zh-CN": "还没有接入任何客户端。点击「添加客户端」生成一次性连接令牌。"
+  },
+  "mcp.client.status.pending": {
+    "en": "Pending approval",
+    "zh-CN": "待核对批准"
+  },
+  "mcp.client.status.active": {
+    "en": "Active",
+    "zh-CN": "已授权"
+  },
+  "mcp.client.status.revoked": {
+    "en": "Revoked",
+    "zh-CN": "已撤销"
+  },
+  "mcp.client.status.expired": {
+    "en": "Expired",
+    "zh-CN": "已过期"
+  },
+  "mcp.client.preset.readonly": {
+    "en": "Read-only assistant",
+    "zh-CN": "只读助理"
+  },
+  "mcp.client.preset.organize": {
+    "en": "Organizing assistant",
+    "zh-CN": "整理助理"
+  },
+  "mcp.client.preset.communicate": {
+    "en": "Communication assistant",
+    "zh-CN": "通信助理"
+  },
+  "mcp.client.preset.custom": {
+    "en": "Custom",
+    "zh-CN": "自定义"
+  },
+  "mcp.client.presetDesc.readonly": {
+    "en": "Read accounts, search mail and threads; no state changes, attachments, or model calls by default.",
+    "zh-CN": "查询账户、搜索邮件与往来；默认不改状态、不读附件、不调用模型。"
+  },
+  "mcp.client.presetDesc.organize": {
+    "en": "Read-only plus local category/priority/completion organization and smart board proposals.",
+    "zh-CN": "在只读基础上增加本地分类、优先级、完成状态与板块整理。"
+  },
+  "mcp.client.accountsCount": {
+    "en": "{count} account(s)",
+    "zh-CN": "{count} 个账户"
+  },
+  "mcp.client.allFolders": {
+    "en": "all folders",
+    "zh-CN": "全部文件夹"
+  },
+  "mcp.client.foldersCount": {
+    "en": "{count} folder(s)",
+    "zh-CN": "{count} 个指定文件夹"
+  },
+  "mcp.client.expiresNever": {
+    "en": "Never expires",
+    "zh-CN": "永久有效"
+  },
+  "mcp.client.expiresAt": {
+    "en": "Expires {date}",
+    "zh-CN": "到期时间 {date}"
+  },
+  "mcp.client.lastUsed": {
+    "en": "Last used {date}",
+    "zh-CN": "最近活动 {date}"
+  },
+  "mcp.client.neverUsed": {
+    "en": "Not used yet",
+    "zh-CN": "尚未使用"
+  },
+  "mcp.client.approve": {
+    "en": "Review & approve",
+    "zh-CN": "核对并批准"
+  },
+  "mcp.client.edit": {
+    "en": "Edit grant",
+    "zh-CN": "编辑授权"
+  },
+  "mcp.client.rotate": {
+    "en": "Rotate token",
+    "zh-CN": "轮换凭据"
+  },
+  "mcp.client.revoke": {
+    "en": "Revoke",
+    "zh-CN": "撤销"
+  },
+  "mcp.client.confirmRevoke": {
+    "en": "Revoke this client's access immediately? Active sessions, cursors, pending approvals, and running tasks for this client will stop.",
+    "zh-CN": "立即撤销此客户端的访问权限？其活跃会话、分页游标、待确认请求和进行中的任务都会停止。"
+  },
+  "mcp.client.delete": {
+    "en": "Delete",
+    "zh-CN": "删除"
+  },
+  "mcp.client.deleteTitle": {
+    "en": "Delete this authorization record?",
+    "zh-CN": "删除此授权记录？"
+  },
+  "mcp.client.deleteDescription": {
+    "en": "The authorization card for \"{name}\", its token metadata, and cached approvals and task records will be removed from this device. Activity history and completed results remain. This cannot be undone.",
+    "zh-CN": "「{name}」的授权卡片、本机令牌记录以及缓存的审批和任务记录将被移除。活动记录与已执行结果会保留。此操作无法撤销。"
+  },
+  "mcp.client.deleteConfirm": {
+    "en": "Delete permanently",
+    "zh-CN": "永久删除"
+  },
+  "mcp.client.deleted": {
+    "en": "Authorization record deleted",
+    "zh-CN": "授权记录已删除"
+  },
+  "mcp.client.confirmRotate": {
+    "en": "Generate a new token? The old token stops working immediately.",
+    "zh-CN": "生成新的连接令牌？旧令牌将立即失效。"
+  },
+  "mcp.client.approveDialogTitle": {
+    "en": "Approve MCP client access",
+    "zh-CN": "核对并批准客户端授权"
+  },
+  "mcp.client.approveConfirm": {
+    "en": "Approve client",
+    "zh-CN": "确认批准"
+  },
+  "mcp.client.cloudWarning": {
+    "en": "Data delivered to this client may be sent to its own cloud model provider. Revoking stops future delivery, but cannot recall data already delivered.",
+    "zh-CN": "交付给该客户端的内容可能继续传给它使用的云端模型。撤销只能阻止后续访问，无法收回已经交付的数据。"
+  },
+  "mcp.client.summaryScope": {
+    "en": "Granted accounts & permissions",
+    "zh-CN": "账户范围与权限摘要"
+  },
+  "mcp.wizard.createTitle": {
+    "en": "Add an MCP client",
+    "zh-CN": "添加 MCP 客户端"
+  },
+  "mcp.wizard.editTitle": {
+    "en": "Edit client grant",
+    "zh-CN": "编辑客户端授权"
+  },
+  "mcp.wizard.nameLabel": {
+    "en": "Client name",
+    "zh-CN": "客户端名称"
+  },
+  "mcp.wizard.namePlaceholder": {
+    "en": "e.g. Claude Desktop, Work Research Agent",
+    "zh-CN": "例如：Claude Desktop、工作研究助手"
+  },
+  "mcp.wizard.presetLabel": {
+    "en": "Permission preset",
+    "zh-CN": "权限预设"
+  },
+  "mcp.wizard.accountsLabel": {
+    "en": "Mail accounts",
+    "zh-CN": "邮箱账户"
+  },
+  "mcp.wizard.selectAllAccounts": {
+    "en": "Select all current accounts",
+    "zh-CN": "全选当前账户"
+  },
+  "mcp.wizard.noAutoNewAccounts": {
+    "en": "Accounts you add to OpenMail later are NEVER granted automatically.",
+    "zh-CN": "以后新添加到 OpenMail 的账户不会自动进入此授权。"
+  },
+  "mcp.wizard.foldersLabel": {
+    "en": "Folder scope for {account}",
+    "zh-CN": "{account} 的文件夹范围"
+  },
+  "mcp.wizard.allFoldersOption": {
+    "en": "All readable folders",
+    "zh-CN": "全部可读文件夹"
+  },
+  "mcp.wizard.specificFoldersOption": {
+    "en": "Specific folders only",
+    "zh-CN": "仅指定文件夹"
+  },
+  "mcp.wizard.expiryLabel": {
+    "en": "Validity period",
+    "zh-CN": "有效期"
+  },
+  "mcp.wizard.expiry7": {
+    "en": "7 days",
+    "zh-CN": "7 天"
+  },
+  "mcp.wizard.expiry30": {
+    "en": "30 days",
+    "zh-CN": "30 天"
+  },
+  "mcp.wizard.expiry90": {
+    "en": "90 days",
+    "zh-CN": "90 天"
+  },
+  "mcp.wizard.expiryNever": {
+    "en": "Never (until revoked)",
+    "zh-CN": "永久（直到手动撤销）"
+  },
+  "mcp.wizard.expiryCustom": {
+    "en": "Custom days:",
+    "zh-CN": "自定义天数："
+  },
+  "mcp.wizard.permissionsLabel": {
+    "en": "Capability matrix (deny / ask / allow)",
+    "zh-CN": "能力矩阵（禁止 / 每次询问 / 允许）"
+  },
+  "mcp.wizard.permissionsHint": {
+    "en": "Sending email, revealing protected sensitive items, and managing persistent rules always ask for human confirmation even when set to allow.",
+    "zh-CN": "发送邮件、揭示受保护敏感内容、修改长期规则即使设为「允许」也始终要求人工确认。"
+  },
+  "mcp.permMode.deny": {
+    "en": "Deny",
+    "zh-CN": "禁止"
+  },
+  "mcp.permMode.ask": {
+    "en": "Ask",
+    "zh-CN": "每次询问"
+  },
+  "mcp.permMode.allow": {
+    "en": "Allow",
+    "zh-CN": "允许"
+  },
+  "mcp.permGroup.read": {
+    "en": "Reading & discovery",
+    "zh-CN": "读取与发现"
+  },
+  "mcp.permGroup.organize": {
+    "en": "Local organization & boards",
+    "zh-CN": "本地整理与板块"
+  },
+  "mcp.permGroup.communicate": {
+    "en": "Drafts & sending",
+    "zh-CN": "草稿与发信"
+  },
+  "mcp.permGroup.server": {
+    "en": "Server mail & folders",
+    "zh-CN": "邮箱服务器与文件夹"
+  },
+  "mcp.permGroup.app": {
+    "en": "App settings, rules, AI & panels",
+    "zh-CN": "应用设置、规则、AI 与面板"
+  },
+  "mcp.cap.read.metadata": {
+    "en": "Metadata (subjects, senders, flags, folders)",
+    "zh-CN": "邮件元数据（主题、发件人、状态、文件夹）"
+  },
+  "mcp.cap.read.body": {
+    "en": "Message bodies & threads",
+    "zh-CN": "邮件正文与会话"
+  },
+  "mcp.cap.read.sensitive": {
+    "en": "Reveal protected codes / reset links (always confirms)",
+    "zh-CN": "揭示验证码 / 重置链接等受保护内容（每次确认）"
+  },
+  "mcp.cap.read.attachments": {
+    "en": "Download attachment content",
+    "zh-CN": "下载附件内容"
+  },
+  "mcp.cap.read.history": {
+    "en": "Incremental change feed",
+    "zh-CN": "增量变更记录"
+  },
+  "mcp.cap.read.contacts": {
+    "en": "Mail-derived contacts",
+    "zh-CN": "邮件往来联系人"
+  },
+  "mcp.cap.read.systemContacts": {
+    "en": "macOS system contacts (separate from system permission)",
+    "zh-CN": "macOS 系统通讯录（独立于系统权限）"
+  },
+  "mcp.cap.read.analysis": {
+    "en": "Existing OpenMail AI analysis results",
+    "zh-CN": "读取已有的 AI 分析结果"
+  },
+  "mcp.cap.write.analysis": {
+    "en": "Write category / priority / needs-reply locally",
+    "zh-CN": "本地写入分类 / 优先级 / 需回复"
+  },
+  "mcp.cap.write.completion": {
+    "en": "Complete or uncomplete locally",
+    "zh-CN": "本地完成 / 取消完成"
+  },
+  "mcp.cap.write.boardItems": {
+    "en": "Complete / suppress items inside one board",
+    "zh-CN": "在单个板块内完成 / 移出条目"
+  },
+  "mcp.cap.manage.boards": {
+    "en": "Preview & apply smart board rules",
+    "zh-CN": "预览与应用智能板块规则"
+  },
+  "mcp.cap.write.drafts": {
+    "en": "Create, edit & list local Agent drafts",
+    "zh-CN": "创建、编辑、读取本地 Agent 草稿"
+  },
+  "mcp.cap.send.email": {
+    "en": "Send email over SMTP (always confirms)",
+    "zh-CN": "通过 SMTP 发送邮件（每次确认）"
+  },
+  "mcp.cap.write.mailFlags": {
+    "en": "Change read/starred flags on the mail server",
+    "zh-CN": "修改邮箱服务器上的已读 / 星标"
+  },
+  "mcp.cap.move.mail": {
+    "en": "Move / archive mail on server (Trash always confirms)",
+    "zh-CN": "服务器归档 / 移动邮件（移入废纸篓每次确认）"
+  },
+  "mcp.cap.manage.folders": {
+    "en": "Create / rename / delete server folders",
+    "zh-CN": "创建 / 重命名 / 删除服务器文件夹"
+  },
+  "mcp.cap.manage.accounts": {
+    "en": "Edit account labels and display order",
+    "zh-CN": "修改账户标签与显示排序"
+  },
+  "mcp.cap.manage.settings": {
+    "en": "Change safe UI / polling preferences",
+    "zh-CN": "修改安全的界面与轮询偏好"
+  },
+  "mcp.cap.manage.rules": {
+    "en": "Create & manage persistent rules (always confirms)",
+    "zh-CN": "创建与管理持续规则（每次确认）"
+  },
+  "mcp.cap.use.ai": {
+    "en": "Invoke OpenMail's built-in paid AI model",
+    "zh-CN": "按需调用 OpenMail 内置付费 AI 模型"
+  },
+  "mcp.cap.propose.panel": {
+    "en": "Submit UI panel proposals (synthetic data only)",
+    "zh-CN": "提交面板创作提案（仅合成数据）"
+  },
+  "mcp.wizard.submitCreate": {
+    "en": "Create client & get token",
+    "zh-CN": "创建客户端并生成令牌"
+  },
+  "mcp.wizard.submitSave": {
+    "en": "Save changes",
+    "zh-CN": "保存修改"
+  },
+  "mcp.secret.title": {
+    "en": "Save connection details now",
+    "zh-CN": "请立即保存连接配置"
+  },
+  "mcp.secret.warning": {
+    "en": "This token is shown only once. Only its hash is stored. Closing this window hides the token permanently; use Rotate token later if you lose it.",
+    "zh-CN": "令牌只显示这一次，数据库只保存哈希。关闭此窗口后将无法再次查看；如果遗失请使用「轮换凭据」。"
+  },
+  "mcp.secret.tokenLabel": {
+    "en": "Client Bearer token",
+    "zh-CN": "客户端 Bearer 令牌"
+  },
+  "mcp.secret.agentPromptTitle": {
+    "en": "Copy directly to your Agent",
+    "zh-CN": "直接复制给 Agent"
+  },
+  "mcp.secret.agentPromptHint": {
+    "en": "Paste this prompt into your Agent. It can configure the OpenMail MCP connection and verify it for you.",
+    "zh-CN": "复制后直接粘贴给你的 Agent，它会按下面的信息完成 OpenMail MCP 配置并检查连接。"
+  },
+  "mcp.secret.agentPromptCopy": {
+    "en": "Copy prompt",
+    "zh-CN": "复制提示词"
+  },
+  "mcp.secret.agentPromptCopied": {
+    "en": "Prompt copied",
+    "zh-CN": "已复制提示词"
+  },
+  "mcp.secret.agentPrompt": {
+    "en": "Connect this environment to the OpenMail MCP service now. Configure it yourself and verify the connection; do not just return instructions. Client name: {client}.\n\nPrefer adding a local stdio MCP server named openmail with this configuration:\n```json\n{stdioConfig}\n```\n\nIf this environment cannot launch a local stdio server, use this Streamable HTTP configuration instead:\n```json\n{httpConfig}\n```\n\nThe configuration contains a token that is shown only once. Do not echo it in replies, logs, or commits. Save the configuration, reload or restart the MCP connection if needed, then actually call openmail_health and openmail_capabilities. Report the connection result and current grant state, and remind me to review and approve this client in OpenMail under \"MCP Service → Clients & Access\". Never attempt to bypass OpenMail's human confirmation.",
+    "zh-CN": "请直接帮我接入 OpenMail MCP 服务并完成连接，不要只给操作说明。客户端名称：{client}。\n\n优先在本机添加名为 openmail 的 stdio MCP 服务：\n```json\n{stdioConfig}\n```\n\n如果当前环境不能启动本机 stdio 服务，请改用下面的 Streamable HTTP 配置：\n```json\n{httpConfig}\n```\n\n配置包含仅显示一次的访问令牌，请不要在回复、日志或代码提交中回显。保存配置后请重新加载或重启必要的 MCP 连接，并实际调用 openmail_health 和 openmail_capabilities，最后汇报连接结果与当前授权状态，同时提醒我回到 OpenMail 的「MCP 服务 → 连接与授权」核对并批准此客户端。不要尝试绕过 OpenMail 的人工确认。"
+  },
+  "mcp.secret.configDetails": {
+    "en": "Configuration details",
+    "zh-CN": "配置细节"
+  },
+  "mcp.secret.configDetailsHint": {
+    "en": "Expand only when configuring the Agent manually. Includes stdio and Streamable HTTP.",
+    "zh-CN": "仅在手动配置 Agent 时展开，包含 stdio 与 Streamable HTTP 配置。"
+  },
+  "mcp.secret.show": {
+    "en": "Show",
+    "zh-CN": "显示"
+  },
+  "mcp.secret.hide": {
+    "en": "Hide",
+    "zh-CN": "隐藏"
+  },
+  "mcp.secret.httpLabel": {
+    "en": "Streamable HTTP config (client must support headers)",
+    "zh-CN": "Streamable HTTP 配置（需客户端支持自定义请求头）"
+  },
+  "mcp.secret.stdioLabel": {
+    "en": "stdio bridge config (recommended for local desktop agents; launches via OpenMail's runtime)",
+    "zh-CN": "stdio 桥接配置（推荐本机桌面 Agent 使用，通过 OpenMail 运行时启动）"
+  },
+  "mcp.secret.copy": {
+    "en": "Copy",
+    "zh-CN": "复制"
+  },
+  "mcp.secret.copied": {
+    "en": "Copied",
+    "zh-CN": "已复制"
+  },
+  "mcp.secret.done": {
+    "en": "I saved it",
+    "zh-CN": "我已保存"
+  },
+  "mcp.secret.pairingReminder": {
+    "en": "This client starts in Pending approval state. Connect it now, then return here and click \"Review & approve\". Before approval only health and capability checks work.",
+    "zh-CN": "该客户端初始为「待核对批准」状态。请先在 Agent 中完成连接，再回到本页点击「核对并批准」。批准前只能做连通性与能力检查。"
+  },
+  "mcp.approvals.title": {
+    "en": "Pending confirmations",
+    "zh-CN": "待确认的操作与读取"
+  },
+  "mcp.approvals.description": {
+    "en": "Review exact frozen parameters before approving. You can uncheck individual items to exclude them; modified drafts or changed messages never execute against the old approval.",
+    "zh-CN": "批准前核对冻结的具体参数，可以取消勾选排除部分对象。审批后草稿或邮件发生变化的，执行时不会按旧批准强行覆盖。"
+  },
+  "mcp.approvals.empty": {
+    "en": "No approval requests yet. When an agent needs confirmation, requests appear here in real time.",
+    "zh-CN": "暂无待确认请求。Agent 触发需要确认的操作时，请求会实时出现在这里。"
+  },
+  "mcp.approvals.approveSelected": {
+    "en": "Approve ({count} selected)",
+    "zh-CN": "批准（已选 {count} 项）"
+  },
+  "mcp.approvals.approve": {
+    "en": "Approve",
+    "zh-CN": "批准"
+  },
+  "mcp.approvals.reject": {
+    "en": "Reject",
+    "zh-CN": "拒绝"
+  },
+  "mcp.approvals.details": {
+    "en": "Inspect details",
+    "zh-CN": "查看详情"
+  },
+  "mcp.approvals.hideDetails": {
+    "en": "Hide details",
+    "zh-CN": "收起详情"
+  },
+  "mcp.approvals.readHint": {
+    "en": "Read approval is single-use: after you approve, the agent must retry the exact same call once with approvalId.",
+    "zh-CN": "只读批准仅限消费一次：你批准后，Agent 必须携带 approvalId 以完全相同的参数重试一次。"
+  },
+  "mcp.approvals.itemsLabel": {
+    "en": "Items ({count} total, {selected} selected)",
+    "zh-CN": "条目（共 {count} 项，已选 {selected} 项）"
+  },
+  "mcp.approvals.undo": {
+    "en": "Undo change",
+    "zh-CN": "撤销此操作"
+  },
+  "mcp.approvalStatus.pending": {
+    "en": "Awaiting your decision",
+    "zh-CN": "等待你确认"
+  },
+  "mcp.approvalStatus.approved": {
+    "en": "Approved (ready)",
+    "zh-CN": "已批准"
+  },
+  "mcp.approvalStatus.rejected": {
+    "en": "Rejected",
+    "zh-CN": "已拒绝"
+  },
+  "mcp.approvalStatus.expired": {
+    "en": "Expired",
+    "zh-CN": "已过期"
+  },
+  "mcp.approvalStatus.executing": {
+    "en": "Executing…",
+    "zh-CN": "执行中…"
+  },
+  "mcp.approvalStatus.completed": {
+    "en": "Completed",
+    "zh-CN": "已完成"
+  },
+  "mcp.approvalStatus.failed": {
+    "en": "Failed",
+    "zh-CN": "失败"
+  },
+  "mcp.approvalStatus.unknown": {
+    "en": "Result unknown — check server",
+    "zh-CN": "结果未知 — 请核对服务器"
+  },
+  "mcp.drafts.title": {
+    "en": "Draft review & handoff",
+    "zh-CN": "草稿审阅与接手"
+  },
+  "mcp.drafts.description": {
+    "en": "Agents write drafts locally first. Review and edit recipients, subject, and body here; sending happens only when you click confirm below (or approve a specific agent send request).",
+    "zh-CN": "Agent 创建的草稿先保存在本地。你可以在这里修改收件人、主题和正文；只有点击下方确认或批准具体发信请求才会真正发送。"
+  },
+  "mcp.drafts.empty": {
+    "en": "No Agent drafts yet. Drafts created by agents with draft permission appear here.",
+    "zh-CN": "还没有 Agent 草稿。拥有草稿权限的 Agent 创建的草稿会显示在这里。"
+  },
+  "mcp.drafts.to": {
+    "en": "To (comma separated)",
+    "zh-CN": "收件人（逗号分隔）"
+  },
+  "mcp.drafts.cc": {
+    "en": "Cc (comma separated)",
+    "zh-CN": "抄送（逗号分隔）"
+  },
+  "mcp.drafts.bcc": {
+    "en": "Bcc (comma separated)",
+    "zh-CN": "密送（逗号分隔）"
+  },
+  "mcp.drafts.subject": {
+    "en": "Subject",
+    "zh-CN": "主题"
+  },
+  "mcp.drafts.body": {
+    "en": "Body",
+    "zh-CN": "正文"
+  },
+  "mcp.drafts.save": {
+    "en": "Save draft changes",
+    "zh-CN": "保存草稿修改"
+  },
+  "mcp.drafts.saved": {
+    "en": "Draft saved",
+    "zh-CN": "草稿已保存"
+  },
+  "mcp.drafts.send": {
+    "en": "Review & send",
+    "zh-CN": "核对并发送"
+  },
+  "mcp.drafts.sendConfirmTitle": {
+    "en": "Confirm sending this email",
+    "zh-CN": "确认发送这封邮件"
+  },
+  "mcp.drafts.sendConfirmDesc": {
+    "en": "SMTP delivery cannot be recalled once accepted. Verify sender account, every recipient (including Bcc), and content below.",
+    "zh-CN": "邮件被服务器接收后无法撤回。请核对发件账户、全部收件人（含密送）与正文内容。"
+  },
+  "mcp.drafts.sendConfirmButton": {
+    "en": "Send now",
+    "zh-CN": "确认发送"
+  },
+  "mcp.drafts.attachmentsLabel": {
+    "en": "Attachments ({count})",
+    "zh-CN": "附件（{count} 个）"
+  },
+  "mcp.drafts.fromAccount": {
+    "en": "From account: {email}",
+    "zh-CN": "发件账户：{email}"
+  },
+  "mcp.drafts.status.draft": {
+    "en": "Draft",
+    "zh-CN": "草稿"
+  },
+  "mcp.drafts.status.sending": {
+    "en": "Sending",
+    "zh-CN": "发送中"
+  },
+  "mcp.drafts.status.sent": {
+    "en": "Sent",
+    "zh-CN": "已发送"
+  },
+  "mcp.drafts.status.discarded": {
+    "en": "Discarded",
+    "zh-CN": "已丢弃"
+  },
+  "mcp.drafts.status.unknown": {
+    "en": "Unknown delivery",
+    "zh-CN": "投递结果未知"
+  },
+  "mcp.drafts.status.failed": {
+    "en": "Failed",
+    "zh-CN": "失败"
+  },
+  "mcp.drafts.unknownWarning": {
+    "en": "Delivery result is UNKNOWN for draft \"{subject}\". Automatic retry is disabled to prevent duplicate emails. Check the Sent folder on the mail server before composing a new email.",
+    "zh-CN": "草稿「{subject}」的投递结果未知。为防止重复发信已禁止自动重试，请先到邮箱服务器的「已发送」文件夹核实。"
+  },
+  "mcp.rules.title": {
+    "en": "Persistent automation rules",
+    "zh-CN": "持续生效的整理规则"
+  },
+  "mcp.rules.description": {
+    "en": "Rules created by agents apply only local OpenMail labels/completion actions — never server moves, Trash, sends, or system commands. Stops immediately when MCP is paused or the creating client is revoked.",
+    "zh-CN": "Agent 创建的规则只执行本地整理动作，绝不移动服务器邮件、移入废纸篓、发信或执行系统命令。MCP 暂停或创建者授权被撤销时立即停止。"
+  },
+  "mcp.rules.empty": {
+    "en": "No automation rules created yet.",
+    "zh-CN": "尚未创建任何持续规则。"
+  },
+  "mcp.rules.enabled": {
+    "en": "Enabled",
+    "zh-CN": "已启用"
+  },
+  "mcp.rules.disabled": {
+    "en": "Disabled",
+    "zh-CN": "已停用"
+  },
+  "mcp.rules.hits": {
+    "en": "{count} hit(s)",
+    "zh-CN": "命中 {count} 次"
+  },
+  "mcp.rules.enable": {
+    "en": "Enable",
+    "zh-CN": "启用"
+  },
+  "mcp.rules.disable": {
+    "en": "Disable",
+    "zh-CN": "停用"
+  },
+  "mcp.rules.rollback": {
+    "en": "Roll back",
+    "zh-CN": "回滚上一版"
+  },
+  "mcp.rules.delete": {
+    "en": "Delete",
+    "zh-CN": "删除"
+  },
+  "mcp.rules.confirmDelete": {
+    "en": "Delete this automation rule permanently?",
+    "zh-CN": "永久删除这条持续规则？"
+  },
+  "mcp.panels.title": {
+    "en": "Panel creation proposals",
+    "zh-CN": "面板创作提案"
+  },
+  "mcp.panels.description": {
+    "en": "Agents with panel-proposal permission submit layout specs and synthetic sample rows (never real mail). Review and approve or reject the proposal record here.",
+    "zh-CN": "拥有面板提案权限的 Agent 只能提交布局规范与合成样本（绝不包含真实邮件）。你可以在此审阅并批准或拒绝该提案记录。"
+  },
+  "mcp.panels.empty": {
+    "en": "No panel proposals yet.",
+    "zh-CN": "暂无面板提案。"
+  },
+  "mcp.panels.approve": {
+    "en": "Approve proposal",
+    "zh-CN": "批准提案"
+  },
+  "mcp.panels.reject": {
+    "en": "Reject",
+    "zh-CN": "拒绝"
+  },
+  "mcp.panels.status.pending": {
+    "en": "Pending review",
+    "zh-CN": "待审阅"
+  },
+  "mcp.panels.status.approved": {
+    "en": "Approved",
+    "zh-CN": "已批准"
+  },
+  "mcp.panels.status.rejected": {
+    "en": "Rejected",
+    "zh-CN": "已拒绝"
+  },
+  "mcp.activity.title": {
+    "en": "Activity log",
+    "zh-CN": "操作活动记录"
+  },
+  "mcp.activity.description": {
+    "en": "Records client, tool, status, and scope only — never full message bodies, attachments, verification codes, or tokens.",
+    "zh-CN": "只记录客户端、工具、状态和范围，不保存邮件正文、附件、验证码或密钥。"
+  },
+  "mcp.activity.empty": {
+    "en": "No activity recorded for this filter.",
+    "zh-CN": "当前筛选条件下没有活动记录。"
+  },
+  "mcp.activity.filterAllClients": {
+    "en": "All clients",
+    "zh-CN": "全部客户端"
+  },
+  "mcp.activity.filterAllStatuses": {
+    "en": "All statuses",
+    "zh-CN": "全部状态"
+  },
+  "mcp.activity.clear": {
+    "en": "Clear activity log",
+    "zh-CN": "清空活动记录"
+  },
+  "mcp.activity.clearConfirm": {
+    "en": "Clear the visible activity log? Undo records and executed results are kept.",
+    "zh-CN": "清空当前显示的活动记录？撤销记录与已执行结果会保留。"
+  },
+  "mcp.activity.undoDone": {
+    "en": "Undo result: {message}",
+    "zh-CN": "撤销结果：{message}"
+  },
+  "mcp.activity.status.ok": {
+    "en": "Succeeded",
+    "zh-CN": "成功"
+  },
+  "mcp.activity.status.denied": {
+    "en": "Denied / rejected",
+    "zh-CN": "已拒绝"
+  },
+  "mcp.activity.status.awaiting": {
+    "en": "Awaiting approval",
+    "zh-CN": "待确认"
+  },
+  "mcp.activity.status.failed": {
+    "en": "Failed",
+    "zh-CN": "失败"
+  },
+  "mcp.activity.status.unknown": {
+    "en": "Unknown",
+    "zh-CN": "结果未知"
+  },
+  "mcp.activity.status.undone": {
+    "en": "Undone",
+    "zh-CN": "已撤销"
+  },
+  "mcp.common.loading": {
+    "en": "Loading MCP settings…",
+    "zh-CN": "正在加载 MCP 设置…"
+  },
+  "mcp.permissionsCard.title": {
+    "en": "MCP agent access",
+    "zh-CN": "MCP Agent 授权"
+  },
+  "mcp.permissionsCard.description": {
+    "en": "System permissions (Contacts, Keychain, Local Network) belong to OpenMail itself and never automatically extend to external AI agents. Manage per-client mail, folder, and capability grants on the MCP Service page.",
+    "zh-CN": "系统权限（通讯录、钥匙串、本地网络）属于 OpenMail 本身，不会自动开放给外部 AI Agent。客户端级别的邮件、文件夹与能力授权请在「MCP 服务」页面管理。"
+  },
+  "mcp.permissionsCard.action": {
+    "en": "Open MCP Service settings",
+    "zh-CN": "前往 MCP 服务设置"
+  },
+  "mcp.client.presetDesc.communicate": {
+    "en": "Read-only plus local drafts and send requests (every send still needs your confirmation).",
+    "zh-CN": "在只读基础上增加本地草稿与发信申请（每次实际发送仍需确认）。"
+  },
+  "mcp.client.presetDesc.custom": {
+    "en": "Choose every capability, account, folder, and expiry yourself.",
+    "zh-CN": "自由组合每项能力、账户、文件夹与有效期。"
+  },
+  "mcp.cap.export.mail": {
+    "en": "Batch export mail to the external client (always confirmed)",
+    "zh-CN": "批量导出邮件给外部客户端（每次需确认）"
+  },
+  "mcp.tasks.title": {
+    "en": "Active tasks",
+    "zh-CN": "进行中的任务"
+  },
+  "mcp.tasks.cancel": {
+    "en": "Cancel",
+    "zh-CN": "取消任务"
   }
 }

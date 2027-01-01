@@ -1,6 +1,8 @@
 # OpenMail 移动端产品与代码实施规格
 
-[总计划](platform-roadmap.md) · [桌面对照表](desktop-parity.md) · 方案初稿，未建移动工程。桌面 W4 通过后依次完成 M0、M1、M2，才开始 M3 的产品实现。
+[总计划](platform-roadmap.md) · [桌面对照表](desktop-parity.md)
+
+> **实施状态（2027-01-01，随桌面端 `3.0.0` 更新）**：`apps/ios`（SwiftUI，iOS 17+）与 `apps/android`（Kotlin / Jetpack Compose，minSdk 26）工程已建立，首版 `1.0.0` 为源码预览。两端已实现账号与环境校验、IMAP/SMTP 强制 SSL/TLS 或 STARTTLS（拒绝 `.none` / `.plain`）、本地 SQLite 存储与系统凭据、邮件/板块/设置/阅读/写信界面、草稿发送状态保护、WebDAV 设备同步与 OMSYNC1 编解码。iOS 模拟器 22 项测试通过；Android `lintDebug testDebugUnitTest assembleDebug` 通过（5 项单元测试、lint 0 error）。两端均未签名、未上架应用商店，未做真机验证，也未与桌面端做真实 WebDAV 互通。下文保留原始实施规格作为对照。
 
 ## M0　定稿需求和范围
 

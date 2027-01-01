@@ -28,6 +28,7 @@ import { SettingsAiPage } from '@/pages/settings/ai'
 import { SettingsAppearancePage } from '@/pages/settings/appearance'
 import { SettingsContactsPage } from '@/pages/settings/contacts'
 import { SettingsLayout } from '@/pages/settings/layout'
+import { SettingsMcpPage } from '@/pages/settings/mcp'
 import { SettingsMenuBarPage } from '@/pages/settings/menu-bar'
 import { SettingsPermissionsPage } from '@/pages/settings/permissions'
 import { SettingsSmartBoardsPage } from '@/pages/settings/smart-boards'
@@ -254,6 +255,7 @@ function MainApplication(): React.JSX.Element {
         <Route path="/settings" element={<SettingsLayout />}>
           <Route index element={<Navigate to="ai" replace />} />
           <Route path="ai" element={<SettingsAiPage />} />
+          <Route path="mcp" element={<SettingsMcpPage />} />
           <Route path="accounts" element={<SettingsAccountsPage />} />
           <Route path="contacts" element={<SettingsContactsPage />} />
           <Route path="categories" element={<Navigate to="/settings/smart-boards" replace />} />

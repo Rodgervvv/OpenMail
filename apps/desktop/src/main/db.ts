@@ -3,7 +3,11 @@ import type { Database as DatabaseType } from 'better-sqlite3'
 import Database from 'better-sqlite3'
 import { app } from 'electron'
 import { PENDING_ARCHIVE_STALE_MS } from '../shared/settings'
-import { extractVerificationCode, isVerificationEmail } from './verification'
+import {
+  extractVerificationCode,
+  isVerificationEmail,
+  repairStoredVerification
+} from './verification'
 
 export type OpenMailDatabase = DatabaseType
 let db: DatabaseType | null = null
@@ -43,6 +47,11 @@ CREATE TABLE IF NOT EXISTS messages (
 
 CREATE INDEX IF NOT EXISTS idx_messages_date ON messages(date_ms DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_account_date ON messages(account_id, date_ms DESC);
+
+CREATE TABLE IF NOT EXISTS app_meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS completed_messages (
   account_id      TEXT    NOT NULL,
@@ -152,6 +161,17 @@ CREATE TABLE IF NOT EXISTS mailboxes (
 
 CREATE INDEX IF NOT EXISTS idx_mailboxes_account_position
   ON mailboxes(account_id, position);
+
+-- Latest server-reported STATUS counts for native folders. Kept separate from
+-- mailbox metadata so metadata refreshes do not discard the last known counts.
+CREATE TABLE IF NOT EXISTS mailbox_counts (
+  account_id      TEXT NOT NULL,
+  path            TEXT NOT NULL,
+  unseen_count    INTEGER,
+  message_count   INTEGER,
+  updated_at_ms   INTEGER NOT NULL,
+  PRIMARY KEY (account_id, path)
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS native_mailbox_messages (
   account_id    TEXT NOT NULL,
@@ -325,6 +345,308 @@ CREATE TABLE IF NOT EXISTS smart_board_suppressions (
 
 CREATE INDEX IF NOT EXISTS idx_smart_board_suppressions_batch
   ON smart_board_suppressions(board, batch);
+
+-- Ordinary (and inline) MIME attachments. Knowledge of an attachment is kept
+-- even when its bytes were not downloaded, so clients can report partial data
+-- instead of pretending a message has no attachments.
+CREATE TABLE IF NOT EXISTS message_attachments (
+  account_id     TEXT    NOT NULL,
+  folder         TEXT    NOT NULL,
+  uid_validity   INTEGER NOT NULL,
+  uid            INTEGER NOT NULL,
+  attachment_id  TEXT    NOT NULL,
+  filename       TEXT    NOT NULL,
+  mime           TEXT    NOT NULL,
+  size_bytes     INTEGER NOT NULL DEFAULT 0,
+  disposition    TEXT    NOT NULL DEFAULT 'attachment',
+  content_id     TEXT,
+  bytes          BLOB,
+  PRIMARY KEY (account_id, folder, uid_validity, uid, attachment_id)
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_message_attachments_message
+  ON message_attachments(account_id, folder, uid_validity, uid);
+
+-- Agent-editable drafts live independently of the read-only server Drafts
+-- cache. A draft can be optionally appended to the server Drafts mailbox.
+CREATE TABLE IF NOT EXISTS local_drafts (
+  id                    TEXT PRIMARY KEY,
+  account_id            TEXT NOT NULL,
+  kind                  TEXT NOT NULL DEFAULT 'new',
+  in_reply_to_message_id TEXT,
+  to_json               TEXT NOT NULL DEFAULT '[]',
+  cc_json               TEXT NOT NULL DEFAULT '[]',
+  bcc_json              TEXT NOT NULL DEFAULT '[]',
+  subject               TEXT NOT NULL DEFAULT '',
+  body_text             TEXT NOT NULL DEFAULT '',
+  body_html             TEXT,
+  status                TEXT NOT NULL DEFAULT 'draft',
+  revision              INTEGER NOT NULL DEFAULT 1,
+  created_at_ms         INTEGER NOT NULL,
+  updated_at_ms         INTEGER NOT NULL,
+  server_draft_path     TEXT,
+  server_draft_uid      INTEGER,
+  server_draft_uidvalidity INTEGER,
+  delivery_message_id   TEXT,
+  sent_message_id       TEXT,
+  status_detail         TEXT
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_local_drafts_account_updated
+  ON local_drafts(account_id, updated_at_ms DESC);
+
+CREATE TABLE IF NOT EXISTS local_draft_attachments (
+  draft_id      TEXT NOT NULL REFERENCES local_drafts(id) ON DELETE CASCADE,
+  attachment_id TEXT NOT NULL,
+  filename      TEXT NOT NULL,
+  mime          TEXT NOT NULL,
+  size_bytes    INTEGER NOT NULL,
+  bytes         BLOB NOT NULL,
+  PRIMARY KEY (draft_id, attachment_id)
+) WITHOUT ROWID;
+
+-- MCP service, client grants and receipts. Tokens are never stored in clear:
+-- token_hash is SHA-256 of a random 256-bit bearer credential.
+CREATE TABLE IF NOT EXISTS mcp_service (
+  id       INTEGER PRIMARY KEY CHECK(id = 1),
+  enabled  INTEGER NOT NULL DEFAULT 0,
+  paused   INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO mcp_service(id, enabled, paused) VALUES (1, 0, 0);
+
+CREATE TABLE IF NOT EXISTS mcp_meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS mcp_clients (
+  id               TEXT PRIMARY KEY,
+  name             TEXT NOT NULL,
+  token_hash       TEXT NOT NULL UNIQUE,
+  preset           TEXT NOT NULL,
+  grant_json       TEXT NOT NULL,
+  scope_json       TEXT NOT NULL,
+  created_at_ms    INTEGER NOT NULL,
+  approved_at_ms   INTEGER,
+  expires_at_ms    INTEGER,
+  revoked_at_ms    INTEGER,
+  last_used_at_ms  INTEGER,
+  revision         INTEGER NOT NULL DEFAULT 1
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS mcp_approvals (
+  id              TEXT PRIMARY KEY,
+  client_id       TEXT NOT NULL,
+  client_revision INTEGER NOT NULL DEFAULT 1,
+  tool            TEXT NOT NULL,
+  capability      TEXT NOT NULL,
+  kind            TEXT NOT NULL,
+  input_hash      TEXT NOT NULL,
+  input_json      TEXT NOT NULL,
+  preview_json    TEXT NOT NULL,
+  items_json      TEXT,
+  status          TEXT NOT NULL,
+  created_at_ms   INTEGER NOT NULL,
+  expires_at_ms   INTEGER NOT NULL,
+  decided_at_ms   INTEGER,
+  result_summary  TEXT,
+  result_json     TEXT,
+  error_text      TEXT,
+  undo_id         TEXT,
+  activity_id     TEXT,
+  selected_item_ids_json TEXT
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_mcp_approvals_status_created
+  ON mcp_approvals(status, created_at_ms DESC);
+
+CREATE TABLE IF NOT EXISTS mcp_activity (
+  id              TEXT PRIMARY KEY,
+  at_ms           INTEGER NOT NULL,
+  client_id       TEXT,
+  client_name     TEXT NOT NULL,
+  tool            TEXT NOT NULL,
+  summary         TEXT NOT NULL,
+  status          TEXT NOT NULL,
+  account_ids_json TEXT NOT NULL DEFAULT '[]',
+  undo_id         TEXT,
+  capability      TEXT,
+  item_count      INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcp_activity_at ON mcp_activity(at_ms DESC);
+
+CREATE TABLE IF NOT EXISTS mcp_undo (
+  id              TEXT PRIMARY KEY,
+  client_id       TEXT NOT NULL,
+  label           TEXT NOT NULL,
+  created_at_ms   INTEGER NOT NULL,
+  expires_at_ms   INTEGER NOT NULL,
+  status          TEXT NOT NULL DEFAULT 'available',
+  entries_json    TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS mcp_idempotency (
+  client_id       TEXT NOT NULL,
+  request_key     TEXT NOT NULL,
+  tool            TEXT NOT NULL,
+  input_hash      TEXT NOT NULL,
+  response_json   TEXT NOT NULL,
+  created_at_ms   INTEGER NOT NULL,
+  PRIMARY KEY (client_id, request_key)
+) WITHOUT ROWID;
+
+-- A durable, cursor-addressable change journal for OpenMail-managed caches.
+-- Server-only history searches are deliberately not journaled here.
+CREATE TABLE IF NOT EXISTS mcp_change_log (
+  seq           INTEGER PRIMARY KEY AUTOINCREMENT,
+  at_ms         INTEGER NOT NULL,
+  account_id    TEXT NOT NULL,
+  folder        TEXT NOT NULL,
+  uid_validity  INTEGER NOT NULL,
+  uid           INTEGER NOT NULL,
+  message_id    TEXT,
+  change_kind   TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcp_change_log_account_seq
+  ON mcp_change_log(account_id, seq);
+
+-- Optional, explicitly approved rules for future synced messages. They are
+-- evaluated in the main process and can only use the actions validated by
+-- the MCP application layer (never shell commands or scripts).
+CREATE TABLE IF NOT EXISTS mcp_rules (
+  id              TEXT PRIMARY KEY,
+  name            TEXT NOT NULL,
+  enabled         INTEGER NOT NULL DEFAULT 1,
+  conditions_json TEXT NOT NULL,
+  actions_json    TEXT NOT NULL,
+  account_ids_json TEXT NOT NULL,
+  created_at_ms   INTEGER NOT NULL,
+  updated_at_ms   INTEGER NOT NULL,
+  revision        INTEGER NOT NULL DEFAULT 1,
+  previous_json   TEXT,
+  created_by_client TEXT
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS mcp_rule_hits (
+  rule_id     TEXT NOT NULL,
+  account_id  TEXT NOT NULL,
+  uid_validity INTEGER NOT NULL,
+  uid         INTEGER NOT NULL,
+  at_ms       INTEGER NOT NULL,
+  batch_id    TEXT,
+  PRIMARY KEY (rule_id, account_id, uid_validity, uid)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS mcp_panel_proposals (
+  id          TEXT PRIMARY KEY,
+  client_id   TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  proposal_json TEXT NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'pending',
+  created_at_ms INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS mcp_tasks (
+  id           TEXT PRIMARY KEY,
+  client_id    TEXT NOT NULL,
+  tool         TEXT NOT NULL,
+  status       TEXT NOT NULL,
+  progress     INTEGER NOT NULL DEFAULT 0,
+  total        INTEGER,
+  message      TEXT NOT NULL DEFAULT '',
+  result_json  TEXT,
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL
+) WITHOUT ROWID;
+
+-- Mail mutations made by the MCP tools or by their normal sync path. Each
+-- trigger only records a lightweight reference, never a body or attachment.
+CREATE TRIGGER IF NOT EXISTS mcp_log_message_insert
+AFTER INSERT ON messages
+BEGIN
+  INSERT INTO mcp_change_log(at_ms, account_id, folder, uid_validity, uid, message_id, change_kind)
+  VALUES (CAST(strftime('%s','now') AS INTEGER) * 1000, NEW.account_id, 'inbox', NEW.uid_validity, NEW.uid, NEW.message_id, 'upserted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS mcp_log_message_update
+AFTER UPDATE OF message_id, subject, snippet, body_text, body_html, flags_json, seen, flagged,
+                category_id, ai_summary, ai_priority, ai_needs_reply, archived_at_ms
+ON messages
+BEGIN
+  INSERT INTO mcp_change_log(at_ms, account_id, folder, uid_validity, uid, message_id, change_kind)
+  VALUES (CAST(strftime('%s','now') AS INTEGER) * 1000, NEW.account_id, 'inbox', NEW.uid_validity, NEW.uid, NEW.message_id, 'updated');
+END;
+
+CREATE TRIGGER IF NOT EXISTS mcp_log_message_delete
+AFTER DELETE ON messages
+BEGIN
+  INSERT INTO mcp_change_log(at_ms, account_id, folder, uid_validity, uid, message_id, change_kind)
+  VALUES (CAST(strftime('%s','now') AS INTEGER) * 1000, OLD.account_id, 'inbox', OLD.uid_validity, OLD.uid, OLD.message_id, 'deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS mcp_log_folder_message_insert
+AFTER INSERT ON folder_messages
+BEGIN
+  INSERT INTO mcp_change_log(at_ms, account_id, folder, uid_validity, uid, message_id, change_kind)
+  VALUES (CAST(strftime('%s','now') AS INTEGER) * 1000, NEW.account_id, NEW.folder, NEW.uid_validity, NEW.uid, NEW.message_id, 'upserted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS mcp_log_folder_message_update
+AFTER UPDATE OF message_id, subject, snippet, body_text, body_html, flags_json, seen, flagged
+ON folder_messages
+BEGIN
+  INSERT INTO mcp_change_log(at_ms, account_id, folder, uid_validity, uid, message_id, change_kind)
+  VALUES (CAST(strftime('%s','now') AS INTEGER) * 1000, NEW.account_id, NEW.folder, NEW.uid_validity, NEW.uid, NEW.message_id, 'updated');
+END;
+
+CREATE TRIGGER IF NOT EXISTS mcp_log_folder_message_delete
+AFTER DELETE ON folder_messages
+BEGIN
+  INSERT INTO mcp_change_log(at_ms, account_id, folder, uid_validity, uid, message_id, change_kind)
+  VALUES (CAST(strftime('%s','now') AS INTEGER) * 1000, OLD.account_id, OLD.folder, OLD.uid_validity, OLD.uid, OLD.message_id, 'deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS mcp_log_native_message_insert
+AFTER INSERT ON native_mailbox_messages
+BEGIN
+  INSERT INTO mcp_change_log(at_ms, account_id, folder, uid_validity, uid, message_id, change_kind)
+  VALUES (CAST(strftime('%s','now') AS INTEGER) * 1000, NEW.account_id, 'mailbox:' || NEW.mailbox_path, NEW.uid_validity, NEW.uid, NEW.message_id, 'upserted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS mcp_log_native_message_update
+AFTER UPDATE OF message_id, subject, snippet, body_text, body_html, flags_json, seen, flagged
+ON native_mailbox_messages
+BEGIN
+  INSERT INTO mcp_change_log(at_ms, account_id, folder, uid_validity, uid, message_id, change_kind)
+  VALUES (CAST(strftime('%s','now') AS INTEGER) * 1000, NEW.account_id, 'mailbox:' || NEW.mailbox_path, NEW.uid_validity, NEW.uid, NEW.message_id, 'updated');
+END;
+
+CREATE TRIGGER IF NOT EXISTS mcp_log_native_message_delete
+AFTER DELETE ON native_mailbox_messages
+BEGIN
+  INSERT INTO mcp_change_log(at_ms, account_id, folder, uid_validity, uid, message_id, change_kind)
+  VALUES (CAST(strftime('%s','now') AS INTEGER) * 1000, OLD.account_id, 'mailbox:' || OLD.mailbox_path, OLD.uid_validity, OLD.uid, OLD.message_id, 'deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS mcp_log_completed_insert
+AFTER INSERT ON completed_messages
+BEGIN
+  INSERT INTO mcp_change_log(at_ms, account_id, folder, uid_validity, uid, message_id, change_kind)
+  SELECT CAST(strftime('%s','now') AS INTEGER) * 1000, m.account_id, 'inbox', m.uid_validity, m.uid, m.message_id, 'updated'
+  FROM messages m
+  WHERE m.account_id = NEW.account_id AND m.uid_validity = NEW.uid_validity AND m.uid = NEW.uid;
+END;
+
+CREATE TRIGGER IF NOT EXISTS mcp_log_completed_delete
+AFTER DELETE ON completed_messages
+BEGIN
+  INSERT INTO mcp_change_log(at_ms, account_id, folder, uid_validity, uid, message_id, change_kind)
+  SELECT CAST(strftime('%s','now') AS INTEGER) * 1000, m.account_id, 'inbox', m.uid_validity, m.uid, m.message_id, 'updated'
+  FROM messages m
+  WHERE m.account_id = OLD.account_id AND m.uid_validity = OLD.uid_validity AND m.uid = OLD.uid;
+END;
 `
 
 export function initDb(databasePath?: string): DatabaseType {
@@ -345,6 +667,14 @@ export function initDb(databasePath?: string): DatabaseType {
  * this handles existing user DBs that were built with an older shape.
  */
 function migrate(instance: DatabaseType): void {
+  const taskCols = new Set(
+    (instance.prepare(`PRAGMA table_info(mcp_tasks)`).all() as { name: string }[]).map(
+      (c) => c.name
+    )
+  )
+  if (!taskCols.has('result_json')) {
+    instance.exec(`ALTER TABLE mcp_tasks ADD COLUMN result_json TEXT`)
+  }
   const cols = instance.prepare(`PRAGMA table_info(messages)`).all() as { name: string }[]
   const names = new Set(cols.map((c) => c.name))
   if (!names.has('category_id')) {
@@ -527,6 +857,41 @@ function migrate(instance: DatabaseType): void {
       ON completed_messages(message_date_ms)
   `)
 
+  const addMissingColumns = (table: string, additions: Record<string, string>): void => {
+    const existing = new Set(
+      (instance.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(
+        (column) => column.name
+      )
+    )
+    for (const [column, definition] of Object.entries(additions)) {
+      if (!existing.has(column)) {
+        instance.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+      }
+    }
+  }
+  addMissingColumns('mcp_approvals', {
+    client_revision: 'INTEGER NOT NULL DEFAULT 1',
+    result_json: 'TEXT',
+    activity_id: 'TEXT',
+    selected_item_ids_json: 'TEXT'
+  })
+  addMissingColumns('local_drafts', {
+    delivery_message_id: 'TEXT',
+    sent_message_id: 'TEXT',
+    status_detail: 'TEXT'
+  })
+  addMissingColumns('mcp_activity', {
+    capability: 'TEXT',
+    item_count: 'INTEGER NOT NULL DEFAULT 0'
+  })
+  addMissingColumns('mcp_rules', {
+    previous_json: 'TEXT',
+    created_by_client: 'TEXT'
+  })
+  addMissingColumns('mcp_rule_hits', {
+    batch_id: 'TEXT'
+  })
+
   // Drop any stale view (its definition is tied to the pending tables), then
   // recreate so schema tweaks here are picked up without a manual wipe.
   instance.exec(`DROP VIEW IF EXISTS messages_effective`)
@@ -574,6 +939,66 @@ function migrate(instance: DatabaseType): void {
      AND cm.message_id = m.message_id
      AND m.message_id IS NOT NULL
   `)
+  instance.exec(`
+    DROP TRIGGER IF EXISTS mcp_log_message_insert;
+    DROP TRIGGER IF EXISTS mcp_log_message_update;
+    DROP TRIGGER IF EXISTS mcp_log_message_delete;
+    DROP TRIGGER IF EXISTS mcp_log_folder_message_insert;
+    DROP TRIGGER IF EXISTS mcp_log_folder_message_update;
+    DROP TRIGGER IF EXISTS mcp_log_folder_message_delete;
+    DROP TRIGGER IF EXISTS mcp_log_native_message_insert;
+    DROP TRIGGER IF EXISTS mcp_log_native_message_update;
+    DROP TRIGGER IF EXISTS mcp_log_native_message_delete;
+    DROP TRIGGER IF EXISTS mcp_log_completed_insert;
+    DROP TRIGGER IF EXISTS mcp_log_completed_delete;
+  `)
+  const triggersSql = SCHEMA.slice(
+    SCHEMA.indexOf('CREATE TRIGGER IF NOT EXISTS mcp_log_message_insert')
+  )
+  instance.exec(triggersSql)
+  repairStoredVerificationRows(instance)
+}
+
+const VERIFICATION_REPAIR_KEY = ['verification', 'repair', '2'].join('.')
+
+function repairStoredVerificationRows(instance: DatabaseType): void {
+  const done = instance.prepare(`SELECT 1 FROM app_meta WHERE key = ?`).get(VERIFICATION_REPAIR_KEY)
+  if (done) return
+  const rows = instance
+    .prepare(
+      `SELECT account_id, uid_validity, uid, subject, snippet, body_text, body_html, verification_code
+       FROM messages WHERE is_verification = 1`
+    )
+    .all() as {
+    account_id: string
+    uid_validity: number
+    uid: number
+    subject: string | null
+    snippet: string | null
+    body_text: string | null
+    body_html: string | null
+    verification_code: string | null
+  }[]
+  const update = instance.prepare(
+    `UPDATE messages SET is_verification = ?, verification_code = ?
+     WHERE account_id = ? AND uid_validity = ? AND uid = ?`
+  )
+  const mark = instance.prepare(`INSERT INTO app_meta(key, value) VALUES (?, ?)`)
+  instance.transaction(() => {
+    for (const row of rows) {
+      const body = row.body_text || row.body_html || row.snippet || ''
+      const repaired = repairStoredVerification(row.subject, body, row.verification_code)
+      if (!repaired) continue
+      update.run(
+        repaired.isVerification ? 1 : 0,
+        repaired.verificationCode,
+        row.account_id,
+        row.uid_validity,
+        row.uid
+      )
+    }
+    mark.run(VERIFICATION_REPAIR_KEY, String(Date.now()))
+  })()
 }
 
 export function getDb(): DatabaseType {

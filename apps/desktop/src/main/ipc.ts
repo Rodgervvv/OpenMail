@@ -13,6 +13,7 @@ import {
 } from 'electron'
 import type { UiLanguage } from '../shared/i18n'
 import { effectiveLanguage, i18nError, translate } from '../shared/i18n'
+import type { McpApprovalDecision } from '../shared/mcp'
 import type { PermissionPromptDecision, PermissionSettingsTarget } from '../shared/permissions'
 import {
   type AccountDraft,
@@ -78,6 +79,33 @@ import { setMessageFlagged, setMessageSeen, syncNativeMailbox } from './imap-syn
 import { testImapAuth } from './imap-test'
 import { getLogFilePath, readLogFiles } from './logger'
 import * as macContacts from './mac-contacts'
+import {
+  approveMcpClient,
+  broadcastSnapshot,
+  clearMcpActivity,
+  createMcpClient,
+  deleteMcpClient,
+  getMcpSnapshot,
+  mcpUiControlTask,
+  mcpUiListAccounts,
+  mcpUiListDrafts,
+  mcpUiListFolderOptions,
+  mcpUiListPanelProposals,
+  mcpUiListRules,
+  mcpUiManageRule,
+  mcpUiRespondPanelProposal,
+  mcpUiSendDraft,
+  mcpUiUpdateDraft,
+  openMcpTarget,
+  respondMcpApproval,
+  revokeMcpClient,
+  rotateMcpClient,
+  setMcpEnabled,
+  setMcpPaused,
+  testMcpConnection,
+  undoMcpFromUi,
+  updateMcpClient
+} from './mcp-service'
 import {
   applyMenuBarSettings,
   composeFromMenuBar,
@@ -957,5 +985,56 @@ export function registerIpcHandlers(): void {
       // resurrect it on their next sync.
       requestDeviceSyncSoon()
     }
+  )
+  // MCP service management (local trusted renderer UI only; remote agents never reach IPC).
+  ipcMain.handle('mcp:getSnapshot', () => getMcpSnapshot())
+  ipcMain.handle('mcp:refresh', () => getMcpSnapshot())
+  ipcMain.handle('mcp:setEnabled', (_event, enabled: boolean) => setMcpEnabled(Boolean(enabled)))
+  ipcMain.handle('mcp:setPaused', (_event, paused: boolean) => setMcpPaused(Boolean(paused)))
+  ipcMain.handle('mcp:testConnection', () => testMcpConnection())
+  ipcMain.handle('mcp:createClient', (_event, input: Parameters<typeof createMcpClient>[0]) =>
+    createMcpClient(input)
+  )
+  ipcMain.handle('mcp:updateClient', (_event, input: Parameters<typeof updateMcpClient>[0]) =>
+    updateMcpClient(input)
+  )
+  ipcMain.handle('mcp:approveClient', (_event, id: string) => approveMcpClient(String(id)))
+  ipcMain.handle('mcp:revokeClient', (_event, id: string) => revokeMcpClient(String(id)))
+  ipcMain.handle('mcp:rotateClient', (_event, id: string) => rotateMcpClient(String(id)))
+  ipcMain.handle('mcp:deleteClient', (_event, id: string) => deleteMcpClient(String(id)))
+  ipcMain.handle(
+    'mcp:respondApproval',
+    (_event, id: string, decision: McpApprovalDecision, selectedItemIds?: string[]) =>
+      respondMcpApproval(String(id), decision, selectedItemIds)
+  )
+  ipcMain.handle('mcp:undo', (_event, undoId: string) => undoMcpFromUi(String(undoId)))
+  ipcMain.handle('mcp:controlTask', (_event, id: string, action: 'pause' | 'resume' | 'cancel') =>
+    mcpUiControlTask(String(id), action)
+  )
+  ipcMain.handle('mcp:clearActivity', () => clearMcpActivity())
+  ipcMain.handle('mcp:openTarget', (_event, target: Parameters<typeof openMcpTarget>[0]) => {
+    openMcpTarget(target)
+    broadcastSnapshot()
+  })
+  ipcMain.handle('mcp:listAccounts', () => mcpUiListAccounts())
+  ipcMain.handle('mcp:listFolderOptions', (_event, accountId: string) =>
+    mcpUiListFolderOptions(String(accountId))
+  )
+  ipcMain.handle('mcp:listDrafts', () => mcpUiListDrafts())
+  ipcMain.handle(
+    'mcp:updateDraftFromUi',
+    (_event, id: string, expectedRevision: number, patch: Parameters<typeof mcpUiUpdateDraft>[2]) =>
+      mcpUiUpdateDraft(String(id), Number(expectedRevision), patch)
+  )
+  ipcMain.handle('mcp:sendDraftFromUi', (_event, id: string, expectedRevision: number) =>
+    mcpUiSendDraft(String(id), Number(expectedRevision))
+  )
+  ipcMain.handle('mcp:listRules', () => mcpUiListRules())
+  ipcMain.handle('mcp:manageRuleFromUi', (_event, input: Parameters<typeof mcpUiManageRule>[0]) =>
+    mcpUiManageRule(input)
+  )
+  ipcMain.handle('mcp:listPanelProposals', () => mcpUiListPanelProposals())
+  ipcMain.handle('mcp:respondPanelProposal', (_event, id: string, decision: 'approve' | 'reject') =>
+    mcpUiRespondPanelProposal(String(id), decision === 'approve' ? 'approve' : 'reject')
   )
 }

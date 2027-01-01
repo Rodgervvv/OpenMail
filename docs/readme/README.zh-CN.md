@@ -39,6 +39,7 @@
 - **分类规则由文字定义。** 每个分类只需要一个名称和一段自然语言说明。OpenMail 会让模型判断每封新邮件属于哪个分类、优先级如何、是否需要回复。
 - **验证码不进入「重要」。** 登录验证码与真正需要处理的邮件分开归类，不占用重要位置。
 - **智能板块由你配置。** 在独立设置页启用重要、待处理或验证码板块。用一段描述让 AI 生成分组、筛选和排序规则，先查看完整预览，再决定是否应用到邮箱。
+- **让 Agent 按你的授权接入。** 可选的 MCP 服务让 Claude Code、Codex、Cursor 或你自己的脚本，只在你明确授权的邮箱范围内读信、整理和执行操作。它只监听本机回环地址，为每个客户端单独签发令牌，对敏感读取和动作请求确认，并为修改保留撤销记录。详见 [MCP 服务使用指南](../mcp-service.md)。
 - **模型由你选择。** 支持 Anthropic、Google，以及兼容 OpenAI 的接口。协议、Base URL、模型和密钥都由你配置；只有真实调用测试通过后才会保存密钥。
 - **默认本地优先。** 邮件缓存在 SQLite 中，账户密码和 AI 密钥通过系统的 `safeStorage` 加密保存。可选的跨设备同步只共享分类、AI 判定和少量偏好，不同步邮件本身。
 
@@ -51,9 +52,10 @@
 | **平台** | macOS Apple Silicon / Intel · Windows x64 / ARM64 |
 | **邮件** | IMAP + SMTP · 22 个服务商预设，也可自定义服务器 |
 | **AI** | 可选 · Anthropic、Google、OpenAI-compatible |
+| **Agent** | 可选 MCP 服务 · Streamable HTTP 或 stdio 桥接 · 仅本机回环 · 逐客户端授权与审批 |
 | **存储** | 本地 SQLite 缓存 · 系统加密凭据 |
 | **同步** | 可选 · 文件夹、Git、WebDAV 或旧版 libSQL · 邮件正文和密钥不参与同步 |
-| **状态** | Electron 是唯一发布的桌面客户端 |
+| **状态** | Electron 桌面端为已发布客户端；iOS 与 Android `1.0.0` 为仓库内源码预览（尚未上架应用商店） |
 | **许可** | MIT |
 
 ## 获取 OpenMail
@@ -69,6 +71,8 @@
 
 macOS 的 `.zip` 文件供自动更新使用；首次安装请选择 `.dmg`。Windows 安装包会在安装时选择 x64 或 ARM64 版本。
 
+GitHub Releases 当前提供的是 `v2.2.0` 安装包；`main` 分支正在准备包含 MCP 服务的桌面端 `3.0.0`，其安装包尚未附加到 GitHub Release。
+
 ### 首次启动说明
 
 以下说明对应当前的 `v2.2.0` 安装包；下载其他版本时，以该版本的 Release notes 为准。
@@ -78,6 +82,7 @@ macOS 的 `.zip` 文件供自动更新使用；首次安装请选择 `.dmg`。Wi
   ```bash
   xattr -dr com.apple.quarantine /Applications/OpenMail.app
   ```
+  从 `main` 本地构建的 `3.0.0` 同样沿用这一说明。
 
 - **Windows：** v2.2.0 安装包未签名。遇到 SmartScreen 提示时，请先对照[发布页](https://github.com/Rodgervvv/OpenMail/releases/tag/v2.2.0)核实下载来源和文件的 SHA-256。
 - **更新：** 打包版本会检查 GitHub Releases。能否在应用内直接安装取决于构建的签名状态；请按对应版本的 Release notes 操作。
@@ -89,6 +94,7 @@ macOS 的 `.zip` 文件供自动更新使用；首次安装请选择 `.dmg`。Wi
 3. **定义分类。** 在**设置 → 分类**中为每个分类填写名称和自然语言指令，并设置邮件匹配后的操作。验证码邮件与「重要」分开处理。
 4. **配置智能板块。** 在**设置 → 智能板块**中分别启用需要的板块，输入描述并选择**生成并预览**。预览使用本机收件箱缓存；只有选择**应用板块**后，新规则才会影响正式列表。
 5. **只同步判定，不同步邮件。** 在**设置 → 同步 → 跨设备同步**中按需配置文件夹、Git、WebDAV 或旧版 libSQL。文件夹、WebDAV 和 Git 同步需要口令；共享的是分类、AI 判定和偏好。
+6. **按需接入自己的 AI Agent。** 在**设置 → MCP 服务**中开启仅本机回环的服务，添加客户端，并把生成的提示词复制到 Claude Code、Codex、Cursor 或其他 MCP 客户端。客户端需要先在 OpenMail 中核对批准才能读信；敏感读取与动作会停在**待确认**中。详见 [MCP 服务使用指南](../mcp-service.md)。
 
 ## 隐私与边界
 
@@ -137,11 +143,17 @@ npm --prefix apps/desktop run check:mail-protocol
 npm --prefix apps/desktop run check:mail-ai
 npm --prefix apps/desktop run check:updater
 npm --prefix apps/desktop run check:release
+npm --prefix apps/desktop run check:mcp
+npm --prefix apps/desktop run check:mcp:ui
 npm run build
 ```
 
 在装有完整 Electron 依赖的 macOS 上，运行
 `npm --prefix apps/desktop run agent:smoke` 可验证独立配置目录、SQLite、preload bridge 与退出流程。常规 CI 不会真正启动桌面应用，安装包仍需在对应平台单独测试。
+
+**移动端预览**
+
+`apps/ios` 是 SwiftUI 编写的 iOS 17+ 应用，`apps/ios/project.yml` 是 XcodeGen 的源配置。可用 Xcode 构建并运行测试，或执行 `xcodebuild -project apps/ios/OpenMail.xcodeproj -scheme OpenMail -destination 'generic/platform=iOS Simulator' build-for-testing`，再对已安装的模拟器运行 `test-without-building`。`apps/android` 使用 Kotlin / Jetpack Compose（minSdk 26），在 `apps/android` 下运行 `./gradlew lintDebug testDebugUnitTest assembleDebug`。两端均为 `1.0.0` 源码预览：iOS 应用未签名，两端均未上架应用商店。
 
 根目录不是 npm workspace，每个应用使用各自的 lockfile 安装。共享 UI 文案位于
 [`packages/contracts/i18n/messages.json`](../../packages/contracts/i18n/messages.json)，
@@ -179,6 +191,8 @@ NEXT_TELEMETRY_DISABLED=1 npm run site:build
 | 路径 | 内容 |
 | --- | --- |
 | [`apps/desktop/`](../../apps/desktop/) | Electron + React 桌面客户端 |
+| [`apps/ios/`](../../apps/ios/) | SwiftUI iOS 预览应用与测试 |
+| [`apps/android/`](../../apps/android/) | Kotlin / Jetpack Compose Android 预览应用与测试 |
 | [`apps/site/`](../../apps/site/) | 仅在 openmail.rodger.top 提供服务的 Next.js 产品发布站 |
 | [`packages/contracts/`](../../packages/contracts/) | 文案、服务商预设和同步格式的源头 |
 

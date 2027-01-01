@@ -10,6 +10,12 @@ import {
   type MessageWithBody,
   nativeMailboxPath
 } from '../shared/settings'
+import {
+  deleteMessageAttachments,
+  deleteOrphanedAttachments,
+  replaceMessageAttachments,
+  type StoredAttachmentInput
+} from './attachment-store'
 import { getDb } from './db'
 import {
   deleteFolderMessages,
@@ -546,6 +552,7 @@ export type UpsertMessage = {
   bodyText: string | null
   bodyHtml: string | null
   inlineAttachments: UpsertInlineAttachment[]
+  attachments?: StoredAttachmentInput[]
   /** Bare Message-Id this message replies to (no angle brackets). */
   inReplyTo?: string | null
   /** Bare Message-Id of the thread root, shared by every message in it. */
@@ -625,6 +632,9 @@ export function upsertMessages(messages: UpsertMessage[]): void {
       deleteAttachments.run(m.accountId, m.uidValidity, m.uid)
       for (const a of m.inlineAttachments) {
         insertAttachment.run(m.accountId, m.uidValidity, m.uid, a.contentId, a.mime, a.bytes)
+      }
+      if (m.attachments) {
+        replaceMessageAttachments(m.accountId, 'inbox', m.uidValidity, m.uid, m.attachments)
       }
     }
   })
@@ -1182,6 +1192,7 @@ export function deleteMessage(accountId: string, uid: number): void {
       uid
     )
     db.prepare(`DELETE FROM messages WHERE account_id = ? AND uid = ?`).run(accountId, uid)
+    deleteOrphanedAttachments(accountId, 'inbox')
   })()
 }
 
@@ -1262,6 +1273,8 @@ export function reconcileInbox(params: {
       )
       .run(accountId, uidValidity, archiveCutoff, syncFromMs).changes
 
+    deleteOrphanedAttachments(accountId, 'inbox', uidValidity)
+
     db.exec('DELETE FROM _server_uids')
     return { archived, unarchived, deleted }
   })
@@ -1277,6 +1290,7 @@ export function deleteAllForAccount(
   const db = getDb()
   db.prepare(`DELETE FROM inline_attachments WHERE account_id = ?`).run(accountId)
   db.prepare(`DELETE FROM messages WHERE account_id = ?`).run(accountId)
+  deleteMessageAttachments(accountId)
   if (includeFolders) {
     deleteFolderMessages(accountId)
     deleteNativeMailboxMessages(accountId)
@@ -1345,6 +1359,9 @@ export function prunePermanent(
       changes += tombstones.run(accountId, floor, floor).changes
     }
   })()
+  for (const accountId of accountFloors.keys()) {
+    deleteOrphanedAttachments(accountId, 'inbox')
+  }
   changes += pruneFolderMessages(accountFloors)
   return changes
 }

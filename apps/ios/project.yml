@@ -1,0 +1,77 @@
+name: OpenMail
+options:
+  bundleIdPrefix: com.rodgervvv.openmail
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "1.0.0"
+    DEVELOPMENT_TEAM: ""
+targets:
+  OpenMail:
+    type: application
+    platform: iOS
+    sources:
+      - path: OpenMail
+    info:
+      path: OpenMail/Info.plist
+      properties:
+        CFBundleDisplayName: OpenMail
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: OpenMail connects to the IMAP, SMTP, WebDAV, and AI servers you configure.
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.rodgervvv.openmail.mobile.refresh
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rodgervvv.openmail.mobile
+        PRODUCT_NAME: OpenMail
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    dependencies:
+      - sdk: libsqlite3.tbd
+  OpenMailTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: OpenMailTests
+    dependencies:
+      - target: OpenMail
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rodgervvv.openmail.mobile.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/OpenMail.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OpenMail"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+schemes:
+  OpenMail:
+    build:
+      targets:
+        OpenMail: all
+        OpenMailTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - OpenMailTests

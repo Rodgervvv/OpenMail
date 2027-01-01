@@ -50,6 +50,12 @@ model you choose label messages according to instructions you write.
 - **Smart boards you control.** Enable Important, To do or Verification codes
   from a dedicated settings page. Describe what you want, preview the complete
   board generated from your local inbox, then apply the rule when it looks right.
+- **Bring your own agent.** The optional MCP service lets external agents such
+  as Claude Code, Codex, Cursor or your own scripts read, organize and act on
+  only the mailboxes you explicitly grant. It listens on loopback only, uses a
+  separate token per client, asks for confirmation on sensitive reads and
+  actions, and records undo steps for edits. See the
+  [MCP service guide](docs/mcp-service.en.md).
 - **Bring your own model.** Use Anthropic, Google or an OpenAI-compatible
   endpoint. The protocol, Base URL, model and key are yours to set, and the key
   is only saved after a live test succeeds.
@@ -67,9 +73,10 @@ No OAuth app. No inbox hosted by this project. AI is optional.
 | **Platforms** | macOS Apple Silicon / Intel · Windows x64 / ARM64 |
 | **Mail** | IMAP + SMTP · 22 provider presets, plus a custom server |
 | **AI** | Optional · Anthropic, Google, OpenAI-compatible |
+| **Agents** | Optional MCP service · Streamable HTTP or stdio bridge · loopback only · per-client grants and approvals |
 | **Storage** | Local SQLite cache · system-encrypted credentials |
 | **Sync** | Optional · folder, Git, WebDAV or legacy libSQL · mail bodies and secrets stay local |
-| **Status** | Electron is the only released desktop client |
+| **Status** | Electron desktop is the shipped client; iOS and Android `1.0.0` source previews are in-tree (not app-store releases) |
 | **License** | MIT |
 
 ## Get OpenMail
@@ -87,6 +94,10 @@ the installer for your platform:
 The macOS `.zip` files are used by the updater. For a first install, choose the
 `.dmg`. Windows chooses x64 or ARM64 during installation.
 
+GitHub Releases currently serves the `v2.2.0` installers. The `main` branch
+prepares desktop `3.0.0` with the MCP service; its installers are not attached
+to a GitHub Release yet.
+
 ### First launch notes
 
 These notes describe the current `v2.2.0` artifacts. Always follow the notes on
@@ -98,6 +109,7 @@ the release you download.
   ```bash
   xattr -dr com.apple.quarantine /Applications/OpenMail.app
   ```
+  Local `3.0.0` builds from `main` share this caveat.
 
 - **Windows:** the v2.2.0 installer is unsigned. If SmartScreen warns, check
   the source and SHA-256 against the [release assets](https://github.com/Rodgervvv/OpenMail/releases/tag/v2.2.0)
@@ -125,6 +137,12 @@ the release you download.
    optionally configure a folder, Git, WebDAV or legacy libSQL. Folder, WebDAV
    and Git sync use a passphrase; categories, AI verdicts and preferences are
    the shared data.
+6. **Connect your own AI agent, if you want one.** In **Settings → MCP
+   Service**, turn on the loopback-only service, add a client and copy the
+   generated prompt into Claude Code, Codex, Cursor or another MCP client.
+   Approve the client in OpenMail before it can read mail; sensitive reads and
+   actions wait in **Approvals**. See the
+   [MCP service guide](docs/mcp-service.en.md).
 
 ## Privacy and boundaries
 
@@ -199,6 +217,8 @@ npm --prefix apps/desktop run check:mail-protocol
 npm --prefix apps/desktop run check:mail-ai
 npm --prefix apps/desktop run check:updater
 npm --prefix apps/desktop run check:release
+npm --prefix apps/desktop run check:mcp
+npm --prefix apps/desktop run check:mcp:ui
 npm run build
 ```
 
@@ -206,6 +226,17 @@ On macOS with a full Electron dependency install,
 `npm --prefix apps/desktop run agent:smoke` verifies an isolated profile, SQLite,
 the preload bridge and shutdown. The desktop app is not exercised by the regular
 CI job, and installers need separate platform testing.
+
+**Mobile previews**
+
+`apps/ios` is a SwiftUI iOS 17+ app; `apps/ios/project.yml` is the XcodeGen
+source of truth. Build and run its tests with Xcode, or run `xcodebuild
+-project apps/ios/OpenMail.xcodeproj -scheme OpenMail -destination
+'generic/platform=iOS Simulator' build-for-testing` followed by
+`test-without-building` on an installed simulator. `apps/android` is Kotlin /
+Jetpack Compose (minSdk 26); run `./gradlew lintDebug testDebugUnitTest
+assembleDebug` from `apps/android`. Both are `1.0.0` source previews: the iOS
+app is unsigned and neither is distributed on an app store.
 
 The root layout is not an npm workspace. Install each app from its own lockfile.
 Shared UI strings live in

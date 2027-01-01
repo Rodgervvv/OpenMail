@@ -27,5 +27,6 @@ export {
   extractAnyVerificationCode,
   extractVerificationCode,
   extractVerificationToken,
+  repairStoredVerification,
   resolveVerification
 } from '../src/main/verification'

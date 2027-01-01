@@ -3,7 +3,6 @@ import {
   accountDisplayName,
   MAIL_VIEWS,
   type Mailbox,
-  type MailView,
   type MessageCounts,
   type UpdateState
 } from '@shared/settings'
@@ -21,7 +20,7 @@ import {
   SendIcon,
   SettingsIcon
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { ComposeDialog } from '@/components/compose-dialog'
 import { MailSyncControl } from '@/components/mail-sync-control'
@@ -44,6 +43,7 @@ import { useDelayedPending } from '@/hooks/use-delayed-pending'
 import { useSmartBoardQuery } from '@/hooks/use-smart-board-query'
 import { APP_ICON_SOURCES } from '@/lib/app-icons'
 import { useI18n } from '@/lib/i18n'
+import { mailViewCount, nativeMailboxCount } from '@/lib/mail-counts'
 import { mailboxDisplayName } from '@/lib/mailbox-display'
 import { notify } from '@/lib/notifications'
 import { smartBoardIconComponent, smartBoardTitle } from '@/lib/smart-board-display'
@@ -89,21 +89,6 @@ function nativeMailboxIcon(mailbox: Mailbox): typeof InboxIcon {
   return FolderIcon
 }
 
-function mailViewCount(view: MailView, accountId: string | null, counts: MessageCounts): number {
-  if (view === 'inbox' || view === 'unread') {
-    return accountId ? (counts.inboxUnread[accountId] ?? 0) : counts.inboxUnreadTotal
-  }
-  if (view === 'flagged') {
-    return accountId ? (counts.flagged[accountId] ?? 0) : counts.flaggedTotal
-  }
-  if (view === 'drafts') {
-    return accountId ? (counts.drafts[accountId] ?? 0) : counts.draftsTotal
-  }
-  // Sent is usually a large historical list; a badge adds noise instead of
-  // information, so keep it count-free.
-  return 0
-}
-
 function CountBadge({ count }: { count: number }): React.JSX.Element | null {
   if (count <= 0) return null
   return <SidebarMenuBadge>{count}</SidebarMenuBadge>
@@ -128,6 +113,8 @@ export function AppSidebar(): React.JSX.Element {
   const [updateState, setUpdateState] = useState<UpdateState>({ status: 'idle' })
   const [installing, setInstalling] = useState(false)
   const [fetching, setFetching] = useState(false)
+  const [scrollUnderFooter, setScrollUnderFooter] = useState(false)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
   const showFetching = useDelayedPending(fetching)
 
   /**
@@ -205,6 +192,39 @@ export function AppSidebar(): React.JSX.Element {
     return window.api.app.onUpdateState(setUpdateState)
   }, [])
 
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current
+    if (!scroller) return
+    const root = scroller.closest<HTMLElement>('[data-slot="sidebar"]')
+    const clearance =
+      Number.parseFloat(
+        getComputedStyle(root ?? scroller).getPropertyValue('--sidebar-content-clearance')
+      ) || 0
+    const update = (): void => {
+      // Last row clears the fade zone by the CSS clearance at max scroll; blur only while
+      // actual list content still reaches into the zone above the footer.
+      const active = scroller.scrollTop < scroller.scrollHeight - scroller.clientHeight - clearance
+      setScrollUnderFooter((previous) => (previous === active ? previous : active))
+    }
+    update()
+    scroller.addEventListener('scroll', update, { passive: true })
+    const resizeObserver = new ResizeObserver(update)
+    resizeObserver.observe(scroller)
+    const mutationObserver = new MutationObserver(update)
+    mutationObserver.observe(root ?? scroller, {
+      attributeFilter: ['data-update-available'],
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true
+    })
+    return () => {
+      scroller.removeEventListener('scroll', update)
+      resizeObserver.disconnect()
+      mutationObserver.disconnect()
+    }
+  }, [])
+
   function handleInstallUpdate(): void {
     setInstalling(true)
     window.api.app.quitAndInstall().catch((err) => {
@@ -214,9 +234,14 @@ export function AppSidebar(): React.JSX.Element {
   }
 
   return (
-    <Sidebar collapsible="none" className="w-full">
+    <Sidebar
+      collapsible="none"
+      className="app-sidebar w-full"
+      data-scroll-under={scrollUnderFooter}
+      data-update-available={updateState.status === 'downloaded'}
+    >
       <SidebarHeader className="drag h-10 p-0" />
-      <SidebarContent className="no-drag">
+      <SidebarContent ref={scrollRef} className="app-sidebar-scroll no-drag">
         <SidebarGroup className="pb-0">
           <SidebarGroupContent className="space-y-2">
             <div className="no-drag flex items-center gap-2.5 px-2 pb-1">
@@ -360,6 +385,7 @@ export function AppSidebar(): React.JSX.Element {
                                 <span>{label}</span>
                               </Link>
                             </SidebarMenuButton>
+                            <CountBadge count={nativeMailboxCount(mailbox, account.id, counts)} />
                           </SidebarMenuItem>
                         )
                       })
@@ -388,7 +414,7 @@ export function AppSidebar(): React.JSX.Element {
           )
         })}
       </SidebarContent>
-      <SidebarFooter>
+      <SidebarFooter className="app-sidebar-footer">
         {updateState.status === 'downloaded' && (
           <div className="no-drag px-2 pb-1">
             <Button

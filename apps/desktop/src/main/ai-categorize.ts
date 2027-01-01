@@ -148,10 +148,10 @@ ${bodyText}`
    - false for automated mail, FYI/announcements, and anything already answered or that needs nothing from the user.`
     )
     rules.push(
-      `\`isVerification\`: true only when the email's primary purpose is delivering a one-time code the user must enter to verify identity, sign in, reset a password, or approve a sign-in. This includes "验证码", OTP, 2FA, security/login/authentication codes. False for newsletters, receipts, marketing, ordinary notifications, and password-change confirmations that contain no code.`
+      `\`isVerification\`: true only when the email's primary purpose is delivering a one-time code the user must enter to verify identity, sign in, reset a password, or approve a sign-in. This includes "验证码", OTP, 2FA, security/login/authentication codes. False for newsletters, receipts, marketing, ordinary notifications, password-change confirmations, and emails that only ask the user to click a link or button to verify or confirm an email address (even when the link contains a token, a date, or digits).`
     )
     rules.push(
-      `\`verificationCode\`: when \`isVerification\` is true, copy the code exactly as it appears (usually 4–8 digits or letters), without labels or extra spaces. When \`isVerification\` is false, return an empty string.`
+      `\`verificationCode\`: when \`isVerification\` is true, copy only the code the user must type exactly as it appears (usually 4–8 digits or letters), without labels or extra spaces. Never copy tokens, dates, or numbers from URLs, senders, or footer copy. When \`isVerification\` is false, return an empty string.`
     )
   }
 

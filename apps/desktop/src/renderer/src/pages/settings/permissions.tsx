@@ -2,6 +2,7 @@ import type { MessageKey } from '@shared/i18n'
 import type { PermissionSnapshot, PermissionStatus } from '@shared/permissions'
 import type { MacContactsState } from '@shared/settings'
 import {
+  CableIcon,
   FolderOpenIcon,
   Loader2Icon,
   MailIcon,
@@ -229,6 +230,18 @@ export function SettingsPermissionsPage(): React.JSX.Element {
           status={folderStatus}
           statusLabel={t(statusKey(folderStatus))}
         />
+
+        <PermissionCard
+          icon={CableIcon}
+          title={t('mcp.permissionsCard.title')}
+          description={t('mcp.permissionsCard.description')}
+          status="confirmed"
+          statusLabel={t('mcp.service.localOnly')}
+        >
+          <Button asChild size="sm" variant="outline">
+            <Link to="/settings/mcp">{t('mcp.permissionsCard.action')}</Link>
+          </Button>
+        </PermissionCard>
       </div>
     </section>
   )

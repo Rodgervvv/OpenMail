@@ -935,6 +935,10 @@ export type Mailbox = {
   parentPath: string
   specialUse: string | null
   position: number
+  /** Server-reported unread count from the latest mailbox status refresh. */
+  unseenCount: number | null
+  /** Server-reported total message count from the latest mailbox status refresh. */
+  messageCount: number | null
 }
 
 export type MailboxesApi = {
@@ -1168,11 +1172,17 @@ export type EmailDraft = {
   accountId: string
   to: EmailAddress[]
   cc: EmailAddress[]
+  /** Optional blind recipients. Used by agent drafts; omitted by the composer. */
+  bcc?: EmailAddress[]
   subject: string
   bodyText: string
   bodyHtml: string | null
   /** Raw Message-Id (without angle brackets) of the message being replied to. */
   inReplyToMessageId?: string | null
+  /** RFC 5322 Message-Id chosen by the caller, without angle brackets. */
+  messageId?: string | null
+  /** In-memory attachments; never persisted in renderer settings. */
+  attachments?: { filename: string; content: Buffer; contentType?: string }[]
 }
 
 /**

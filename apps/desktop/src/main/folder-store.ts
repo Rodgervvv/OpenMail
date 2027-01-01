@@ -5,6 +5,12 @@ import type {
   MessagesQuery,
   MessageWithBody
 } from '../shared/settings'
+import {
+  deleteMessageAttachments,
+  deleteOrphanedAttachments,
+  replaceMessageAttachments,
+  type StoredAttachmentInput
+} from './attachment-store'
 import { getDb } from './db'
 
 /**
@@ -161,6 +167,7 @@ export type UpsertFolderMessage = {
   bodyText: string | null
   bodyHtml: string | null
   inlineAttachments: { contentId: string; mime: string; bytes: Buffer }[]
+  attachments?: StoredAttachmentInput[]
   inReplyTo?: string | null
   threadKey?: string | null
 }
@@ -243,6 +250,9 @@ export function upsertFolderMessages(messages: UpsertFolderMessage[]): void {
           a.mime,
           a.bytes
         )
+      }
+      if (m.attachments) {
+        replaceMessageAttachments(m.accountId, m.folder, m.uidValidity, m.uid, m.attachments)
       }
     }
   })
@@ -365,6 +375,7 @@ export function reconcileFolder(params: {
            AND (date_ms < ? OR uid NOT IN (SELECT uid FROM _folder_server_uids))`
       )
       .run(accountId, folder, uidValidity, syncFromMs).changes
+    deleteOrphanedAttachments(accountId, folder, uidValidity)
     db.exec('DELETE FROM _folder_server_uids')
     return deleted
   })
@@ -415,6 +426,7 @@ export function deleteFolderMessages(accountId: string, folder?: CachedFolder): 
       accountId,
       folder
     )
+    deleteMessageAttachments(accountId, folder)
     db.prepare(`DELETE FROM folder_sync_state WHERE account_id = ? AND folder = ?`).run(
       accountId,
       folder
@@ -423,6 +435,8 @@ export function deleteFolderMessages(accountId: string, folder?: CachedFolder): 
   }
   db.prepare(`DELETE FROM folder_inline_attachments WHERE account_id = ?`).run(accountId)
   db.prepare(`DELETE FROM folder_messages WHERE account_id = ?`).run(accountId)
+  deleteMessageAttachments(accountId, 'sent')
+  deleteMessageAttachments(accountId, 'drafts')
   db.prepare(`DELETE FROM folder_sync_state WHERE account_id = ?`).run(accountId)
 }
 
@@ -483,6 +497,8 @@ export function pruneFolderMessages(accountFloors: Map<string, number | null>): 
         attachments.run(accountId, row.folder, row.uid_validity, row.uid)
         changes += messages.run(accountId, row.folder, row.uid_validity, row.uid).changes
       }
+      deleteOrphanedAttachments(accountId, 'sent')
+      deleteOrphanedAttachments(accountId, 'drafts')
     }
   })()
   return changes

@@ -1,5 +1,5 @@
 import type { MessageKey } from '@shared/i18n'
-import type { Mailbox } from '@shared/settings'
+import type { Mailbox, MailView } from '@shared/settings'
 
 /** The fields needed to pick a display name for a server mailbox. */
 export type MailboxLabelSource = Pick<Mailbox, 'path'> &
@@ -102,4 +102,28 @@ export function mailboxDisplayName(
     if (key) return translate(key)
   }
   return name || segment || mailbox.path
+}
+
+/** Resolve a server mailbox to the matching standard sidebar view, if any. */
+export function mailboxViewKind(mailbox: MailboxLabelSource): MailView | null {
+  const specialUse = mailbox.specialUse?.trim().toLowerCase()
+  if (specialUse) {
+    const key = SPECIAL_USE_LABELS[specialUse]
+    if (key === 'nav.inbox') return 'inbox'
+    if (key === 'nav.sent') return 'sent'
+    if (key === 'nav.drafts') return 'drafts'
+    if (key === 'nav.flagged') return 'flagged'
+  }
+  if (mailbox.path.toUpperCase() === 'INBOX') return 'inbox'
+  const name = mailbox.name?.trim() ?? ''
+  const segment = lastPathSegment(mailbox.path, mailbox.delimiter ?? '/').trim()
+  for (const candidate of [name, segment]) {
+    if (!candidate) continue
+    const key = FOLDER_NAME_LABELS[candidate.toLowerCase()]
+    if (key === 'nav.inbox') return 'inbox'
+    if (key === 'nav.sent') return 'sent'
+    if (key === 'nav.drafts') return 'drafts'
+    if (key === 'nav.flagged') return 'flagged'
+  }
+  return null
 }

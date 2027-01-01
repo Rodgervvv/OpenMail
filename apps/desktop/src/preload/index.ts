@@ -1,6 +1,7 @@
 import { electronAPI } from '@electron-toolkit/preload'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { UiLanguage } from '../shared/i18n'
+import type { McpApi } from '../shared/mcp'
 import type { PermissionsApi } from '../shared/permissions'
 import type {
   Account,
@@ -388,6 +389,44 @@ const smartBoards: SmartBoardsApi = {
   }
 }
 
+const mcp: McpApi = {
+  getSnapshot: () => ipcRenderer.invoke('mcp:getSnapshot'),
+  setEnabled: (enabled) => ipcRenderer.invoke('mcp:setEnabled', enabled),
+  setPaused: (paused) => ipcRenderer.invoke('mcp:setPaused', paused),
+  testConnection: () => ipcRenderer.invoke('mcp:testConnection'),
+  createClient: (input) => ipcRenderer.invoke('mcp:createClient', input),
+  updateClient: (input) => ipcRenderer.invoke('mcp:updateClient', input),
+  approveClient: (id) => ipcRenderer.invoke('mcp:approveClient', id),
+  revokeClient: (id) => ipcRenderer.invoke('mcp:revokeClient', id),
+  rotateClient: (id) => ipcRenderer.invoke('mcp:rotateClient', id),
+  deleteClient: (id) => ipcRenderer.invoke('mcp:deleteClient', id),
+  respondApproval: (id, decision, selectedItemIds) =>
+    ipcRenderer.invoke('mcp:respondApproval', id, decision, selectedItemIds),
+  undo: (undoId) => ipcRenderer.invoke('mcp:undo', undoId),
+  controlTask: (id, action) => ipcRenderer.invoke('mcp:controlTask', id, action),
+  clearActivity: () => ipcRenderer.invoke('mcp:clearActivity'),
+  openTarget: (target) => ipcRenderer.invoke('mcp:openTarget', target),
+  listAccounts: () => ipcRenderer.invoke('mcp:listAccounts'),
+  listFolderOptions: (accountId) => ipcRenderer.invoke('mcp:listFolderOptions', accountId),
+  listDrafts: () => ipcRenderer.invoke('mcp:listDrafts'),
+  updateDraftFromUi: (id, expectedRevision, patch) =>
+    ipcRenderer.invoke('mcp:updateDraftFromUi', id, expectedRevision, patch),
+  sendDraftFromUi: (id, expectedRevision) =>
+    ipcRenderer.invoke('mcp:sendDraftFromUi', id, expectedRevision),
+  listRules: () => ipcRenderer.invoke('mcp:listRules'),
+  manageRuleFromUi: (input) => ipcRenderer.invoke('mcp:manageRuleFromUi', input),
+  listPanelProposals: () => ipcRenderer.invoke('mcp:listPanelProposals'),
+  respondPanelProposal: (id, decision) =>
+    ipcRenderer.invoke('mcp:respondPanelProposal', id, decision),
+  refresh: () => ipcRenderer.invoke('mcp:refresh'),
+  onChanged: (handler) => {
+    const listener = (_event: unknown, snapshot: Parameters<typeof handler>[0]): void =>
+      handler(snapshot)
+    ipcRenderer.on('mcp:changed', listener)
+    return () => ipcRenderer.removeListener('mcp:changed', listener)
+  }
+}
+
 const api = {
   settings,
   accounts,
@@ -400,6 +439,7 @@ const api = {
   permissions,
   menuBar,
   smartBoards,
+  mcp,
   app: appApi
 }
 

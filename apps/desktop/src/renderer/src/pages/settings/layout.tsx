@@ -1,6 +1,7 @@
 import type { MessageKey } from '@shared/i18n'
 import {
   ArrowLeftIcon,
+  CableIcon,
   InfoIcon,
   LayoutListIcon,
   MailIcon,
@@ -16,7 +17,7 @@ import { Button } from '@/components/ui/button'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
-const WIDE_ROUTES = new Set(['/settings/smart-boards'])
+const WIDE_ROUTES = new Set(['/settings/smart-boards', '/settings/mcp'])
 
 type NavItem = {
   to: string
@@ -26,6 +27,7 @@ type NavItem = {
 
 const NAV: NavItem[] = [
   { to: '/settings/ai', labelKey: 'settings.navAi', icon: SparklesIcon },
+  { to: '/settings/mcp', labelKey: 'settings.navMcp', icon: CableIcon },
   { to: '/settings/accounts', labelKey: 'settings.navAccounts', icon: MailIcon },
   { to: '/settings/contacts', labelKey: 'settings.navContacts', icon: UsersIcon },
   { to: '/settings/smart-boards', labelKey: 'settings.navSmartBoards', icon: LayoutListIcon },
@@ -66,13 +68,17 @@ export function SettingsLayout(): React.JSX.Element {
                     cn(
                       'no-drag flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors',
                       isActive
-                        ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
+                        ? 'bg-sidebar-active text-sidebar-accent-foreground font-semibold inset-ring-1 inset-ring-sidebar-active-border hover:bg-sidebar-active-hover'
                         : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground'
                     )
                   }
                 >
-                  <item.icon className="size-4" />
-                  {t(item.labelKey)}
+                  {({ isActive }) => (
+                    <>
+                      <item.icon className={cn('size-4', isActive && 'text-sidebar-active-icon')} />
+                      {t(item.labelKey)}
+                    </>
+                  )}
                 </NavLink>
               </li>
             ))}

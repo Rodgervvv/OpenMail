@@ -12,6 +12,7 @@ import type {
   SettingsApi,
   SyncApi
 } from '../shared/settings'
+import type { McpApi } from '../shared/mcp'
 import type { SmartBoardsApi } from '../shared/smart-boards'
 
 declare global {
@@ -23,6 +24,7 @@ declare global {
       mailboxes: MailboxesApi
       messages: MessagesApi
       smartBoards: SmartBoardsApi
+      mcp: McpApi
       sync: SyncApi
       ai: AiApi
       contacts: ContactsApi

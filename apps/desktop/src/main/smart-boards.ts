@@ -50,6 +50,7 @@ const clausesSchema = z.array(clauseSchema).max(8)
 const ruleSchema: z.ZodType<SmartBoardRule> = z
   .object({
     scope: z.enum(['built-in', 'matching']),
+    accountIds: z.array(z.string().min(1)).max(100).optional(),
     include: clausesSchema,
     exclude: clausesSchema,
     groups: z
@@ -349,7 +350,7 @@ async function syncCategoriesToBoards(): Promise<void> {
   }
 }
 
-async function ensureBoardsReady(): Promise<void> {
+export async function ensureBoardsReady(): Promise<void> {
   if (!readyPromise) {
     readyPromise = (async () => {
       seedBuiltIns()
@@ -364,7 +365,7 @@ async function ensureBoardsReady(): Promise<void> {
   await syncCategoriesToBoards()
 }
 
-function listDefinitions(): SmartBoardDefinition[] {
+export function listDefinitions(): SmartBoardDefinition[] {
   seedBuiltIns()
   const rows = getDb()
     .prepare('SELECT * FROM board_definitions ORDER BY position ASC, created_at ASC, id ASC')
@@ -372,7 +373,7 @@ function listDefinitions(): SmartBoardDefinition[] {
   return rows.map(rowToDefinition)
 }
 
-function notifyBoards(): void {
+export function notifyBoards(): void {
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send('smartBoards:changed')
 }
 
@@ -528,7 +529,7 @@ function recount(board: string, groups: SmartBoardGroup[]): SmartBoardView['coun
   return { total, newCount }
 }
 
-async function readViews(
+export async function readViews(
   definitions: SmartBoardDefinition[],
   wanted: readonly string[],
   preview?: SmartBoardDefinition
@@ -580,6 +581,7 @@ async function readViews(
       for (const definition of activeDefinitions) {
         if (!eligible(definition, message)) continue
         const rule = definition.rule
+        if (rule?.accountIds?.length && !rule.accountIds.includes(message.accountId)) continue
         if (
           rule &&
           (!rule.include.every((clause) => matches(clause, candidate, now)) ||
@@ -659,7 +661,7 @@ async function readViews(
   )
 }
 
-function overviewFromViews(
+export function overviewFromViews(
   definitions: SmartBoardDefinition[],
   views: Map<string, SmartBoardView>
 ): SmartBoardOverview {
@@ -678,7 +680,7 @@ function overviewFromViews(
   })
 }
 
-async function generateDraft(
+export async function generateDraft(
   request: SmartBoardGenerateRequest,
   definitions: SmartBoardDefinition[],
   accounts: Awaited<ReturnType<typeof listAccounts>>,
@@ -720,7 +722,7 @@ Write title and custom group labels in the same language as the user's descripti
   return object
 }
 
-function complete(board: string, refs: SmartBoardRef[]): string | null {
+export function complete(board: string, refs: SmartBoardRef[]): string | null {
   const db = getDb()
   const find = db.prepare(
     'SELECT message_id FROM messages WHERE account_id = ? AND uid_validity = ? AND uid = ?'
@@ -750,7 +752,7 @@ function complete(board: string, refs: SmartBoardRef[]): string | null {
   return token
 }
 
-function suppress(board: string, refs: SmartBoardRef[]): string | null {
+export function suppress(board: string, refs: SmartBoardRef[]): string | null {
   const db = getDb()
   const find = db.prepare(
     'SELECT message_id FROM messages WHERE account_id = ? AND uid_validity = ? AND uid = ?'

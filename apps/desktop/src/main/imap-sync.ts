@@ -11,6 +11,7 @@ import {
   type MessageFolder
 } from '../shared/settings'
 import { getPassword } from './accounts-store'
+import { normalizeAttachments, type StoredAttachmentInput } from './attachment-store'
 import { recordMessageAddresses } from './contacts-store'
 import {
   type CachedFolder,
@@ -46,8 +47,10 @@ import {
   getMailbox,
   getNativeMailboxSyncState,
   listNativeMailboxLocalUids,
+  mailboxStatusCounts,
   reconcileNativeMailbox,
   replaceMailboxes,
+  setMailboxCounts,
   setNativeMailboxSyncState,
   type UpsertNativeMailboxMessage,
   updateNativeMailboxFlags,
@@ -96,7 +99,7 @@ function attachImapErrorHandler(client: ImapFlow, accountEmail: string): ImapFlo
   return client
 }
 
-function makeClient(account: Account, password: string): ImapFlow {
+export function makeClient(account: Account, password: string): ImapFlow {
   return attachImapErrorHandler(
     new ImapFlow({
       ...imapTransport(account.imap),
@@ -110,12 +113,17 @@ function makeClient(account: Account, password: string): ImapFlow {
   )
 }
 
-function connectImapClient(
+export function connectImapClient(
   client: ImapFlow,
   account: Account,
-  copy: PermissionCopyKey
+  copy: PermissionCopyKey,
+  signal?: AbortSignal
 ): Promise<void> {
-  return withLocalNetworkPermission(copy, account.imap.host, () => client.connect())
+  signal?.throwIfAborted()
+  return withLocalNetworkPermission(copy, account.imap.host, () => {
+    signal?.throwIfAborted()
+    return client.connect()
+  })
 }
 
 /** Lets a long backfill grow its timeout once the number of new messages is known. */
@@ -199,11 +207,13 @@ function makeSnippet(text: string | undefined | null): string | null {
 }
 
 type ParsedAttachment = {
+  filename?: string | null
   contentId?: string | null
   cid?: string | null
   contentType?: string | null
   content?: Buffer | Uint8Array | null
   contentDisposition?: string | null
+  size?: number | null
 }
 
 /**
@@ -234,7 +244,22 @@ function extractInlineAttachments(parsed: {
   return out
 }
 
-type FetchableMessage = {
+function extractAllAttachments(parsed: {
+  attachments?: ParsedAttachment[]
+}): StoredAttachmentInput[] {
+  return normalizeAttachments(
+    (parsed.attachments ?? []).map((attachment) => ({
+      filename: attachment.filename,
+      mime: attachment.contentType,
+      size: attachment.size,
+      disposition: attachment.contentDisposition,
+      contentId: attachment.contentId ?? attachment.cid,
+      bytes: attachment.content
+    }))
+  )
+}
+
+export type FetchableMessage = {
   uid?: number | bigint
   source?: Buffer
   flags?: Set<string>
@@ -249,7 +274,7 @@ type FetchableMessage = {
   }
 }
 
-type ParsedFetchedMessage = {
+export type ParsedFetchedMessage = {
   uid: number
   messageId: string | null
   subject: string | null
@@ -262,6 +287,7 @@ type ParsedFetchedMessage = {
   bodyText: string | null
   bodyHtml: string | null
   inlineAttachments: UpsertInlineAttachment[]
+  attachments: StoredAttachmentInput[]
   inReplyTo: string | null
   threadKey: string | null
 }
@@ -270,7 +296,9 @@ type ParsedFetchedMessage = {
  * Parse one fetched IMAP message into the fields both the INBOX and the
  * Sent/Drafts caches need. Returns null when the server omitted the UID.
  */
-async function parseFetchedMessage(msg: FetchableMessage): Promise<ParsedFetchedMessage | null> {
+export async function parseFetchedMessage(
+  msg: FetchableMessage
+): Promise<ParsedFetchedMessage | null> {
   const uid = Number(msg.uid)
   if (!Number.isFinite(uid)) return null
 
@@ -312,6 +340,9 @@ async function parseFetchedMessage(msg: FetchableMessage): Promise<ParsedFetched
     bodyHtml: typeof parsed?.html === 'string' ? parsed.html : null,
     inlineAttachments: parsed
       ? extractInlineAttachments(parsed as { attachments?: ParsedAttachment[] })
+      : [],
+    attachments: parsed
+      ? extractAllAttachments(parsed as { attachments?: ParsedAttachment[] })
       : [],
     inReplyTo: typeof inReplyTo === 'string' ? inReplyTo.replace(/[<>]/g, '') : null,
     threadKey
@@ -604,7 +635,9 @@ async function discoverMailboxes(
   report: ReportSync
 ): Promise<MailboxListEntry[]> {
   try {
-    const mailboxes = (await client.list()) as MailboxListEntry[]
+    const mailboxes = (await client.list({
+      statusQuery: { messages: true, unseen: true }
+    })) as MailboxListEntry[]
     timeout.check()
     const discovered = mailboxes
       .filter((entry) => {
@@ -627,7 +660,13 @@ async function discoverMailboxes(
         specialUse: '\\Inbox'
       })
     }
-    if (replaceMailboxes(account.id, discovered)) {
+    const statusByPath = new Map(mailboxes.map((entry) => [entry.path, entry.status]))
+    const counts = mailboxStatusCounts(
+      discovered.map((entry) => ({ path: entry.path, status: statusByPath.get(entry.path) }))
+    )
+    const listChanged = replaceMailboxes(account.id, discovered)
+    const countsChanged = setMailboxCounts(account.id, counts)
+    if (listChanged || countsChanged) {
       report({ folder: 'inbox', type: 'changed' })
     }
     return mailboxes
@@ -812,6 +851,29 @@ export async function syncNativeMailbox(
         syncFromMs: syncFromMs ?? 0
       })
       setNativeMailboxSyncState(account.id, mailbox.path, uidValidity, Date.now())
+      try {
+        const status = await client.status(mailbox.path, { messages: true, unseen: true })
+        timeout.check()
+        setMailboxCounts(account.id, [
+          {
+            path: mailbox.path,
+            unseenCount:
+              typeof status.unseen === 'number' && Number.isFinite(status.unseen)
+                ? status.unseen
+                : null,
+            messageCount:
+              typeof status.messages === 'number' && Number.isFinite(status.messages)
+                ? status.messages
+                : null
+          }
+        ])
+      } catch (error) {
+        timeout.check()
+        console.error(
+          `[sync] could not read mailbox status for ${account.email}/${mailbox.path}:`,
+          error
+        )
+      }
     } finally {
       try {
         await client.logout()
@@ -883,6 +945,7 @@ type MailboxListEntry = {
   parentPath?: string
   specialUse?: string
   flags?: Set<string> | string[]
+  status?: { messages?: number; unseen?: number; error?: unknown }
 }
 
 function mailboxHasFlag(m: MailboxListEntry, flag: string): boolean {

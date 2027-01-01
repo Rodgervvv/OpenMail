@@ -9,6 +9,7 @@ import { backfillFromMessages, isEmpty as contactsEmpty } from './contacts-store
 import { initDb } from './db'
 import { registerIpcHandlers } from './ipc'
 import { initLogger } from './logger'
+import { initMcpService, stopMcpService } from './mcp-service'
 import { initMenuBar, isMenuBarEnabled, stopMenuBar } from './menu-bar'
 import { initPendingArchive } from './pending-archive'
 import { initPermissionConsent } from './permission-gate'
@@ -124,6 +125,13 @@ app.whenReady().then(async () => {
   }
   await applyNativeChrome()
   registerIpcHandlers()
+  try {
+    await initMcpService({
+      openNavigation: (target) => showMainWindow(target)
+    })
+  } catch (error) {
+    console.error('[mcp] initialization failed:', error)
+  }
   // Re-schedule any archive/unarchive batches that survived a restart.
   // Must run after the DB is open but before the first window loads so the
   // renderer's initial `listPendingBatches` call sees a warm state.
@@ -150,4 +158,5 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   stopMenuBar()
   stopScheduler()
+  void stopMcpService()
 })

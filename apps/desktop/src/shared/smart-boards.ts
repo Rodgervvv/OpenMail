@@ -41,6 +41,8 @@ export type SmartBoardClause = {
 
 export type SmartBoardRule = {
   scope: 'built-in' | 'matching'
+  /** Optional account allow-list. Empty or omitted means all visible accounts. */
+  accountIds?: string[]
   include: SmartBoardClause[]
   exclude: SmartBoardClause[]
   groups: { label: string; when: SmartBoardClause[] }[]

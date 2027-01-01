@@ -29,6 +29,10 @@ html.menu-bar-window #root {
   --sidebar-primary-foreground: hsl(0 0% 98%);
   --sidebar-accent: hsl(240 4.8% 95.9%);
   --sidebar-accent-foreground: hsl(240 5.9% 10%);
+  --sidebar-active: color-mix(in oklab, var(--primary) 12%, transparent);
+  --sidebar-active-hover: color-mix(in oklab, var(--primary) 16%, transparent);
+  --sidebar-active-border: color-mix(in oklab, var(--primary) 32%, transparent);
+  --sidebar-active-icon: var(--foreground);
   --sidebar-border: hsl(220 13% 91%);
   --sidebar-ring: hsl(217.2 91.2% 59.8%);
   --mail-code-background: #e8f3ef;
@@ -42,6 +46,9 @@ html.menu-bar-window #root {
   --sidebar-primary-foreground: hsl(0 0% 100%);
   --sidebar-accent: hsl(240 3.7% 15.9%);
   --sidebar-accent-foreground: hsl(240 4.8% 95.9%);
+  --sidebar-active: color-mix(in oklab, var(--primary) 16%, transparent);
+  --sidebar-active-hover: color-mix(in oklab, var(--primary) 20%, transparent);
+  --sidebar-active-border: color-mix(in oklab, var(--primary) 38%, transparent);
   --sidebar-border: hsl(240 3.7% 15.9%);
   --sidebar-ring: hsl(217.2 91.2% 59.8%);
   --mail-code-background: #28423e;
@@ -55,6 +62,10 @@ html.menu-bar-window #root {
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-active-hover: var(--sidebar-active-hover);
+  --color-sidebar-active-border: var(--sidebar-active-border);
+  --color-sidebar-active-icon: var(--sidebar-active-icon);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 }
@@ -117,10 +128,81 @@ html.window-translucent .bg-surface {
   background-color: color-mix(in oklab, var(--surface) 84%, transparent);
 }
 
+/* The settings footer stays pinned over the scrolling sidebar list. The list
+   fades out through the strip above the footer while a masked backdrop blur
+   softens it on the way down; both clear before the bottom edge so glass
+   windows keep the sidebar's original material there. */
+.app-sidebar {
+  --sidebar-content-clearance: 8px;
+  --sidebar-content-fade: 5.5rem;
+  position: relative;
+}
+
+.app-sidebar-scroll {
+  padding-bottom: calc(var(--sidebar-content-fade) + var(--sidebar-content-clearance));
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - var(--sidebar-content-fade)),
+    transparent calc(100% - 1.25rem)
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - var(--sidebar-content-fade)),
+    transparent calc(100% - 1.25rem)
+  );
+}
+
+.app-sidebar[data-update-available='true'] {
+  --sidebar-content-fade: 8.25rem;
+}
+
+.app-sidebar-footer {
+  position: absolute;
+  z-index: 20;
+  inset-inline: 0;
+  bottom: 0;
+}
+
+.app-sidebar[data-scroll-under='true'] .app-sidebar-footer::before {
+  position: absolute;
+  z-index: 0;
+  inset: -2.5rem 0 0;
+  -webkit-backdrop-filter: blur(18px) saturate(115%);
+  backdrop-filter: blur(18px) saturate(115%);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgb(0 0 0 / 20%) 14%,
+    rgb(0 0 0 / 70%) 34%,
+    #000 48%,
+    rgb(0 0 0 / 92%) 62%,
+    rgb(0 0 0 / 30%) 78%,
+    transparent 90%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgb(0 0 0 / 20%) 14%,
+    rgb(0 0 0 / 70%) 34%,
+    #000 48%,
+    rgb(0 0 0 / 92%) 62%,
+    rgb(0 0 0 / 30%) 78%,
+    transparent 90%
+  );
+  content: '';
+  pointer-events: none;
+}
+
+.app-sidebar-footer > * {
+  position: relative;
+  z-index: 1;
+}
+
 /* Sidebar selection and hover use the system accent color when enabled. */
 html.use-system-accent {
-  --sidebar-accent: color-mix(in oklab, var(--sys-accent, #007aff) 16%, transparent);
+  --sidebar-accent: color-mix(in oklab, var(--sys-accent, #007aff) 8%, transparent);
   --sidebar-accent-foreground: var(--foreground);
+  --sidebar-active-icon: var(--sys-accent, #007aff);
   --primary: var(--sys-accent, #007aff);
   --ring: color-mix(in oklab, var(--sys-accent, #007aff) 60%, transparent);
 }

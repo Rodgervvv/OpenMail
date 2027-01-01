@@ -6,6 +6,12 @@ import type {
   MessageWithBody
 } from '../shared/settings'
 import { nativeMailboxFolder } from '../shared/settings'
+import {
+  deleteMessageAttachments,
+  deleteOrphanedAttachments,
+  replaceMessageAttachments,
+  type StoredAttachmentInput
+} from './attachment-store'
 import { getDb } from './db'
 
 type NativeMessageRow = {
@@ -38,6 +44,8 @@ type MailboxRow = {
   parent_path: string
   special_use: string | null
   position: number
+  unseen_count: number | null
+  message_count: number | null
 }
 
 function parseAddresses(json: string): EmailAddress[] {
@@ -66,7 +74,9 @@ function rowToMailbox(row: MailboxRow): Mailbox {
     delimiter: row.delimiter,
     parentPath: row.parent_path,
     specialUse: row.special_use,
-    position: row.position
+    position: row.position,
+    unseenCount: row.unseen_count,
+    messageCount: row.message_count
   }
 }
 
@@ -135,8 +145,75 @@ export function replaceMailboxes(accountId: string, entries: DiscoveredMailbox[]
         now
       )
     })
+    db.prepare(
+      `DELETE FROM mailbox_counts
+       WHERE account_id = ? AND path NOT IN (SELECT path FROM mailboxes WHERE account_id = ?)`
+    ).run(accountId, accountId)
   })()
   const after = listMailboxes(accountId)
+  return JSON.stringify(before) !== JSON.stringify(after)
+}
+
+export type DiscoveredMailboxCounts = {
+  path: string
+  unseenCount: number | null
+  messageCount: number | null
+}
+
+export function mailboxStatusCounts(
+  entries: {
+    path: string
+    status?: { messages?: unknown; unseen?: unknown; error?: unknown } | null
+  }[]
+): DiscoveredMailboxCounts[] {
+  const countValue = (value: unknown): number | null =>
+    typeof value === 'number' && Number.isFinite(value) ? value : null
+  return entries.map((entry) => {
+    if (!entry.status || entry.status.error) {
+      return { path: entry.path, unseenCount: null, messageCount: null }
+    }
+    return {
+      path: entry.path,
+      unseenCount: countValue(entry.status.unseen),
+      messageCount: countValue(entry.status.messages)
+    }
+  })
+}
+
+/**
+ * Persist server-reported STATUS counts for native folders. Null values leave
+ * the previous count intact so a transient STATUS failure does not clear a
+ * badge that was just observed.
+ */
+export function setMailboxCounts(accountId: string, entries: DiscoveredMailboxCounts[]): boolean {
+  if (entries.length === 0) return false
+  const db = getDb()
+  const before = listMailboxes(accountId).map((mailbox) => ({
+    path: mailbox.path,
+    unseenCount: mailbox.unseenCount,
+    messageCount: mailbox.messageCount
+  }))
+  const upsert = db.prepare(
+    `INSERT INTO mailbox_counts
+       (account_id, path, unseen_count, message_count, updated_at_ms)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (account_id, path) DO UPDATE SET
+       unseen_count = COALESCE(excluded.unseen_count, mailbox_counts.unseen_count),
+       message_count = COALESCE(excluded.message_count, mailbox_counts.message_count),
+       updated_at_ms = excluded.updated_at_ms`
+  )
+  const now = Date.now()
+  db.transaction(() => {
+    for (const entry of entries) {
+      if (entry.unseenCount === null && entry.messageCount === null) continue
+      upsert.run(accountId, entry.path, entry.unseenCount, entry.messageCount, now)
+    }
+  })()
+  const after = listMailboxes(accountId).map((mailbox) => ({
+    path: mailbox.path,
+    unseenCount: mailbox.unseenCount,
+    messageCount: mailbox.messageCount
+  }))
   return JSON.stringify(before) !== JSON.stringify(after)
 }
 
@@ -146,14 +223,40 @@ export function listMailboxes(accountId?: string): Mailbox[] {
     accountId
       ? db
           .prepare(
-            `SELECT account_id, path, name, delimiter, parent_path, special_use, position
-             FROM mailboxes WHERE account_id = ? ORDER BY position`
+            `SELECT m.account_id, m.path, m.name, m.delimiter, m.parent_path, m.special_use,
+                    m.position,
+                    COALESCE(c.unseen_count, (
+                      SELECT COUNT(*) FROM native_mailbox_messages n
+                      WHERE n.account_id = m.account_id AND n.mailbox_path = m.path
+                        AND n.seen = 0
+                    )) AS unseen_count,
+                    COALESCE(c.message_count, (
+                      SELECT COUNT(*) FROM native_mailbox_messages n
+                      WHERE n.account_id = m.account_id AND n.mailbox_path = m.path
+                    )) AS message_count
+             FROM mailboxes m
+             LEFT JOIN mailbox_counts c
+               ON c.account_id = m.account_id AND c.path = m.path
+             WHERE m.account_id = ? ORDER BY m.position`
           )
           .all(accountId)
       : db
           .prepare(
-            `SELECT account_id, path, name, delimiter, parent_path, special_use, position
-             FROM mailboxes ORDER BY account_id, position`
+            `SELECT m.account_id, m.path, m.name, m.delimiter, m.parent_path, m.special_use,
+                    m.position,
+                    COALESCE(c.unseen_count, (
+                      SELECT COUNT(*) FROM native_mailbox_messages n
+                      WHERE n.account_id = m.account_id AND n.mailbox_path = m.path
+                        AND n.seen = 0
+                    )) AS unseen_count,
+                    COALESCE(c.message_count, (
+                      SELECT COUNT(*) FROM native_mailbox_messages n
+                      WHERE n.account_id = m.account_id AND n.mailbox_path = m.path
+                    )) AS message_count
+             FROM mailboxes m
+             LEFT JOIN mailbox_counts c
+               ON c.account_id = m.account_id AND c.path = m.path
+             ORDER BY m.account_id, m.position`
           )
           .all()
   ) as MailboxRow[]
@@ -164,8 +267,21 @@ export function getMailbox(accountId: string, path: string): Mailbox | null {
   const db = getDb()
   const row = db
     .prepare(
-      `SELECT account_id, path, name, delimiter, parent_path, special_use, position
-       FROM mailboxes WHERE account_id = ? AND path = ?`
+      `SELECT m.account_id, m.path, m.name, m.delimiter, m.parent_path, m.special_use,
+              m.position,
+              COALESCE(c.unseen_count, (
+                SELECT COUNT(*) FROM native_mailbox_messages n
+                WHERE n.account_id = m.account_id AND n.mailbox_path = m.path
+                  AND n.seen = 0
+              )) AS unseen_count,
+              COALESCE(c.message_count, (
+                SELECT COUNT(*) FROM native_mailbox_messages n
+                WHERE n.account_id = m.account_id AND n.mailbox_path = m.path
+              )) AS message_count
+       FROM mailboxes m
+       LEFT JOIN mailbox_counts c
+         ON c.account_id = m.account_id AND c.path = m.path
+       WHERE m.account_id = ? AND m.path = ?`
     )
     .get(accountId, path) as MailboxRow | undefined
   return row ? rowToMailbox(row) : null
@@ -244,6 +360,7 @@ export type UpsertNativeMailboxMessage = {
   bodyText: string | null
   bodyHtml: string | null
   inlineAttachments: { contentId: string; mime: string; bytes: Buffer }[]
+  attachments?: StoredAttachmentInput[]
   inReplyTo?: string | null
   threadKey?: string | null
 }
@@ -328,6 +445,15 @@ export function upsertNativeMailboxMessages(messages: UpsertNativeMailboxMessage
           attachment.bytes
         )
       }
+      if (message.attachments) {
+        replaceMessageAttachments(
+          message.accountId,
+          `mailbox:${message.mailboxPath}`,
+          message.uidValidity,
+          message.uid,
+          message.attachments
+        )
+      }
     }
   })(messages)
 }
@@ -410,6 +536,7 @@ export function reconcileNativeMailbox(params: {
            AND (date_ms < ? OR uid NOT IN (SELECT uid FROM _native_mailbox_uids))`
       )
       .run(accountId, mailboxPath, uidValidity, syncFromMs).changes
+    deleteOrphanedAttachments(accountId, `mailbox:${mailboxPath}`, uidValidity)
     db.exec('DELETE FROM _native_mailbox_uids')
     return deleted
   })()
@@ -462,13 +589,18 @@ export function deleteNativeMailboxMessages(accountId: string, mailboxPath?: str
       accountId,
       mailboxPath
     )
+    deleteMessageAttachments(accountId, `mailbox:${mailboxPath}`)
     db.prepare(
       `DELETE FROM native_mailbox_sync_state WHERE account_id = ? AND mailbox_path = ?`
     ).run(accountId, mailboxPath)
     return
   }
   db.prepare(`DELETE FROM native_mailbox_inline_attachments WHERE account_id = ?`).run(accountId)
+  db.prepare(
+    "DELETE FROM message_attachments WHERE account_id = ? AND folder LIKE 'mailbox:%'"
+  ).run(accountId)
   db.prepare(`DELETE FROM native_mailbox_messages WHERE account_id = ?`).run(accountId)
   db.prepare(`DELETE FROM native_mailbox_sync_state WHERE account_id = ?`).run(accountId)
+  db.prepare(`DELETE FROM mailbox_counts WHERE account_id = ?`).run(accountId)
   db.prepare(`DELETE FROM mailboxes WHERE account_id = ?`).run(accountId)
 }

@@ -839,7 +839,8 @@ async function checkAiMasterGate({
 async function checkLocalVerificationCodeExtraction({
   extractVerificationCode,
   extractAnyVerificationCode,
-  extractVerificationToken
+  extractVerificationToken,
+  repairStoredVerification
 }) {
   assert(
     extractVerificationCode('Security alert', 'Your verification code is 654321.') === '654321',
@@ -865,6 +866,106 @@ async function checkLocalVerificationCodeExtraction({
     extractVerificationToken('Your verification code', 'Use 1234567890 to continue.') ===
       '1234567890',
     'a longer one-time passcode was truncated'
+  )
+
+  const oracleBody = `Hello Alex,
+
+Thanks for your interest in creating an Oracle Cloud account. To create your account, please verify your email address by clicking below.
+
+[https://signup-api.oraclecloud.com/20200828/media/emailHeader]
+[https://signup.cloud.oracle.com/images/verify-email-button.png]https://signup.cloud.oracle.com?verify_email=abc&sourceType=:ow:o:p:feb:0916FreePageBannerButton
+
+Copyright 2026 Oracle. All rights reserved.`
+  assert(
+    extractVerificationCode('Verify your email to create your Oracle Cloud account', oracleBody) ===
+      null,
+    'link-only Oracle verification mail was mistaken for a code'
+  )
+  assert(
+    extractVerificationCode(
+      'Verify your email address with Tubi',
+      'To complete your registration, please verify your email by clicking the link below: https://example.com/email-assets/59e27e8415/verify'
+    ) === null,
+    'numbers in a verification link were treated as a code'
+  )
+  const oneClubBody = `Hi Alex,
+
+Confirm your email address and create a password for your One Club account.
+
+Set your password: https://portal.oneclub.org/login?c=oneClubToken7
+
+Your sign-in email: alex@example.com
+
+450 W. 31st St., 6th Floor, New York, NY 10001, USA`
+  assert(
+    extractVerificationCode(
+      'Action Required: Verify Your Email for Your One Club Account',
+      oneClubBody
+    ) === null,
+    'One Club link-only password setup was mistaken for a verification code'
+  )
+  assert(
+    extractVerificationCode(
+      'Your verification code',
+      'Your verification code is 654321. Or open https://example.com/help/987654321'
+    ) === '654321',
+    'a URL token beat the real code in the body'
+  )
+  assert(
+    extractVerificationCode('您的验证码', '有效期至 2025年1月2日。您的验证码是：\n482913') ===
+      '482913',
+    'a date token beat the real code'
+  )
+  assert(
+    extractVerificationCode(
+      'Tencent Meeting',
+      '<html><head><meta charset="utf-8"></head><body><p>以下是您的验证码：</p><p class="verify-code">016897</p><p>2021-04-16</p></body></html>'
+    ) === '016897',
+    'HTML verification mail code extraction failed'
+  )
+  assert(
+    extractVerificationCode(
+      '欢迎您加入阿里大家庭',
+      '登录密码已设置。登录需获取验证码，邮件不会发送验证码。'
+    ) === null,
+    'an onboarding password was mistaken for a one-time code'
+  )
+
+  const clearOracle = repairStoredVerification(
+    'Verify your email to create your Oracle Cloud account',
+    oracleBody,
+    '20200828'
+  )
+  assert(
+    clearOracle && !clearOracle.isVerification && clearOracle.verificationCode === null,
+    'stored Oracle false positive was not cleared'
+  )
+  const clearOneClub = repairStoredVerification(
+    'Action Required: Verify Your Email for Your One Club Account',
+    oneClubBody,
+    'oneClubToken7'
+  )
+  assert(
+    clearOneClub && !clearOneClub.isVerification && clearOneClub.verificationCode === null,
+    'stored link-only false positive was not cleared'
+  )
+  const repairedCode = repairStoredVerification(
+    '【MasterGo】验证码',
+    '欢迎使用 MasterGo，你的验证码是：\n\n976265\n\n有效期 15 分钟。',
+    '20231030'
+  )
+  assert(
+    repairedCode?.isVerification && repairedCode.verificationCode === '976265',
+    'a stored date token was not repaired to the real code'
+  )
+  assert(
+    repairStoredVerification('Security alert', 'Your verification code is 654321.', '654321') ===
+      null,
+    'an already-correct verification row was rewritten'
+  )
+  assert(
+    repairStoredVerification('Your verification code', '', '424274') === null,
+    'a stored code without a local body was discarded'
   )
 }
 
