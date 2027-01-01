@@ -126,6 +126,26 @@ function rowKey(message: Pick<Message, 'accountId' | 'folder' | 'uid'>): string 
   return `${message.accountId}:${message.folder}:${message.uid}`
 }
 
+function compareMessageOrder(
+  left: Pick<Message, 'accountId' | 'uidValidity' | 'uid' | 'date'>,
+  right: Pick<Message, 'accountId' | 'uidValidity' | 'uid' | 'date'>
+): number {
+  if (left.date !== right.date) return right.date - left.date
+  if (left.accountId !== right.accountId) return left.accountId < right.accountId ? -1 : 1
+  if (left.uidValidity !== right.uidValidity) return left.uidValidity - right.uidValidity
+  return right.uid - left.uid
+}
+
+/**
+ * Keep a currently-open message in a filtered list after its metadata changes.
+ * SQLite returns the list ordered by date, account, uid validity and uid, so
+ * reinserting the pinned row at the same sort position avoids list jumps.
+ */
+function retainPinnedMessage(messages: Message[], pinned: Message | null): Message[] {
+  if (!pinned || messages.some((message) => isSameMessage(pinned, message))) return messages
+  return [...messages, pinned].sort(compareMessageOrder)
+}
+
 const NEAR_LIST_TOP = 18
 
 type MailScrollAnchor = {
@@ -356,6 +376,7 @@ export function InboxPage({
   const pendingAnchors = useRef<MailScrollAnchor[]>([])
   const rootScrollContextRef = useRef<MailScrollContext | null>(null)
   const senderScrollContextRef = useRef<MailScrollContext | null>(null)
+  const messageSnapshotsRef = useRef<Map<string, Message>>(new Map())
   const processedArrivalsRef = useRef<Set<string>>(new Set())
   const [rootNew, setRootNew] = useState<ReadonlySet<string>>(() => new Set())
   const [senderNew, setSenderNew] = useState<ReadonlySet<string>>(() => new Set())
@@ -443,6 +464,22 @@ export function InboxPage({
     reload: loadMessages
   } = useMailMessages(query, captureAnchors)
 
+  useLayoutEffect(() => {
+    const previous = messageSnapshotsRef.current
+    const next = new Map<string, Message>()
+    if (messages) {
+      for (const message of messages) next.set(rowKey(message), message)
+    }
+    for (const selection of [rootSelection, senderPane?.selection]) {
+      if (!selection) continue
+      const key = rowKey(selection)
+      if (next.has(key)) continue
+      const cached = previous.get(key)
+      if (cached) next.set(key, cached)
+    }
+    messageSnapshotsRef.current = next
+  }, [messages, rootSelection, senderPane?.selection])
+
   const [mailboxSyncError, setMailboxSyncError] = useState<string | null>(null)
   const [nativeMailboxSyncing, setNativeMailboxSyncing] = useState(Boolean(mailboxPath))
 
@@ -471,6 +508,7 @@ export function InboxPage({
     pendingAnchors.current = []
     rootScrollContextRef.current = null
     senderScrollContextRef.current = null
+    messageSnapshotsRef.current = new Map()
     processedArrivalsRef.current = new Set()
     shouldFocusSelectedRef.current = false
     if (rootListRef.current) rootListRef.current.scrollTop = 0
@@ -543,6 +581,7 @@ export function InboxPage({
     : undefined
   const accountLabel = currentAccount ? accountDisplayName(currentAccount) : t('nav.inbox')
   const multiAccount = accounts.length > 1
+  const unreadView = mailScoped && mailView === 'unread'
   const readOnlyFolder =
     Boolean(mailboxPath) || (mailScoped && (mailView === 'drafts' || mailView === 'sent'))
   const showUnreadToggle = !readOnlyFolder && !(mailScoped && mailView === 'unread')
@@ -573,14 +612,23 @@ export function InboxPage({
     undo: () => void
   } | null>(null)
 
-  const visibleMessages = useMemo(() => {
+  const rootMessages = useMemo(() => {
     if (!messages) return null
-    if (!unreadOnly || readOnlyFolder) return messages
+    if (!unreadView) return messages
+    const cached = rootSelection
+      ? messageSnapshotsRef.current.get(rowKey(rootSelection))
+      : undefined
+    return retainPinnedMessage(messages, cached && !cached.seen ? { ...cached, seen: true } : null)
+  }, [messages, rootSelection, unreadView])
+
+  const visibleMessages = useMemo(() => {
+    if (!rootMessages) return null
+    if (!unreadOnly || readOnlyFolder) return rootMessages
     // Pin the currently-selected message so it doesn't vanish the moment the
     // reader marks it as seen — it should stay visible until the user picks a
     // different message (at which point the filter can legitimately drop it).
-    return messages.filter((m) => !m.seen || isSameMessage(rootSelection, m))
-  }, [messages, unreadOnly, readOnlyFolder, rootSelection])
+    return rootMessages.filter((m) => !m.seen || isSameMessage(rootSelection, m))
+  }, [rootMessages, unreadOnly, readOnlyFolder, rootSelection])
   const syncFolder = query.folder ?? 'inbox'
   const plainFolder =
     mailScoped && !mailboxPath && !unreadOnly && (mailView === 'inbox' || readOnlyFolder)
@@ -727,8 +775,15 @@ export function InboxPage({
 
   const drilldownMessages = useMemo(() => {
     if (senderPaneAddress === null || messages === null) return []
-    return messages.filter((message) => senderAddress(message) === senderPaneAddress)
-  }, [senderPaneAddress, messages])
+    let source = messages
+    if (unreadView && senderPane?.selection) {
+      const cached = messageSnapshotsRef.current.get(rowKey(senderPane.selection))
+      if (cached && !cached.seen) {
+        source = retainPinnedMessage(messages, { ...cached, seen: true })
+      }
+    }
+    return source.filter((message) => senderAddress(message) === senderPaneAddress)
+  }, [senderPane?.selection, senderPaneAddress, messages, unreadView])
   const listSequence = senderView ? drilldownMessages : visibleMessageSequence
   const rootSelectedIndex = useMemo(
     () =>
@@ -1457,10 +1512,10 @@ export function InboxPage({
   const senderDisplayName = drilldownMessages[0]
     ? senderLabel(t, drilldownMessages[0])
     : (senderPaneAddress ?? '')
-  const selectedPreview = useMemo(
-    () => messages?.find((message) => isSameMessage(selected, message)),
-    [messages, selected]
-  )
+  const selectedPreview = useMemo(() => {
+    const source = senderView ? drilldownMessages : visibleMessages
+    return source?.find((message) => isSameMessage(selected, message))
+  }, [drilldownMessages, selected, senderView, visibleMessages])
 
   return (
     <ResizablePanelGroup orientation="horizontal" className="h-full">
