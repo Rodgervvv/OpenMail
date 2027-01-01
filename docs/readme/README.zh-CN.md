@@ -71,19 +71,19 @@
 
 macOS 的 `.zip` 文件供自动更新使用；首次安装请选择 `.dmg`。Windows 安装包会在安装时选择 x64 或 ARM64 版本。
 
-GitHub Releases 最新正式版为 `v3.0.0`，提供 macOS Apple Silicon、macOS Intel 与 Windows（x64 + ARM64）安装包；改动与验证范围见 [`v3.0.0` 发布说明](../releases/v3.0.0.md)。
+GitHub Releases 最新正式版为 `v3.0.1`，提供 macOS Apple Silicon、macOS Intel 与 Windows（x64 + ARM64）安装包；改动与验证范围见 [`v3.0.1` 发布说明](../releases/v3.0.1.md)。
 
 ### 首次启动说明
 
-以下说明对应当前的 `v3.0.0` 安装包；下载其他版本时，以该版本的 Release notes 为准。
+以下说明对应当前的 `v3.0.1` 安装包；下载其他版本时，以该版本的 Release notes 为准。
 
-- **macOS：** `v3.0.0` 构建为 ad-hoc 签名、未公证。如果首次启动被系统拦截，请在 Finder 中右键应用并选择**打开**，或运行：
+- **macOS：** `v3.0.1` 构建为 ad-hoc 签名、未公证。如果首次启动被系统拦截，请在 Finder 中右键应用并选择**打开**，或运行：
 
   ```bash
   xattr -dr com.apple.quarantine /Applications/OpenMail.app
   ```
 
-- **Windows：** `v3.0.0` 安装包未签名。遇到 SmartScreen 提示时，请先对照[发布页](https://github.com/Rodgervvv/OpenMail/releases/tag/v3.0.0)核实下载来源和文件的 SHA-256。
+- **Windows：** `v3.0.1` 安装包未签名。遇到 SmartScreen 提示时，请先对照[发布页](https://github.com/Rodgervvv/OpenMail/releases/tag/v3.0.1)核实下载来源和文件的 SHA-256。
 - **更新：** 打包版本会检查 GitHub Releases。能否在应用内直接安装取决于构建的签名状态；请按对应版本的 Release notes 操作。
 
 ## 开始使用
